@@ -1426,6 +1426,9 @@ public final class JobLifecycleStore {
             return reject(Reason.REQUEST_INVALID, work);
         }
     }
+    public boolean rootsComplete() {
+        thread();return !readOnly && !fenced && (history==null || history.ready());
+    }
     public Roots protectedRoots() {
         thread(); var artifacts = new HashSet<ArtifactRef>(); var runs = new HashSet<UUID>(); var jobs = new HashSet<UUID>();
         for (Snapshot snapshot : pending == null ? List.of(state) : List.of(state, pending))
@@ -1447,7 +1450,7 @@ public final class JobLifecycleStore {
         if(history!=null && history.ready()) {
             Roots archived=history.roots();artifacts.addAll(archived.artifacts());runs.addAll(archived.runs());jobs.addAll(archived.jobs());
         }
-        return new Roots(artifacts, runs, jobs, !readOnly && !fenced && (history==null || history.ready()));
+        return new Roots(artifacts, runs, jobs, rootsComplete());
     }
     /** One ack, or one durable notification preparation, per tick. */
     public void tick() {

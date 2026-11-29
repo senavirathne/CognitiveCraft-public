@@ -42,7 +42,10 @@ final class FabricRecipeParticipants {
     record Capture(String address,ContainerRef container,DepositParticipantState marker,Container inventory,
                    List<Slot> slots,NativeRecipeJournal.Participant evidence) {
         Capture {slots=List.copyOf(slots);}
-        void mark(Marker value){marker.mark(value,inventory::setChanged);}
+        void mark(Marker value) {
+            if(container==null)marker.markRecipe(value,inventory::setChanged);
+            else marker.mark(value,inventory::setChanged);
+        }
     }
     static String actorAddress(ActorRef actor){return "actor:"+actor.dimension()+"/"+actor.entityId();}
     static String chestAddress(ContainerRef chest){return "chest:"+chest.dimension()+"/"+chest.x()+","+chest.y()+","+chest.z();}

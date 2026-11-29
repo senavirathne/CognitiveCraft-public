@@ -8,6 +8,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import dev.aivillages.core.kernel.*;
 import dev.aivillages.core.kernel.production.*;
+import dev.aivillages.core.kernel.runtime.evidence.NativeDeposit.Marker;
+import dev.aivillages.core.kernel.runtime.evidence.NativeDeposit.MarkerPhase;
+import dev.aivillages.core.kernel.runtime.evidence.NativePickup;
+import dev.aivillages.fabric.runtime.evidence.DepositParticipant;
+import dev.aivillages.fabric.runtime.evidence.EntityChunkMembershipState;
+import dev.aivillages.fabric.runtime.evidence.EntityMembershipParticipant;
+import dev.aivillages.fabric.runtime.evidence.NativeEntityStorage;
 import static dev.aivillages.core.kernel.Contracts.*;
 import static dev.aivillages.core.kernel.RecipeTransaction.*;
 import static dev.aivillages.core.kernel.Outcomes.Reason;
@@ -32,6 +39,45 @@ import net.minecraft.world.level.storage.LevelResource;
 public final class GeneralizedRecipeChoiceGameTests {
     private static final Gson JSON=new Gson();
     private static void evidence(String name,Object value){try{var root=Path.of(System.getProperty("cognitivecraft.parallelB.evidence"));Files.createDirectories(root);Files.writeString(root.resolve(name+".json"),JSON.toJson(value));}catch(java.io.IOException e){throw new IllegalStateException(e);}}
+
+    @GameTest(maxTicks=80,padding=24)
+    public void recipeWithdrawalMovementPreservesEarlierNativeMembership(GameTestHelper h) {
+        var villager=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,1,2,1);
+        var state=((DepositParticipant)villager).cognitivecraft$depositParticipant();
+        state.activate();
+        var data=((EntityMembershipParticipant)villager).cognitivecraft$membershipData();
+        var trail=data.begin(state.incarnation());
+        var earlier=new Marker("a".repeat(64),"b".repeat(64),MarkerPhase.RESULT,"c".repeat(64));
+        state.mark(earlier,villager.getInventory()::setChanged);
+        long revision=state.revision();
+        data.result(earlier,revision,true);
+        var first=villager.chunkPosition();
+        var storage=NativeEntityStorage.get(h.getLevel());
+        h.assertTrue(storage!=null && storage.stageMembership(first,new EntityChunkMembershipState.Row(
+                NativePickup.Role.ACTOR,trail.capture(),revision,earlier,true,null)),"Earlier native result staged");
+
+        var dimension=h.getLevel().dimension().identifier().toString();
+        var actor=new ActorRef(UUID.randomUUID(),villager.getUUID(),dimension);
+        var participants=new FabricRecipeParticipants(new FabricGatewayWorld(h.getLevel()));
+        var recipe=participants.capture(actor,List.of()).getFirst();
+        recipe.mark(new Marker("d".repeat(64),"e".repeat(64),MarkerPhase.MUTATING,""));
+        villager.getInventory().setItem(0,new ItemStack(Items.OAK_PLANKS,3));
+        villager.setPos(villager.getX()+16,villager.getY(),villager.getZ());
+        var next=villager.chunkPosition();
+        h.assertTrue(!first.equals(next) && state.revision()>revision && trail.complete(),
+                "The same native actor must retain its positional trail between authorized recipe withdrawals");
+        var departed=storage.stagedMembership(first,villager.getUUID());
+        var arrived=storage.stagedMembership(next,villager.getUUID());
+        h.assertTrue(departed!=null && !departed.present() && arrived!=null && arrived.present()
+                && arrived.marker().equals(earlier) && arrived.revision()==revision,
+                "Membership retains the original deposit marker and revision");
+
+        state.mark(new Marker("0".repeat(64),"1".repeat(64),MarkerPhase.RESULT,"2".repeat(64)),
+                villager.getInventory()::setChanged);
+        villager.setPos(villager.getX()+16,villager.getY(),villager.getZ());
+        h.assertTrue(!trail.complete(),"An unrelated result marker cannot inherit the recipe's live movement evidence");
+        h.succeed();
+    }
 
     @GameTest(maxTicks=200,padding=16)
     public void mixedRecipeMovesIntoNativeReachOfBothBoundInputs(GameTestHelper h) {

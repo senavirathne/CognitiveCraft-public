@@ -18,6 +18,7 @@ public final class DepositParticipantState {
     private UUID incarnation;
     private long revision;
     private Marker marker;
+    private boolean recipeMarked;
     private volatile boolean active,valid=true,restored,quarantined;
     private Thread gameThread;
     private int metadataDepth;
@@ -63,13 +64,22 @@ public final class DepositParticipantState {
         revision++;
     }
     public void mark(Marker next,Runnable nativeDirty) {
+        mark(next,nativeDirty,false);
+    }
+    /** A live recipe can move a villager between withdrawals while its marker is mutating. */
+    public void markRecipe(Marker next,Runnable nativeDirty) {
+        mark(next,nativeDirty,true);
+    }
+    boolean recipeMarked(){return recipeMarked;}
+    private void mark(Marker next,Runnable nativeDirty,boolean recipe) {
         activate();marker=Objects.requireNonNull(next);restored=false;
+        recipeMarked=recipe;
         metadataDepth++;try{nativeDirty.run();}finally{metadataDepth--;}
     }
     public void load(ValueInput input,Kind kind) {
         boolean wasActive=active;String old=wasActive && valid?text():"";
         original=input.read(TAG,Codec.PASSTHROUGH).orElse(null);originalExtra=input.read(ORIGINAL,Codec.PASSTHROUGH).orElse(null);
-        previous=input.getStringOr(PREVIOUS,"");restored=false;gameThread=null;
+        previous=input.getStringOr(PREVIOUS,"");restored=false;recipeMarked=false;gameThread=null;
         if(!DepositNativeLoad.saved(kind)) {
             if(original==null && !wasActive)return;
             active=true;valid=false;quarantined=true;if(!old.isEmpty())previous=old;return;

@@ -1288,7 +1288,7 @@ public final class KernelSession implements AutoCloseable {
     private boolean publishRoots(String source, java.util.Set<WorldRetentionManager.Key> keys) {
         if (keys.size() > RetentionRoots.MAX_ROOTS) return false;
         desiredRoots.put(source, java.util.Set.copyOf(keys));
-        boolean complete = !source.equals("jobs") || jobs == null || jobs.protectedRoots().complete();
+        boolean complete = !source.equals("jobs") || jobs == null || jobs.rootsComplete();
         var old = loaded.roots().snapshot().sources().get(source);
         if (old != null && old.complete() == complete && old.roots().equals(keys)) return true;
         long revision = old == null ? 0 : old.revision() == Long.MAX_VALUE ? Long.MAX_VALUE : old.revision() + 1;

@@ -45,12 +45,13 @@ public final class EntityMembershipData {
         if(!membership || marker==null || !(entity.level() instanceof ServerLevel level))return;
         var state=((DepositParticipant)entity).cognitivecraft$depositParticipant();
         var current=state.marker();
-        // Later inventory work can change the same villager without obscuring
-        // a witnessed move. Keep the old result's exact marker and revision.
-        boolean sameActorResult=entity instanceof Villager && marker.equals(current) && state.revision()>revision;
+        // A later recipe can write its own marker while preserving this actor's
+        // witnessed position. Stage only the earlier result's marker and revision.
+        boolean sameActorResult=entity instanceof Villager && state.revision()>=revision
+                && (marker.equals(current) || state.recipeMarked());
         if(!state.valid() || !captured.incarnation().equals(state.incarnation()) || current==null
-                || state.revision()!=revision && !sameActorResult
-                || current.phase()==MarkerPhase.RESULT && !current.equals(marker)){trail.gap();return;}
+                || !sameActorResult && (state.revision()!=revision
+                    || current.phase()==MarkerPhase.RESULT && !current.equals(marker))){trail.gap();return;}
         var storage=NativeEntityStorage.get(level);if(storage==null || !storage.available()){trail.gap();return;}
         var role=entity instanceof ItemEntity?NativePickup.Role.DROP:NativePickup.Role.ACTOR;
         for(var c:captured.chunks())if(!storage.stageMembership(new ChunkPos(c.x(),c.z()),new EntityChunkMembershipState.Row(role,captured,revision,marker,
