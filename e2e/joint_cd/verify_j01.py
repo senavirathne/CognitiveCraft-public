@@ -64,6 +64,8 @@ def native(root, identity, plan, image):
     frames = {row["step"]: row["data"] for row in rows}
     preview, refresh = frames["preview"], frames["refresh"]
     require(uuid.UUID(preview["a"]) != uuid.UUID(preview["b"]) and refresh["tick"] - preview["tick"] >= 40
+            and preview["distant_refused"] is True and preview["companion_refused"] is True
+            and preview["companion_loot_retained"] == "minecraft:chests/simple_dungeon"
             and all(MARKER not in f["native"]["tag"] and f["native"]["marker"] == "" for f in (preview, refresh))
             and refresh["summary"].startswith("Storage selection expired.")
             and re.search(r"selection=([a-f0-9-]+)", preview["summary"])[1] !=
@@ -107,7 +109,7 @@ def native(root, identity, plan, image):
     require(frames["inventory"]["single"]["count"] == 3 and frames["inventory"]["barrel"]["count"] == 4,
             "Registration changed native contents")
     return {"xml": plan["native_case"], "frames": len(frames), "storage_registered": 3,
-            "expected_refusals": ["distant", "foreign", "expired", "replaced", "unrecognized_marker"]}
+            "expected_refusals": ["distant", "protected_companion", "foreign", "expired", "replaced", "unrecognized_marker"]}
 
 
 def phase(root, expected, identity, plan, image):
@@ -236,6 +238,9 @@ def verify(root, source, tree, jar, docs_root):
     lock, predecessor = validate(), validate_j01()
     require(path_hash(root / "j00-baseline.jar") == predecessor["jar_sha256"]
             and path_hash(root / "j00-receipt.json") == predecessor["receipt_sha256"], "Qualified J00 binary/receipt changed")
+    require(path_hash(root / "d01-frozen-perf-baseline.json") ==
+            "1c809cb06a18879b081f96f79d1b6da0f3a1582c7ca5248b6006a2698b6bb2ff",
+            "Published D01 baseline bytes changed.")
     ownership = ownership_audit(jar=jar, stage="J01")
     docs = docs_audit(docs_root, stage="J01")
     plan, prior = read(HERE / "j01-plan.json"), read(HERE / "stage-plan.json")

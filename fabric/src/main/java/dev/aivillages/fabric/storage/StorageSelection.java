@@ -1,6 +1,7 @@
 package dev.aivillages.fabric.storage;
 
 import dev.aivillages.core.kernel.storage.StorageBindingRules;
+import dev.aivillages.core.kernel.storage.StorageCapabilities.Refusal;
 import dev.aivillages.core.kernel.storage.contract.StorageCodec;
 import dev.aivillages.core.kernel.storage.contract.StorageWire;
 import java.util.List;
@@ -14,6 +15,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
 
@@ -56,9 +58,15 @@ record StorageSelection(ServerLevel level, BlockPos selected, List<Member> membe
     }
 
     static boolean permits(ServerPlayer player, ServerLevel level, BlockPos pos) {
-        return player.level() == level && player.isAlive() && !player.isRemoved()
-                && !player.hasDisconnected() && !player.isSpectator()
-                && level.getWorldBorder().isWithinBounds(pos) && level.mayInteract(player, pos);
+        if (player.level() != level || !player.isAlive() || player.isRemoved()
+                || player.hasDisconnected() || player.isSpectator()
+                || !level.getWorldBorder().isWithinBounds(pos) || !level.mayInteract(player, pos)
+                || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return false;
+        if (!(level.getBlockEntity(pos) instanceof RandomizableContainerBlockEntity container)
+                || container.isLocked() || container.getLootTable() != null) return false;
+        // Use D's exact vanilla eligibility without opening a menu or reading any inventory slot.
+        return (container.getBlockState().is(Blocks.CHEST)
+                ? ChestStorageAdapter.refusal(level, pos) : BarrelStorageAdapter.refusal(level, pos)) == Refusal.NONE;
     }
 
     String adapter() {

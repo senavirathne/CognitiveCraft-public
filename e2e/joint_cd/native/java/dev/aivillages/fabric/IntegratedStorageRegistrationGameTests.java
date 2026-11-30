@@ -17,8 +17,11 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.Container;
@@ -27,6 +30,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.Vec3;
@@ -169,6 +173,17 @@ public final class IntegratedStorageRegistrationGameTests {
             try { owner.propose(a, StorageRegistration.Type.CHEST, "Distant", null, Role.MATERIALS, false); }
             catch (IllegalArgumentException | IllegalStateException expected) { distant = true; }
             check(distant && marker(single) == null, "Distant selection was accepted");
+            var right = (RandomizableContainerBlockEntity) block(companion);
+            var loot = ResourceKey.create(Registries.LOOT_TABLE, Identifier.parse("minecraft:chests/simple_dungeon"));
+            right.setLootTable(loot);
+            aim(pair, 2.6);
+            boolean companionRefused = false;
+            try { owner.propose(a, StorageRegistration.Type.CHEST, "Protected pair", null, Role.MATERIALS, false); }
+            catch (SecurityException expected) { companionRefused = true; }
+            check(companionRefused && loot.equals(right.getLootTable()) && marker(pair) == null && marker(companion) == null,
+                    "The unselected member's native restriction was bypassed");
+            String retainedLoot = right.getLootTable().identifier().toString();
+            right.setLootTable(null);
             aim(single, 2.6);
             String summary = owner.propose(a, StorageRegistration.Type.CHEST, "Single", null, Role.MATERIALS, false);
             token = selected(summary);
@@ -178,7 +193,8 @@ public final class IntegratedStorageRegistrationGameTests {
             catch (SecurityException expected) { foreign = true; }
             check(foreign && marker(single) == null && reply == null, "Foreign confirmation changed storage");
             frame("preview", Map.of("summary", summary, "tick", h.getLevel().getGameTime(),
-                    "a", a.getUUID(), "b", b.getUUID(), "native", facts(single)));
+                    "a", a.getUUID(), "b", b.getUUID(), "native", facts(single),
+                    "distant_refused", distant, "companion_refused", companionRefused, "companion_loot_retained", retainedLoot));
             phase++;
         }
 

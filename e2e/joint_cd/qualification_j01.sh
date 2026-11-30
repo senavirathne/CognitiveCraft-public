@@ -31,7 +31,6 @@ docker image inspect cognitivecraft-e2e:java25 > "$J01_ROOT/runtime-image.json"
 export CC_J00_RUNTIME_IMAGE_ID
 CC_J00_RUNTIME_IMAGE_ID=$(docker image inspect --format '{{.Id}}' cognitivecraft-e2e:java25)
 gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15350134480/zip > build/e2e/joint-cd/j00-package.zip
-gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/12983583510/zip > build/e2e/joint-cd/d11-package.zip
 python3 e2e/joint_cd/stage.py run --stage J01 --built --root "$J01_ROOT" 2>&1 | tee "$J01_ROOT/stage.log"
 python3 e2e/joint_cd/docs_check.py --stage J01 --docs-root "$J00_DOCS" | tee "$J01_ROOT/docs-final.log"
 python3 e2e/joint_cd/ownership.py --stage J01 --docs-root "$J00_DOCS"   --jar fabric/build/libs/ai-villages-0.1.0.jar | tee "$J01_ROOT/post-build-audit.log"

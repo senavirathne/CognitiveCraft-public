@@ -14,7 +14,8 @@ NATIVE = Path("build/joint-cd-native/joint-cd-fixtures.jar")
 D_FIXTURE = Path("build/parallel-d-native/parallel-d-fixtures.jar")
 RUNTIME = "cognitivecraft-e2e:java25"
 J00_ZIP = ROOT / "build/e2e/joint-cd/j00-package.zip"
-D11_ZIP = ROOT / "build/e2e/joint-cd/d11-package.zip"
+D01_PERFORMANCE = HERE / "native/d01-qualified-performance.json"
+D01_PERFORMANCE_SHA256 = "1c809cb06a18879b081f96f79d1b6da0f3a1582c7ca5248b6006a2698b6bb2ff"
 
 
 def write(path, value):
@@ -86,7 +87,7 @@ run(root/'native',Path('/repo')/sys.argv[1],Path('/repo')/sys.argv[2],json.loads
     require(result == 0, f"J01 D storage regression failed, exit {result}. See {output}/stdout.log.")
 
 
-def packages(root, pins, j00, j00_package, d11_package):
+def packages(root, j00, j00_package):
     require(path_hash(j00_package) == j00["artifact_sha256"], "Changed J00 qualification bundle.")
     with ZipFile(j00_package) as archive:
         receipt = archive.read("build/e2e/joint-cd/J00/qualified.json")
@@ -95,11 +96,9 @@ def packages(root, pins, j00, j00_package, d11_package):
     (root / "j00-baseline.jar").write_bytes(jar)
     require(path_hash(root / "j00-receipt.json") == j00["receipt_sha256"]
             and path_hash(root / "j00-baseline.jar") == j00["jar_sha256"], "J00 receipt or production byte mismatch.")
-    d11 = pins["required"]["D11"]
-    require(path_hash(d11_package) == d11["qualified_artifact_sha256"], "Changed D11 qualification bundle.")
-    with ZipFile(d11_package) as archive:
-        (root / "d01-frozen-perf-baseline.json").write_bytes(archive.read(
-            "build/e2e/parallel-d/D11/native/baseline/evidence/performance.json"))
+    # Preserved bytes from the exact D11 acceptance bundle's unchanged D01 replay.
+    require(path_hash(D01_PERFORMANCE) == D01_PERFORMANCE_SHA256, "Changed D01 performance samples.")
+    shutil.copy2(D01_PERFORMANCE, root / "d01-frozen-perf-baseline.json")
 
 
 def client(root, j00):
@@ -121,8 +120,9 @@ def client(root, j00):
         subprocess.run(["git", "worktree", "remove", "--force", str(baseline)], cwd=ROOT, check=True)
 
 
-def run(root, j00_package=J00_ZIP, d11_package=D11_ZIP):
-    pins, j00 = validate(), validate_j01()
+def run(root, j00_package=J00_ZIP):
+    validate()
+    j00 = validate_j01()
     plan = read(HERE / "j01-plan.json")
     require(plan["stage"] == "J01" and set(plan["case_status"]) == {"J01-U01", "J01-GT01", "J01-CL01"},
             "Different J01 case inventory.")
@@ -130,7 +130,7 @@ def run(root, j00_package=J00_ZIP, d11_package=D11_ZIP):
     require(all((ROOT / file).is_file() for file in (JAR, NATIVE, D_FIXTURE, "build/e2e-sdk/integrity.json")),
             "Build the release and prepare the verified SDK and isolated fixtures first.")
     root.mkdir(parents=True, exist_ok=True)
-    packages(root, pins, j00, j00_package, d11_package)
+    packages(root, j00, j00_package)
     release = path_hash(ROOT / JAR)
     identity = {"source_sha": text("rev-parse", "HEAD"), "tree_sha": text("rev-parse", "HEAD^{tree}"),
                 "jar_sha256": release, "workflow_run": int(os.environ["GITHUB_RUN_ID"]) if os.getenv("GITHUB_RUN_ID") else None,
