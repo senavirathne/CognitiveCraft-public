@@ -2,5 +2,5 @@
   "stage": "J00",
   "purpose": "combined-compatibility",
   "docs_sha": "d6fab47de4238c1d69fde2c84ded2a483527cb4f",
-  "nonce": "j00-reconnect-and-stable-inventory-verification"
+  "nonce": "j00-archive-all-indexed-runtime-identity-files"
 }

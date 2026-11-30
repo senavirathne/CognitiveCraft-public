@@ -114,6 +114,7 @@ jobs:
         with:
           name: joint-cd-J00-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 90
+          include-hidden-files: true
           if-no-files-found: error
           path: |
             build/e2e/joint-cd/J00/
