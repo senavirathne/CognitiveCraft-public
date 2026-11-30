@@ -23,6 +23,11 @@ PARTICIPANTS = ("PlayerA", "PlayerB")
 
 
 class NoCoordinateRegistrationClient(suite.Harness):
+    def start(self, component):
+        if component == "server" and not (self.root / "server/game/server.properties").exists():
+            write_properties(self)
+        super().start(component)
+
     def compose(self, *args):
         if args[0] == "up":
             args = ("up", "--no-build", *args[1:])
@@ -73,16 +78,6 @@ class NoCoordinateRegistrationClient(suite.Harness):
             if stored.is_file():
                 shutil.copyfile(stored, evidence / stored.name)
 
-    def resolve_restarted_players(self):
-        for player in PARTICIPANTS:
-            self.wait(lambda: (state if (state := self.action(player, "snapshot"))["screen"] in
-                              ("TitleScreen", "JoinMultiplayerScreen") else None), "Native disconnected client menu")
-            before = len(self.events(player))
-            self.start(player)
-            self.wait(lambda: any(event["kind"] == "play" and event["data"]["uuid"] == self.players[player]
-                                  for event in self.events(player)[before:]), "Fresh logged-in client " + player)
-
-
 def write_properties(h):
     game = h.root / "server/game"
     game.mkdir(parents=True)
@@ -111,7 +106,6 @@ def saved_chunk(h):
 
 def run(h, mode):
     h.family = "J01-CL01" if mode == "candidate" else "J01-BASELINE"
-    write_properties(h)
     h.fresh(two=True)
     citizen = h.enroll("PlayerA", "Ada")
     h.console([
@@ -165,8 +159,11 @@ def run(h, mode):
     shutil.copyfile(h.root / "server/process.json", h.root / "server-before-restart.json")
     h.stop("server")
     saved_chunk(h)
+    for player in PARTICIPANTS:
+        h.stop(player)
     h.start("server")
-    h.resolve_restarted_players()
+    for player in PARTICIPANTS:
+        h.start(player)
     h.storage("PlayerA", f"inspect {a}", r"^Storage inspected=" + a + r".*state=VERIFIED_LIVE")
     h.storage("PlayerB", f"inspect {b}", r"^Storage inspected=" + b + r".*state=VERIFIED_LIVE")
     h.storage("PlayerB", f"inspect {a}", hidden)

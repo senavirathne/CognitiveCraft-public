@@ -120,6 +120,8 @@ def phase(root, expected, identity, plan, image):
     if identity["workflow_run"] is not None:
         require(meta["ci"]["GITHUB_RUN_ID"] == str(identity["workflow_run"])
                 and meta["ci"]["GITHUB_RUN_ATTEMPT"] == str(identity["attempt"]), "Run and attempt differ")
+    properties = (root / "server/game/server.properties").read_text()
+    require(f"level-seed={plan['seeds']['client']}\n" in properties, "Client world seed is not the frozen seed")
     events = json_lines(root / "supervisor.jsonl")
     containers = [event["data"] for event in events if event["kind"] == "container-runtime"]
     require(set(row["component"] for row in containers) == {"server", "PlayerA", "PlayerB"}
@@ -154,6 +156,9 @@ def connected(root, metadata_identity, events, plan):
         require(expected_feedback <= actual_feedback
                 and sum(row["kind"] == "play" and row["data"]["uuid"] == players[player] for row in raw) >= 2,
                 "Client feedback or reconnect identity is missing")
+        require(len({row["data"]["startedAt"] for row in events if row["kind"] == "container-runtime"
+                     and row["data"]["component"] == player}) == 2,
+                "Missing fresh connected-client JVM")
     actions = [row["data"] for row in events if row["kind"] == "command" and row["data"]["text"].startswith(PREFIX)]
     a, b = storage["PlayerA"], storage["PlayerB"]
     pa, pb = players["PlayerA"], players["PlayerB"]
@@ -285,7 +290,7 @@ def verify(root, source, tree, jar, docs_root):
     clients = connected(root / "client-candidate", cc, events, plan)
     artifacts = {p.relative_to(root).as_posix(): path_hash(p) for p in sorted(root.rglob("*"))
                  if p.is_file() and p.name != "qualified.json" and
-                 ("game" not in p.relative_to(root).parts or p.suffix in {".jar", ".log"})}
+                 ("game" not in p.relative_to(root).parts or p.suffix in {".jar", ".log", ".properties"})}
     return {"stage": "J01", "owner": "J", "gate_status": "OWNED_GATES_PASS", **identity, **docs,
             "predecessor": predecessor["source_sha"], "base_sha": lock["integration_base_sha"], "contract_sha256": CONTRACT,
             "ownership": ownership, "required_cases": plan["case_status"], "module_tests": counts, "python_tests": tests,

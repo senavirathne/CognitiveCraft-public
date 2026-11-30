@@ -33,6 +33,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /** Test-only setup. Registration, authority, retention and marker writes use the real A composition. */
@@ -247,8 +249,17 @@ public final class IntegratedStorageRegistrationGameTests {
         private void aim(BlockPos at, double distance) {
             a.setPos(at.getX() + 0.5, at.getY(), at.getZ() + 0.5 + distance);
             Vec3 delta = Vec3.atCenterOf(at).subtract(a.getEyePosition());
-            a.setYRot((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)));
+            float yaw = (float) Math.toDegrees(Math.atan2(-delta.x, delta.z));
+            a.setYRot(yaw);
+            a.setYHeadRot(yaw);
             a.setXRot((float) -Math.toDegrees(Math.atan2(delta.y, Math.hypot(delta.x, delta.z))));
+            if (distance < 3) {
+                var hit = a.pick(Math.min(a.blockInteractionRange(), 6), 1, false);
+                check(hit instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK
+                                && blockHit.getBlockPos().equals(at),
+                        "Fixture ray misses " + at + " eye=" + a.getEyePosition() + " view=" + a.getViewVector(1)
+                                + " hit=" + hit.getLocation() + " reach=" + a.blockInteractionRange());
+            }
         }
 
         private BlockEntity block(BlockPos at) { return h.getLevel().getBlockEntity(at); }
