@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Verify the pinned prerequisites for the J00 composition gate."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+LOCK = HERE / "integration-lock.json"
+STAGES = {"A10", "B08", "I00", "C08", "D11"}
+RECEIPT_DIGEST = "12806d86a83f59584ea8d66d7288e7456ab734813b8d8cae79c712235dac68f2"
+CONTRACT = "e1e97de64c8c8934d51b47bba143a1fccb49e9fedb8882380fc5cdd3fe008cb3"
+SCHEMA = "99901b31634957fa8d1c3ebeaa668a5ab4297139a98a015bde81f7e5b89c6589"
+CI = "5d687fc1502a583336383785ec136eeab0c1c9e7fd9aae681f0cda2ad62825bc"
+
+
+def require(condition, detail):
+    if not condition:
+        raise ValueError(detail)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def git(*arguments, root=ROOT):
+    return subprocess.check_output(["git", "-C", str(root), *arguments])
+
+
+def text(*arguments, root=ROOT):
+    return git(*arguments, root=root).decode("utf-8").strip()
+
+
+def is_ancestor(base, head, root=ROOT):
+    return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", base, head],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def pins(lock, contract_directory):
+    require(lock["status"] == "VERIFIED_PREREQUISITES", "The required handoffs are unqualified.")
+    required = lock["required"]
+    require(set(required) == STAGES, "An exact A10/B08/I00/C08/D11 prerequisite is missing.")
+    canonical = json.dumps(required, sort_keys=True, separators=(",", ":")).encode()
+    require(digest(canonical) == RECEIPT_DIGEST, "A frozen handoff, production JAR or acceptance receipt differs.")
+    require(lock["integration_base_sha"] == required["I00"]["source_sha"]
+            and lock["integration_docs_base_sha"] == required["I00"]["docs_sha"], "The I00 base differs.")
+    require(lock["source_base_B"] == required["B08"]["source_sha"]
+            and lock["docs_base_B"] == required["B08"]["docs_sha"], "The B08 base differs.")
+    require(lock["merge_order"] == ["qualified-I00", "C08", "D11", "J00-adapters"],
+            "The approved merge order differs.")
+    require(lock["contract_version"] == "cc.cd/1.0.0"
+            and lock["contract_manifest_sha256"] == CONTRACT
+            and digest((contract_directory / "SHA256SUMS.json").read_bytes()) == CONTRACT,
+            "The frozen contract manifest differs.")
+    require(lock["schema_sha256"] == SCHEMA
+            and digest((contract_directory / "contract.schema.json").read_bytes()) == SCHEMA,
+            "The frozen contract schema differs.")
+    require(lock["ci_manifest_sha256"] == CI, "The frozen CI trigger manifest differs.")
+    return required
+
+
+def validate(lock_path=LOCK, root=ROOT):
+    lock = read(lock_path)
+    required = pins(lock, HERE / "contracts")
+    for stage, row in required.items():
+        require(text("rev-parse", row["source_sha"] + "^{tree}", root=root) == row["tree_sha"],
+                stage + " source tree differs.")
+    for base, tip in (("A10", "I00"), ("B08", "I00"), ("B08", "C08"), ("B08", "D11")):
+        require(is_ancestor(required[base]["source_sha"], required[tip]["source_sha"], root),
+                base + " is missing from " + tip + " ancestry.")
+    require(is_ancestor(lock["integration_base_sha"], "HEAD", root), "J00 does not descend from exact I00.")
+    return lock
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lock", type=Path, default=LOCK)
+    parser.add_argument("--stage", required=True, choices=("J00",))
+    parser.add_argument("--require-qualified-a10-i00-c08-d11", action="store_true")
+    args = parser.parse_args()
+    lock_path = LOCK if args.lock == Path("integration-lock.json") else args.lock
+    validate(lock_path)
+    print("Verified frozen A10, B08, I00, C08 and D11 pins for J00.")
+
+
+if __name__ == "__main__":
+    main()

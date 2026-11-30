@@ -1,0 +1,58 @@
+{
+  "A": {
+    "Authority, Job lifecycle and published plans": [
+      "core/src/main/java/dev/aivillages/core/kernel/Contracts.java",
+      "core/src/main/java/dev/aivillages/core/kernel/Jobs.java",
+      "core/src/main/java/dev/aivillages/core/kernel/JobLifecycleStore.java",
+      "core/src/main/java/dev/aivillages/core/kernel/runtime/activity/ActivityRuntime.java"
+    ],
+    "Budgets, effects, leases and scheduling": [
+      "core/src/main/java/dev/aivillages/core/kernel/Budgets.java",
+      "core/src/main/java/dev/aivillages/core/kernel/SurvivalGateway.java",
+      "core/src/main/java/dev/aivillages/core/kernel/WorkerDispatcher.java",
+      "core/src/main/java/dev/aivillages/core/kernel/ResourceLeases.java"
+    ],
+    "Journal, save witnesses and retention": [
+      "core/src/main/java/dev/aivillages/core/kernel/JobJournal.java",
+      "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricActivityRecipeEffects.java",
+      "fabric/src/main/java/dev/aivillages/fabric/SavedActivityAcquisitions.java"
+    ],
+    "Production composition and current actor identity": [
+      "fabric/src/main/java/dev/aivillages/fabric/KernelSession.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricProductionActivities.java",
+      "fabric/src/main/java/dev/aivillages/fabric/GatewayControl.java",
+      "core/src/main/java/dev/aivillages/core/kernel/CitizenRegistry.java"
+    ]
+  },
+  "B": {
+    "Pure planning and exact recipe choices": [
+      "core/src/main/java/dev/aivillages/core/kernel/production/planning/PlanningCoordinator.java",
+      "core/src/main/java/dev/aivillages/core/kernel/production/planning/PlanningChoiceBuilder.java",
+      "core/src/main/java/dev/aivillages/core/kernel/production/RecipeChoice.java",
+      "core/src/main/java/dev/aivillages/core/kernel/production/RecipeChoicePlan.java"
+    ],
+    "Existing validated I00 publication seam": [
+      "core/src/main/java/dev/aivillages/core/kernel/runtime/activity/ProductionActivityPlanner.java"
+    ]
+  },
+  "C": {
+    "Untrusted interaction and empty authority seam": [
+      "core/src/main/java/dev/aivillages/core/kernel/interaction/contract/InteractionCodec.java",
+      "core/src/main/java/dev/aivillages/core/kernel/interaction/ActivityEvidencePort.java",
+      "providers/src/main/java/dev/aivillages/providers/interaction/ConversationProvider.java"
+    ]
+  },
+  "D": {
+    "Storage identity, metadata and resolution": [
+      "core/src/main/java/dev/aivillages/core/kernel/storage/StorageMetadataStore.java",
+      "core/src/main/java/dev/aivillages/core/kernel/storage/StorageResolver.java",
+      "core/src/main/java/dev/aivillages/core/kernel/logistics/RecipientResolver.java",
+      "fabric/src/main/java/dev/aivillages/fabric/storage/MinecraftStorageAdapter.java"
+    ],
+    "Isolated native mobility adapters": [
+      "fabric/src/main/java/dev/aivillages/fabric/logistics/MinecraftNavigationAdapter.java",
+      "fabric/src/main/java/dev/aivillages/fabric/logistics/FollowObservationAdapter.java"
+    ]
+  }
+}

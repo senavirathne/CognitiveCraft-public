@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Validate the exact Git documentation input, including a sparse offline checkout."""
+import argparse
+from datetime import datetime
+from hashlib import sha1
+from pathlib import Path, PurePosixPath
+import posixpath
+import re
+import shutil
+
+from prerequisites import HERE, ROOT, read, require, text
+
+PREFIX = "docs/implementation"
+OWNED = PREFIX + "/joint-cd"
+SNAPSHOT = HERE / "docs-snapshot.json"
+
+
+def git_object(kind, data):
+    return sha1(kind.encode() + b" " + str(len(data)).encode() + b"\0" + data).hexdigest()
+
+
+def commit_object(commit):
+    def identity(key):
+        who = commit[key]
+        moment = int(datetime.fromisoformat(who["date"].replace("Z", "+00:00")).timestamp())
+        return f"{key} {who['name']} <{who['email']}> {moment} {commit['timezone']}\n"
+
+    lines = [f"tree {commit['tree']}\n", *(f"parent {sha}\n" for sha in commit["parents"]),
+             identity("author"), identity("committer"), "\n", commit["message"]]
+    content = "".join(lines).encode()
+    for candidate in (content, content + b"\n"):
+        if git_object("commit", candidate) == commit["sha"]:
+            return candidate
+    raise ValueError("Documentation commit identity could not be reproduced.")
+
+
+def tree_object(entries):
+    def sort_key(entry):
+        mode, name, _ = entry
+        return (name + ("/" if mode == "040000" else "")).encode()
+
+    return b"".join(mode.lstrip("0").encode() + b" " + name.encode() + b"\0" + bytes.fromhex(sha)
+                    for mode, name, sha in sorted(entries, key=sort_key))
+
+
+def resolve(snapshot, path):
+    sha = snapshot["commit"]["tree"]
+    parts = PurePosixPath(path).parts
+    for name in parts:
+        entries = {name: (mode, oid) for mode, name, oid in snapshot["trees"].get(sha, ())}
+        require(name in entries, "Missing verified documentation path: " + path)
+        mode, sha = entries[name]
+    return mode, sha
+
+
+def validated_snapshot():
+    snapshot = read(SNAPSHOT)
+    require(SNAPSHOT.stat().st_size <= 512_000, "Documentation proof exceeds its bound.")
+    commit_object(snapshot["commit"])
+    for sha, entries in snapshot["trees"].items():
+        require(git_object("tree", tree_object(entries)) == sha, "Documentation tree identity mismatch: " + sha)
+    for name, content in snapshot["files"].items():
+        require("/" not in name and name not in (".", ".."), "Unsafe documentation filename.")
+        require(resolve(snapshot, OWNED + "/" + name) == ("100644", git_object("blob", content.encode())),
+                "Documentation file differs from its Git blob: " + name)
+    contract_tree = text("rev-parse", "HEAD:e2e/joint_cd/contracts")
+    for owner in ("joint-cd", "parallel-c", "parallel-d"):
+        require(resolve(snapshot, PREFIX + "/" + owner + "/contracts") == ("040000", contract_tree),
+                "Documentation contract subtree differs.")
+    return snapshot
+
+
+def audit(root, materialize=False):
+    snapshot = validated_snapshot()
+    if materialize:
+        require(not root.exists(), "Refusing to replace a documentation checkout.")
+        (root / OWNED).mkdir(parents=True)
+        for name, content in snapshot["files"].items():
+            (root / OWNED / name).write_bytes(content.encode())
+        for owner in ("joint-cd", "parallel-c", "parallel-d"):
+            shutil.copytree(HERE / "contracts", root / PREFIX / owner / "contracts",
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if (root / ".git").exists():
+        require(text("rev-parse", "HEAD", root=root) == snapshot["commit"]["sha"],
+                "Direct docs checkout differs from the immutable input.")
+    checked = 0
+    for name, content in snapshot["files"].items():
+        require((root / OWNED / name).read_bytes() == content.encode(),
+                "Documentation checkout bytes differ: " + name)
+        if not name.endswith(".md"):
+            continue
+        for link in re.findall(r"\[[^\]]+\]\(([^)]+)\)", content):
+            if link.startswith(("https://", "#")):
+                continue
+            target = posixpath.normpath(posixpath.join(OWNED, link.split("#", 1)[0]))
+            require(target.startswith(PREFIX + "/"), "Documentation link left its approved scope.")
+            resolve(snapshot, target)
+            checked += 1
+    require(read(ROOT / "e2e/joint_cd/source-paths.json") == read(root / OWNED / "source-paths.json"),
+            "The owner path map differs across source and documentation.")
+    return {"docs_sha": snapshot["commit"]["sha"], "docs_tree": snapshot["commit"]["tree"],
+            "links_checked": checked, "owned_files_checked": len(snapshot["files"])}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--docs-root", type=Path, required=True)
+    parser.add_argument("--stage", choices=("J00",), required=True)
+    parser.add_argument("--owned-prefix", choices=(OWNED,), default=OWNED)
+    parser.add_argument("--materialize", action="store_true")
+    args = parser.parse_args()
+    print(audit(args.docs_root, args.materialize))
+
+
+if __name__ == "__main__":
+    main()

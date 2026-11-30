@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "stage": "J00",
+  "python_tests": {
+    "J00-P01": [
+      "test_contract_drift_is_rejected",
+      "test_every_missing_handoff_is_rejected",
+      "test_exact_qualified_inputs_pass",
+      "test_unqualified_or_foreign_jar_is_rejected",
+      "test_wrong_i00_base_is_rejected"
+    ],
+    "J00-P02": [
+      "test_changed_c_or_d_workflow_body_is_rejected",
+      "test_existing_a_and_b_files_cannot_change_mode_or_content",
+      "test_only_owned_additions_and_exact_ci_exceptions"
+    ]
+  },
+  "junit_tests": {
+    "J00-U01": [
+      "coexistingCodecsRetainTheFrozenVersionAndRefuseUnknownVersions()",
+      "existingPlannerPublicationAndProviderBudgetRemainCompatible()"
+    ]
+  },
+  "inherited_test_floor": 3392,
+  "new_host_game_tests": 0,
+  "regression": {
+    "profile": "smoke",
+    "id": "E2E-CONN-001",
+    "phases": [
+      "baseline",
+      "candidate"
+    ],
+    "required_clients": [
+      "PlayerA"
+    ],
+    "expected_model_calls": 0
+  },
+  "frozen_native_image": "eclipse-temurin@sha256:a9c5ddd386f629518bd500ecfabf7d1e5d32d7ffed735d5c3b1604ae92c830f4"
+}

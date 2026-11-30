@@ -1,0 +1,122 @@
+name: Joint C/D qualification
+on:
+  push:
+    branches: [integration/qualified-ab-conversation-logistics]
+    paths: [e2e/joint_cd/verification-request.json]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: joint-cd-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      J00_ROOT: build/e2e/joint-cd/J00
+      J00_DOCS: ../CognitiveCraft-Documentation-J
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify exact J00 request and combined ownership
+        run: |
+          set -euo pipefail
+          mkdir -p "$J00_ROOT"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          request = json.loads(Path("e2e/joint_cd/verification-request.json").read_bytes())
+          snapshot = json.loads(Path("e2e/joint_cd/docs-snapshot.json").read_bytes())
+          assert set(request) == {"stage", "purpose", "docs_sha", "nonce"}
+          assert request["stage"] == "J00" and request["purpose"] == "combined-compatibility"
+          assert request["docs_sha"] == snapshot["commit"]["sha"]
+          assert isinstance(request["nonce"], str) and 1 <= len(request["nonce"]) <= 128
+          PY
+          python3 e2e/joint_cd/prerequisites.py --stage J00 --require-qualified-a10-i00-c08-d11 | tee "$J00_ROOT/prerequisites.log"
+          python3 e2e/joint_cd/docs_check.py --stage J00 --docs-root "$J00_DOCS" --materialize | tee "$J00_ROOT/docs-input.log"
+          python3 e2e/joint_cd/ownership.py --stage J00 --docs-root "$J00_DOCS" | tee "$J00_ROOT/pre-build-audit.log"
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+
+      - name: Build one release and execute all module tests
+        run: |
+          set -euo pipefail
+          bash gradlew --no-daemon --stacktrace --no-build-cache \
+            -I e2e/parallel_d/native/fixture.init.gradle \
+            :core:test :providers:test :fabric:test :fabric:build :fabric:gameTestJar :fabric:parallelDNativeJar \
+            2>&1 | tee "$J00_ROOT/gradle.log"
+          for cc_module in core providers fabric; do
+            mkdir -p "$J00_ROOT/module-xml/$cc_module"
+            cp "$cc_module/build/test-results/test"/TEST-*.xml "$J00_ROOT/module-xml/$cc_module/"
+          done
+          sha256sum fabric/build/libs/ai-villages-0.1.0.jar > "$J00_ROOT/release.sha256"
+
+      - name: Prepare the established SDK and compile isolated client instruments
+        run: |
+          set -euo pipefail
+          python3 e2e/runtime.py prepare 2>&1 | tee "$J00_ROOT/sdk-prepare.log"
+          python3 e2e/runtime.py compile 2>&1 | tee "$J00_ROOT/driver-compile.log"
+          python3 e2e/parallel_c/native/compile.py --root "$J00_ROOT/c-fixture" 2>&1 | tee "$J00_ROOT/c-fixture-compile.log"
+
+      - name: Pin the Docker base and fetch the exact I00 production baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cc_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
+          docker pull "$cc_base_image"
+          docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble
+          docker image inspect "$cc_base_image" > "$J00_ROOT/base-image.json"
+          gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15313973609/zip \
+            > build/e2e/joint-cd/i00-package.zip
+
+      - name: Replay the unchanged native connected-client baseline and candidate
+        run: |
+          set -euo pipefail
+          python3 e2e/joint_cd/stage.py run --stage J00 --built --root "$J00_ROOT" | tee "$J00_ROOT/stage.log"
+
+      - name: Independently reconcile the exact J00 observations
+        run: |
+          set -euo pipefail
+          python3 e2e/joint_cd/verify.py --stage J00 --root "$J00_ROOT" --source "$GITHUB_SHA" \
+            --tree "$(git rev-parse 'HEAD^{tree}')" --jar fabric/build/libs/ai-villages-0.1.0.jar \
+            --docs-root "$J00_DOCS" --output "$J00_ROOT/qualified.json"
+          sha256sum --check "$J00_ROOT/release.sha256"
+          python3 e2e/joint_cd/ownership.py --stage J00 --docs-root "$J00_DOCS" \
+            --jar fabric/build/libs/ai-villages-0.1.0.jar
+
+      - name: Publish the release, its isolated tools and complete or partial evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: joint-cd-J00-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 90
+          if-no-files-found: error
+          path: |
+            build/e2e/joint-cd/J00/
+            build/e2e-sdk/integrity.json
+            build/e2e-driver/client.jar
+            build/e2e-driver/observer.jar
+            build/parallel-d-native/parallel-d-fixtures.jar
+            core/build/classes/java/main/
+            fabric/build/resources/main/fabric.mod.json
+            fabric/build/libs/ai-villages-0.1.0.jar
+            fabric/build/libs/ai-villages-0.1.0-gametest.jar
