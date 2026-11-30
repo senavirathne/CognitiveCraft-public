@@ -8,13 +8,13 @@ from common import REPO,HERE,require,read,write,sha
 WORLD='d0200000-0000-4000-8000-000000000001'
 SCHEDULE=[('baseline','DStorageBaselineGameTests','BASELINE-D01'),('incarnation','DStorageIncarnationGameTests','D02-GT01'),('topology','DStorageTopologyGameTests','D02-GT02-TOPOLOGY'),('reload-write','DStorageTopologyReloadGameTests','D02-GT02-RELOAD'),('reload-read','DStorageTopologyReloadGameTests','D02-GT02-RELOAD'),('performance','DStorageLifecycleCostGameTests','D02-PERF')]
 
-def run(root,release,fixture,identity,baseline,stage="D02"):
+def run(root,release,fixture,identity,baseline,stage="D02",*,baseline_pin=None,production_marker=False):
     root=Path(root);root.mkdir(parents=True,exist_ok=False)
     sdk=REPO/'build/server-sdk';lock=read(REPO/'scripts/dependencies.json')
     with ZipFile(sdk/'server26.jar') as z:
         libraries=[sdk/'libs'/Path(line.split('\t')[2]).name for line in z.read('META-INF/libraries.list').decode().splitlines()]
     runtime=[sdk/'minecraft-server.jar',*libraries,*[sdk/'libs'/v['file'] for v in lock['loader_libraries']]]
-    require(sha(baseline)==read(HERE/'predecessors/D01-lock.json')['jar_sha256'],'wrong unchanged baseline JAR')
+    require(sha(baseline)==(baseline_pin or read(HERE/'predecessors/D01-lock.json')['jar_sha256']),'wrong unchanged baseline JAR')
     metadata={'identity':identity,'release_sha256':sha(release),'fixture_sha256':sha(fixture),'world':WORLD,'seed':20261027,
               'runtime':[{'path':str(p.relative_to(REPO)),'sha256':sha(p)} for p in runtime],
               'stage':stage,'connected_clients':0,'phases':[]}
@@ -39,6 +39,9 @@ def run(root,release,fixture,identity,baseline,stage="D02"):
                 if name=='fabric.mod.json':
                     value=json.loads(data);value['entrypoints']['fabric-gametest']=['dev.aivillages.e2e.paralleld.'+entry]
                     if phase=='baseline':value['mixins']=[]
+                    elif production_marker:
+                        # The combined release already registers the exact D marker class.
+                        value['mixins'].remove('parallel-d.mixins.json')
                     data=json.dumps(value,separators=(',',':')).encode()+b'\n'
                 dest.writestr(name,data)
         shutil.copy2(selected,target/'selected-fixture.jar')

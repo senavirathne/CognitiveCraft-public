@@ -1,6 +1,6 @@
 {
-  "stage": "J00",
-  "purpose": "combined-compatibility",
-  "docs_sha": "d6fab47de4238c1d69fde2c84ded2a483527cb4f",
-  "nonce": "j00-archive-all-indexed-runtime-identity-files"
+  "stage": "J01",
+  "purpose": "coordinate-free-storage-registration",
+  "docs_sha": "8d930afab6251ecbc0c90cf9e758a0f9f606965f",
+  "nonce": "j01-combined-native-registration-gates-01"
 }

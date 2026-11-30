@@ -6,7 +6,7 @@ import re
 import subprocess
 from zipfile import ZipFile
 
-from prerequisites import CI, CONTRACT, HERE, LOCK, ROOT, digest, git, read, require, text, validate
+from prerequisites import CI, CONTRACT, HERE, LOCK, ROOT, digest, git, read, require, text, validate, validate_j01
 
 COMPONENT_PATHS = {
     "C08": (
@@ -24,6 +24,20 @@ COMPONENT_PATHS = {
 }
 J00_TEST = "fabric/src/test/java/dev/aivillages/fabric/joint/CombinedCompilationTest.java"
 WORKFLOW = ".github/workflows/joint-cd-qualification.yml"
+J01_COMPOSITION = {
+    "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
+    "fabric/src/main/java/dev/aivillages/fabric/KernelCommands.java",
+    "fabric/src/main/java/dev/aivillages/fabric/KernelSession.java",
+    "fabric/src/main/resources/fabric.mod.json",
+    "fabric/src/main/resources/ai-villages-storage.mixins.json",
+    "e2e/parallel_d/native_runner.py",
+    WORKFLOW,
+}
+J01_STORAGE = (
+    "fabric/src/main/java/dev/aivillages/fabric/storage/",
+    "fabric/src/test/java/dev/aivillages/fabric/storage/",
+    "core/src/main/java/dev/aivillages/core/kernel/storage/",
+)
 
 
 def tree_at(ref, root=ROOT):
@@ -62,7 +76,7 @@ def composed_workflow(base, current, c, d, manifest, branches):
     return current.replace(previous, updated)
 
 
-def release_check(jar):
+def release_check(jar, stage="J00"):
     with ZipFile(jar) as package:
         names = package.namelist()
         require(len(set(names)) == len(names), "Duplicate release JAR member.")
@@ -72,6 +86,12 @@ def release_check(jar):
                 "The release is missing its normal descriptor or combined components.")
         require(not any(re.search(r"(?i)(e2e|gametest|parallel[-_](c|d)|joint/CombinedCompilationTest)", name)
                         for name in names), "Test-only authority entered the release JAR.")
+        require(not any("StorageRegistrationCommandTest" in name for name in names), "A registration fixture entered the release.")
+        if stage == "J01":
+            require("ai-villages-storage.mixins.json" in names
+                    and b'"ai-villages-storage.mixins.json"' in package.read("fabric.mod.json")
+                    and "dev/aivillages/fabric/storage/StorageRegistration.class" in names,
+                    "The release does not install the production storage composition.")
         require(package.read("fabric.mod.json") == (ROOT / "fabric/build/resources/main/fabric.mod.json").read_bytes(),
                 "The packaged descriptor differs from the established build input.")
     result = subprocess.check_output(["python3", "-c",
@@ -80,12 +100,13 @@ def release_check(jar):
     return int(result.strip())
 
 
-def audit(lock_path=LOCK, jar=None):
+def audit(lock_path=LOCK, jar=None, stage="J00"):
     lock = validate(lock_path)
     sources = {stage: row["source_sha"] for stage, row in lock["required"].items()}
     baseline = tree_at(sources["B08"])
     i00 = tree_at(sources["I00"])
-    current = tree_at("HEAD")
+    base_ref = validate_j01()["source_sha"] if stage == "J01" else "HEAD"
+    current = tree_at(base_ref)
     c08 = tree_at(sources["C08"])
     d11 = tree_at(sources["D11"])
     manifest_path = HERE / "ci-freeze/trigger-patch-manifest.json"
@@ -111,7 +132,7 @@ def audit(lock_path=LOCK, jar=None):
         row = ownership[path]
         require([row[k] for k in ("base_B_sha256", "I00_sha256", "C08_sha256", "D11_sha256", "resolved_sha256")]
                 == [digest(value) for value in (before, integrated, c, d, resolved)], "Unrecorded resolution: " + path)
-        require(git("show", "HEAD:" + path) == resolved and current[path][0] == i00[path][0],
+        require(git("show", base_ref + ":" + path) == resolved and current[path][0] == i00[path][0],
                 "A workflow changed outside its push exclusions: " + path)
         expected[path] = current[path]
     for path in sorted(delta(expected, current)):
@@ -120,25 +141,33 @@ def audit(lock_path=LOCK, jar=None):
     merge_parents = [line.split()[2:] for line in text("rev-list", "--first-parent", "--min-parents=2", "--parents",
                                                      "--reverse", sources["I00"] + "..HEAD").splitlines()]
     require(merge_parents == [[sources["C08"]], [sources["D11"]]], "Exact C08 then D11 merge ancestry is required.")
+    if stage == "J01":
+        tip = tree_at("HEAD")
+        for path in sorted(delta(current, tip)):
+            joint = path.startswith("e2e/joint_cd/") and not path.startswith((
+                "e2e/joint_cd/contracts/", "e2e/joint_cd/ci-freeze/"))
+            require(path in tip and tip[path][0] == current.get(path, ("100644", ""))[0]
+                    and (joint or path in J01_COMPOSITION or path.startswith(J01_STORAGE)),
+                    "J01 changed a protected path or file mode: " + path)
     require(not text("status", "--porcelain", "--untracked-files=no"), "Tracked checkout differs from candidate.")
     for path in (ROOT / "core/src/main/java").rglob("*.java"):
         require(re.search(rb"(?m)^\s*import\s+(?:static\s+)?(?:net\.minecraft|net\.fabricmc|dev\.aivillages\.fabric)",
                           path.read_bytes()) is None, "Core has a native import: " + str(path))
-    compiled = release_check(jar) if jar else None
+    compiled = release_check(jar, stage) if jar else None
     return {"component_paths": owner_counts, "workflow_resolutions": len(exceptions), "core_classes_checked": compiled}
 
 
 def main():
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("--lock", type=Path, default=LOCK)
-    arguments.add_argument("--stage", choices=("J00",), required=True)
+    arguments.add_argument("--stage", choices=("J00", "J01"), required=True)
     arguments.add_argument("--docs-root", type=Path, required=True)
     arguments.add_argument("--contract-sha256", default=CONTRACT)
     arguments.add_argument("--jar", type=Path)
     args = arguments.parse_args()
     require(args.contract_sha256 == CONTRACT, "Incorrect external contract digest.")
     lock_path = LOCK if args.lock == Path("integration-lock.json") else args.lock
-    print(audit(lock_path, args.jar))
+    print(audit(lock_path, args.jar, args.stage))
     subprocess.run(["python3", str(HERE / "contract-parity.py"), "--docs-root", str(args.docs_root)], check=True)
 
 

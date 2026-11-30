@@ -11,16 +11,23 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.aivillages.core.kernel.BootstrapController;
 import dev.aivillages.core.kernel.JobHistory;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Owner;
+import dev.aivillages.core.kernel.storage.StorageRegistry.OwnerKind;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Permission;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Role;
+import dev.aivillages.fabric.storage.StorageRegistration;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.entity.npc.villager.Villager;
 
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.UUID;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -29,6 +36,9 @@ import static net.minecraft.commands.Commands.literal;
 final class KernelCommands {
     private final Supplier<KernelSession> sessions;
     private final java.util.function.Consumer<dev.aivillages.core.kernel.LanguageRequests.View> interpretations;
+    private static final Pattern STORAGE_PHRASE = Pattern.compile(
+            "register this (chest|barrel) as (.{1,64})['’]s (default|food|materials|output) (chest|barrel)\\.?",
+            Pattern.CASE_INSENSITIVE);
     private KernelCommands(Supplier<KernelSession> sessions,
                            java.util.function.Consumer<dev.aivillages.core.kernel.LanguageRequests.View> interpretations) {
         this.sessions = sessions;
@@ -52,6 +62,7 @@ final class KernelCommands {
     }
     private void attachCommands(LiteralArgumentBuilder<CommandSourceStack> root) {
         var kernel = literal("kernel");
+        kernel.then(storageCommands());
         kernel.then(literal("activities").executes(c -> safe(c, (ctx, session) -> {
             tell(ctx, "activities=" + session.activities(ctx.getSource().getPlayerOrException(), 0, 4)); return 1;
         })).then(argument("offset", IntegerArgumentType.integer(0,JobHistory.JOBS+64)).executes(c -> safe(c, (ctx, session) -> {
@@ -372,6 +383,105 @@ final class KernelCommands {
                             .whenComplete((v,f)->tell(ctx,f==null?"blueprint-job="+v.job().id()+" state="+v.job().state()+" allocated="+v.allocated()+" currentlyAllocated="+v.currentlyAllocated()+" report="+v.report():"Denied or unavailable blueprint status"));return 1;
                 }))));
         root.then(kernel);
+    }
+
+    private LiteralArgumentBuilder<CommandSourceStack> storageCommands() {
+        var root = literal("storage");
+        var register = literal("register");
+        for (var type : StorageRegistration.Type.values()) {
+            register.then(literal(type.name().toLowerCase(Locale.ROOT))
+                    .then(argument("role", StringArgumentType.word()).then(argument("label", StringArgumentType.greedyString())
+                            .executes(c -> safe(c, (ctx, session) -> {
+                                var player = ctx.getSource().getPlayerOrException();
+                                tell(ctx, session.storageRegistration().propose(player, type,
+                                        StringArgumentType.getString(ctx, "label"), null, storageRole(ctx), false));
+                                return 1;
+                            })))));
+        }
+        register.then(literal("phrase").then(argument("request", StringArgumentType.greedyString())
+                .executes(c -> safe(c, (ctx, session) -> {
+                    var storage = session.storageRegistration();
+                    String text = StringArgumentType.getString(ctx, "request");
+                    if (text.length() > 160) throw new IllegalArgumentException("Storage request is too long");
+                    var parsed = STORAGE_PHRASE.matcher(text);
+                    if (!parsed.matches() || !parsed.group(1).equalsIgnoreCase(parsed.group(4)))
+                        throw new IllegalArgumentException("Use: Register this chest as Ada's materials chest");
+                    var player = ctx.getSource().getPlayerOrException();
+                    var owner = session.storageCitizen(player, parsed.group(2));
+                    var type = StorageRegistration.Type.valueOf(parsed.group(1).toUpperCase(Locale.ROOT));
+                    var role = Role.valueOf(parsed.group(3).toUpperCase(Locale.ROOT));
+                    tell(ctx, storage.propose(player, type, parsed.group(2) + "'s " + role.name().toLowerCase(Locale.ROOT)
+                            + " " + parsed.group(4).toLowerCase(Locale.ROOT), owner, role, true));
+                    return 1;
+                }))));
+        root.then(register);
+        root.then(literal("confirm").then(argument("confirmation", StringArgumentType.word())
+                .executes(c -> safe(c, (ctx, session) -> {
+                    tell(ctx, session.storageRegistration().confirm(ctx.getSource().getPlayerOrException(),
+                            uuid(ctx, "confirmation"), result -> tell(ctx, result)));
+                    return 1;
+                }))));
+        root.then(literal("inspect").then(argument("storage-id", StringArgumentType.word())
+                .executes(c -> safe(c, (ctx, session) -> {
+                    tell(ctx, session.storageRegistration().inspect(ctx.getSource().getPlayerOrException(), uuid(ctx, "storage-id")));
+                    return 1;
+                }))));
+        root.then(literal("rename").then(argument("storage-id", StringArgumentType.word())
+                .then(argument("label", StringArgumentType.greedyString()).executes(c -> safe(c, (ctx, session) -> {
+                    tell(ctx, session.storageRegistration().rename(ctx.getSource().getPlayerOrException(),
+                            uuid(ctx, "storage-id"), StringArgumentType.getString(ctx, "label"), result -> tell(ctx, result)));
+                    return 1;
+                })))));
+        root.then(literal("assign-default").then(storageAssignment(
+                argument("storage-id", StringArgumentType.word()), true)));
+        root.then(literal("assign-role").then(argument("storage-id", StringArgumentType.word())
+                .then(storageAssignment(argument("role", StringArgumentType.word()), false))));
+        root.then(storageSharing("share", false));
+        root.then(storageSharing("revoke", true));
+        return root;
+    }
+
+    private <T extends ArgumentBuilder<CommandSourceStack, T>> T storageAssignment(T command, boolean defaultRole) {
+        command.then(literal("me").executes(c -> safe(c, (ctx, session) -> assignStorage(ctx, session,
+                new Owner(OwnerKind.PLAYER, ctx.getSource().getPlayerOrException().getUUID()), defaultRole))));
+        for (var kind : java.util.List.of(OwnerKind.CITIZEN, OwnerKind.ORGANIZATION)) {
+            command.then(literal(kind.name().toLowerCase(Locale.ROOT)).then(argument("subject-id", StringArgumentType.word())
+                    .executes(c -> safe(c, (ctx, session) -> assignStorage(ctx, session,
+                            new Owner(kind, uuid(ctx, "subject-id")), defaultRole)))));
+        }
+        return command;
+    }
+
+    private int assignStorage(CommandContext<CommandSourceStack> context, KernelSession session, Owner beneficiary,
+                              boolean defaultRole) throws CommandSyntaxException {
+        tell(context, session.storageRegistration().assign(context.getSource().getPlayerOrException(),
+                uuid(context, "storage-id"), beneficiary, defaultRole ? Role.DEFAULT : storageRole(context),
+                result -> tell(context, result)));
+        return 1;
+    }
+
+    private LiteralArgumentBuilder<CommandSourceStack> storageSharing(String command, boolean revoke) {
+        var operation = argument("operation", StringArgumentType.word());
+        operation.then(literal("public").executes(c -> safe(c, (ctx, session) ->
+                shareStorage(ctx, session, new Owner(OwnerKind.PUBLIC, null), revoke))));
+        for (var kind : java.util.List.of(OwnerKind.PLAYER, OwnerKind.CITIZEN, OwnerKind.ORGANIZATION)) {
+            operation.then(literal(kind.name().toLowerCase(Locale.ROOT)).then(argument("subject-id", StringArgumentType.word())
+                    .executes(c -> safe(c, (ctx, session) -> shareStorage(ctx, session,
+                            new Owner(kind, uuid(ctx, "subject-id")), revoke)))));
+        }
+        return literal(command).then(argument("storage-id", StringArgumentType.word()).then(operation));
+    }
+
+    private int shareStorage(CommandContext<CommandSourceStack> context, KernelSession session, Owner subject,
+                             boolean revoke) throws CommandSyntaxException {
+        var permission = Permission.valueOf(StringArgumentType.getString(context, "operation").toUpperCase(Locale.ROOT));
+        tell(context, session.storageRegistration().share(context.getSource().getPlayerOrException(),
+                uuid(context, "storage-id"), subject, permission, revoke, result -> tell(context, result)));
+        return 1;
+    }
+
+    private static Role storageRole(CommandContext<CommandSourceStack> context) {
+        return Role.valueOf(StringArgumentType.getString(context, "role").toUpperCase(Locale.ROOT));
     }
     private CompletableFuture<Suggestions> suggestJobIds(CommandContext<CommandSourceStack> context,SuggestionsBuilder builder,boolean cancellable){
         var session=sessions.get();if(session==null)return builder.buildFuture();

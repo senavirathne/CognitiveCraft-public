@@ -42,6 +42,7 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
     /** Install acknowledged immutable metadata on the server thread; bounded rebuild, never a per-tick scan. */
     public void updateMetadata(StorageRegistry.Snapshot snapshot) {
         thread();if (!snapshot.world().equals(world) || snapshot.revision()<metadata.revision()) throw new IllegalArgumentException("metadata world/revision");
+        if (snapshot == metadata) return;
         metadata=snapshot;byPosition.clear();byMarker.clear();liveEpochs.keySet().retainAll(snapshot.records().keySet());reloadCandidates.retainAll(snapshot.records().keySet());
         invalidated.keySet().retainAll(snapshot.records().keySet());
         for (var raw:snapshot.bindings().values()) {
@@ -107,15 +108,30 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
         thread();var row=metadata.records().get(storage);var raw=metadata.bindings().get(storage);
         if (overflow || row==null || raw==null || row.state()!=StorageRegistry.State.ACTIVE || (invalidated.getOrDefault(storage,0L)>=row.generation() && !reloadCandidates.contains(storage))) return Optional.empty();
         var expected=Binding.from(raw);if (!expected.status().equals("VERIFIED_LIVE") || !expected.topology().dimension().equals(dimension())) return Optional.empty();
+        return observe(expected).map(live -> {
+            invalidated.remove(storage);reloadCandidates.remove(storage);return live;
+        });
+    }
+    /** Rechecks live observation during commit while the acknowledged snapshot still holds the intent. */
+    boolean matchesPreparedWrite(Binding written) {
+        thread();
+        var raw = metadata.bindings().get(written.storage());
+        if (overflow || raw == null || invalidated.containsKey(written.storage())) return false;
+        var intent = Binding.from(raw);
+        return intent.status().equals("UNKNOWN") && intent.epoch().equals(written.epoch())
+                && StorageBindingRules.sameIdentity(intent, written)
+                && observe(written).filter(live -> StorageBindingRules.currentEndpoint(written, live)).isPresent();
+    }
+    private Optional<Binding> observe(Binding expected) {
+        UUID storage = expected.storage();
         try {
             var entities=members(pos(expected.topology().members().get(0)));var markers=new ArrayList<StorageMarkerAccess.Marker>();
             for (var be:entities) {
                 allowed(Action.OBSERVE,storage,be.getBlockPos());observed(be);var access=(StorageMarkerAccess)be;var marker=access.cognitivecraft$marker();
                 if (access.cognitivecraft$malformedMarker() || marker==null || quarantined.contains(marker.incarnation()) || retired.contains(marker.incarnation())) return Optional.empty();markers.add(marker);
             }
-            var live=binding(storage,row.generation(),"VERIFIED_LIVE",entities,markers);
-            if(!StorageBindingRules.sameIdentity(expected,live))return Optional.empty();
-            invalidated.remove(storage);reloadCandidates.remove(storage);return Optional.of(live);
+            var live=binding(storage,expected.generation(),"VERIFIED_LIVE",entities,markers);
+            return StorageBindingRules.sameIdentity(expected,live) ? Optional.of(live) : Optional.empty();
         } catch (IllegalStateException | SecurityException | IllegalArgumentException refused) { return Optional.empty(); }
     }
     public boolean validates(Binding endpoint) { return resolve(endpoint.storage()).filter(live -> StorageBindingRules.currentEndpoint(endpoint,live)).isPresent(); }
@@ -123,10 +139,13 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
     private String dimension() { return level.dimension().identifier().toString(); }
     private static BlockPos pos(Member m) { return new BlockPos(m.x(),m.y(),m.z()); }
     private BlockEntity loaded(BlockPos pos) {
-        if (!level.hasChunkAt(pos)) throw new IllegalStateException("not loaded");var be=level.getBlockEntity(pos);
+        if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null)
+            throw new IllegalStateException("not loaded");
+        var be=level.getBlockEntity(pos);
         if (be==null || be.isRemoved() || !eligible(be)) throw new IllegalStateException("unsupported/missing native storage");return be;
     }
-    private List<BlockEntity> members(BlockPos pos) {
+    List<BlockEntity> members(BlockPos pos) {
+        thread();
         var be=loaded(pos);var state=be.getBlockState();var list=new ArrayList<BlockEntity>();list.add(be);
         if (state.is(Blocks.CHEST) && state.getValue(ChestBlock.TYPE)!=ChestType.SINGLE) {
             var other=loaded(ChestBlock.getConnectedBlockPos(pos,state));var s=other.getBlockState();
@@ -135,6 +154,14 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
                     || !ChestBlock.getConnectedBlockPos(other.getBlockPos(),s).equals(pos)) throw new IllegalStateException("incomplete native double chest");list.add(other);
         }
         list.sort(Comparator.comparingInt((BlockEntity e)->e.getBlockPos().getX()).thenComparingInt(e->e.getBlockPos().getY()).thenComparingInt(e->e.getBlockPos().getZ()));return List.copyOf(list);
+    }
+    boolean unregistered(List<BlockEntity> members, UUID pendingStorage) {
+        thread();
+        return !overflow && members.stream().allMatch(be -> {
+            var marker = (StorageMarkerAccess) be;
+            return marker.cognitivecraft$marker() == null && !marker.cognitivecraft$malformedMarker()
+                    && byPosition.getOrDefault(be.getBlockPos(), Set.of()).stream().allMatch(id -> id.equals(pendingStorage));
+        });
     }
     private Binding binding(UUID storage,long generation,String status,List<BlockEntity> entities,List<StorageMarkerAccess.Marker> markers) {
         var state=entities.get(0).getBlockState();String adapter=state.is(Blocks.BARREL)?BARREL:entities.size()==2?DOUBLE:SINGLE;
@@ -148,15 +175,30 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
         if (a.is(Blocks.CHEST)) return a.getValue(ChestBlock.TYPE)!=b.getValue(ChestBlock.TYPE) || a.getValue(ChestBlock.FACING)!=b.getValue(ChestBlock.FACING);
         if (a.is(Blocks.BARREL)) return a.getValue(BarrelBlock.FACING)!=b.getValue(BarrelBlock.FACING);return false;
     }
-    public static void changed(BlockEntity be) { if (be.getLevel() instanceof ServerLevel l) { StorageIncarnationAdapter owner;synchronized(OWNERS){owner=OWNERS.get(l);}if(owner!=null)owner.invalidate(be); } }
+    public static void changed(BlockEntity be) {
+        var owner = eventOwner(be);
+        if (owner != null) owner.invalidate(be);
+    }
     public static void replaced(BlockEntity be) {
-        if(be.getLevel() instanceof ServerLevel l) { StorageIncarnationAdapter owner;synchronized(OWNERS){owner=OWNERS.get(l);}
-            if(owner!=null && be instanceof StorageMarkerAccess a && a.cognitivecraft$marker()!=null) {
-                owner.thread();if(owner.retired.size()>=MAX_MARKERS)owner.overflow=true;else owner.retired.add(a.cognitivecraft$marker().incarnation());owner.invalidate(be);
-            }
+        var owner = eventOwner(be);
+        if (owner != null && be instanceof StorageMarkerAccess a && a.cognitivecraft$marker()!=null) {
+            if(owner.retired.size()>=MAX_MARKERS)owner.overflow=true;else owner.retired.add(a.cognitivecraft$marker().incarnation());
+            owner.invalidate(be);
         }
     }
-    public static void loadedMarker(BlockEntity be) { if (be.getLevel() instanceof ServerLevel l) { StorageIncarnationAdapter owner;synchronized(OWNERS){owner=OWNERS.get(l);}if(owner!=null){owner.observed(be);if(be instanceof StorageMarkerAccess a && a.cognitivecraft$loadedFromTag())owner.reloadCandidates.addAll(owner.byPosition.getOrDefault(be.getBlockPos(),Set.of()));} } }
+    public static void loadedMarker(BlockEntity be) {
+        var owner = eventOwner(be);
+        if (owner != null) {
+            owner.observed(be);
+            if (be instanceof StorageMarkerAccess a && a.cognitivecraft$loadedFromTag())
+                owner.reloadCandidates.addAll(owner.byPosition.getOrDefault(be.getBlockPos(),Set.of()));
+        }
+    }
+    private static StorageIncarnationAdapter eventOwner(BlockEntity entity) {
+        if (!eligible(entity) || !(entity.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread())
+            return null;
+        synchronized (OWNERS) { return OWNERS.get(level); }
+    }
     private void invalidate(BlockEntity be) {
         thread();for (UUID id:byPosition.getOrDefault(be.getBlockPos(),Set.of())) { invalidated.put(id,metadata.records().get(id).generation());liveEpochs.put(id,UUID.randomUUID());reloadCandidates.remove(id); }
         var marker=((StorageMarkerAccess)be).cognitivecraft$marker();if (marker!=null) { var positions=seen.get(marker.incarnation());if(positions!=null){positions.remove(be.getBlockPos());if(positions.isEmpty())seen.remove(marker.incarnation());} }

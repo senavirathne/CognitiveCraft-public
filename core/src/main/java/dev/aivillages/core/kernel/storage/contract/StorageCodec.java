@@ -43,6 +43,10 @@ public final class StorageCodec {
     public static String encode(Message message) {
         return StorageJson.canonical(Map.of("schema", VERSION, "kind", message.kind().name(), "body", message.body()));
     }
+    /** Validate a projection supplied by the server observer. It does not create a selection capability. */
+    public static Message selectionWitness(Map<String,Object> observed) {
+        return decode(StorageJson.canonical(Map.of("schema", VERSION, "kind", Kind.SelectionWitness.name(), "body", observed)));
+    }
     /** Context is a separate trusted-adapter argument; no wire context is accepted. */
     public static Disposition evaluate(Message message, Context context) {
         Objects.requireNonNull(context);

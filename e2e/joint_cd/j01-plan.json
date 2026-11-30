@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "stage": "J01",
+  "case_status": {"J01-U01": "PASS", "J01-GT01": "PASS", "J01-CL01": "PASS"},
+  "unit_class": "dev.aivillages.fabric.storage.StorageRegistrationCommandTest",
+  "junit_tests": [
+    "summaryRequiresSeparateSingleUseConfirmation()",
+    "expiredForeignAndOtherScopeWitnessesCannotConfirm()"
+  ],
+  "native_case": "cognitivecraft_joint_cd_tests:integrated_storage_registration_game_tests_native_selection_and_retained_registration",
+  "native_frames": ["preview", "refresh", "single", "barrel", "double", "rename", "replacement", "unknown-marker", "inventory"],
+  "native_regression_phases": ["baseline", "incarnation", "topology", "reload-write", "reload-read", "performance", "adapters"],
+  "native_regressions": ["D02-GT01", "D02-GT02-TOPOLOGY", "D02-GT02-RELOAD", "D02-PERF", "D05-GT01"],
+  "client_regression": {"phases": ["baseline", "candidate"], "samples_per_phase": 32, "clients": ["PlayerA", "PlayerB"]},
+  "fixture_ids": ["positive-SelectionWitness", "selection-cannot-outlive-40-ticks"],
+  "seeds": {"regression": 20261027, "host": 20261028, "client": 20261029},
+  "confirmation_ticks": 40,
+  "reach_blocks": 6,
+  "registered_world_queue": 1,
+  "max_selection_requests": 128
+}

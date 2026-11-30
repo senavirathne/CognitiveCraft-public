@@ -1,0 +1,432 @@
+package dev.aivillages.fabric.storage;
+
+import dev.aivillages.core.kernel.Contracts.TrustedContext;
+import dev.aivillages.core.kernel.RetentionFileOwner;
+import dev.aivillages.core.kernel.RetentionRoots;
+import dev.aivillages.core.kernel.WorldRetentionManager;
+import dev.aivillages.core.kernel.storage.OrganizationMembershipPort;
+import dev.aivillages.core.kernel.storage.StorageAccessPolicy;
+import dev.aivillages.core.kernel.storage.StorageBindingRules;
+import dev.aivillages.core.kernel.storage.StorageBindingRules.Binding;
+import dev.aivillages.core.kernel.storage.StorageMetadataStore;
+import dev.aivillages.core.kernel.storage.StorageRegistry;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Action;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Caller;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Grant;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Owner;
+import dev.aivillages.core.kernel.storage.StorageRegistry.OwnerKind;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Permission;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Record;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Role;
+import dev.aivillages.core.kernel.storage.StorageRegistry.RoleKey;
+import dev.aivillages.core.kernel.storage.StorageVisibility;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+
+import static dev.aivillages.core.kernel.storage.StorageMetadataStore.Status.ACKNOWLEDGED;
+import static dev.aivillages.fabric.storage.StorageRegistrationConfirmation.Disposition.REFRESH_REQUIRED;
+import static dev.aivillages.fabric.storage.StorageRegistrationConfirmation.Disposition.REFUSED;
+
+/** A server-composed owner for coordinate-free registration and storage metadata administration. */
+public final class StorageRegistration implements AutoCloseable {
+    private static final String OWNER_ID = "storage-metadata";
+    private static final Path RELATIVE_PATH = Path.of("data", "cognitivecraft", "storage", "v1");
+    private static final WorldRetentionManager.Category CATEGORY = WorldRetentionManager.Category.EVIDENCE;
+    private static final Set<Permission> SHAREABLE = Set.of(Permission.INSPECT, Permission.DEPOSIT, Permission.WITHDRAW);
+    private static final long AUTHORITY_WAIT_MS = 1000;
+
+    /** Runs during A's world opening, before its retention inventory is exposed. */
+    public static CompletionStage<StorageMetadataStore> open(Path worldPath, UUID world, boolean enabled,
+            WorldRetentionManager retention, RetentionRoots roots) {
+        Path directory = worldPath.resolve(RELATIVE_PATH);
+        boolean exists = Files.exists(directory, LinkOption.NOFOLLOW_LINKS);
+        if (!enabled && !exists) return null;
+        var opened = new AtomicReference<StorageMetadataStore>();
+        retention.register(new RetentionFileOwner(OWNER_ID, directory, CATEGORY,
+                () -> opened.get() == null ? 0 : opened.get().snapshot().revision(),
+                () -> {
+                    var store = opened.get();
+                    if (store == null) return 0;
+                    var snapshot = store.snapshot();
+                    return (long) snapshot.records().size() + snapshot.assignments().size();
+                }, 5));
+        roots.publishNext(OWNER_ID, Set.of(
+                new WorldRetentionManager.Key(OWNER_ID, "records"),
+                new WorldRetentionManager.Key(OWNER_ID, "file:" + StorageMetadataStore.CURRENT),
+                new WorldRetentionManager.Key(OWNER_ID, "file:" + StorageMetadataStore.PREVIOUS),
+                new WorldRetentionManager.Key(OWNER_ID, "file:" + StorageMetadataStore.PENDING),
+                new WorldRetentionManager.Key(OWNER_ID, "file:" + StorageMetadataStore.PREVIOUS_PENDING)), true);
+        if (!enabled) return null;
+        return StorageMetadataStore.openRetained(directory, world, !exists, (bytes, records) ->
+                retention.assessReplacement(OWNER_ID, CATEGORY, new WorldRetentionManager.Amount(bytes, records))
+                        .status() == WorldRetentionManager.Capacity.AVAILABLE).thenApply(store -> {
+            opened.set(store);
+            return store;
+        });
+    }
+
+    public enum Type { CHEST, BARREL, ANY }
+    private record Actor(ServerPlayer player, TrustedContext scope, Caller caller) { }
+    private record NativeAccess(ServerPlayer player, UUID storage) { }
+
+    private final MinecraftServer server;
+    private final StorageMetadataStore store;
+    private final Function<ServerPlayer, TrustedContext> contexts;
+    private final BiPredicate<TrustedContext, Owner> controls;
+    private final BiFunction<TrustedContext, Owner, String> ownerNames;
+    private final OrganizationMembershipPort memberships;
+    private final Map<ServerLevel, StorageIncarnationAdapter> adapters = new HashMap<>();
+    private final StorageRegistrationConfirmation<StorageSelection> confirmations = new StorageRegistrationConfirmation<>();
+    private final UUID epoch = UUID.randomUUID();
+    private NativeAccess nativeAccess;
+    private boolean writing;
+    private volatile boolean closed;
+
+    public StorageRegistration(MinecraftServer server, StorageMetadataStore store,
+            Function<ServerPlayer, TrustedContext> contexts, BiPredicate<TrustedContext, Owner> controls,
+            BiFunction<TrustedContext, Owner, String> ownerNames, OrganizationMembershipPort memberships) {
+        this.server = server;
+        this.store = store;
+        this.contexts = contexts;
+        this.controls = controls;
+        this.ownerNames = ownerNames;
+        this.memberships = memberships;
+        for (var level : server.getAllLevels()) adapter(level);
+    }
+
+    /** Detect a provisioned directory even when opted out so A continues accounting for its files. */
+    public static boolean needsRetentionOwner(Path worldPath, boolean enabled) {
+        return enabled || Files.exists(worldPath.resolve(RELATIVE_PATH), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    public String propose(ServerPlayer player, Type type, String label, Owner beneficiary, Role role, boolean assignOwnerRole) {
+        var actor = actor(player);
+        Owner owner = beneficiary == null ? new Owner(OwnerKind.PLAYER, actor.caller().principal()) : beneficiary;
+        if (!controls.test(actor.scope(), owner)) throw new SecurityException("Storage owner control required");
+        var draft = new StorageRegistrationConfirmation.Draft(label, owner, ownerName(actor, owner), role, assignOwnerRole);
+        var selection = selectable(actor, draft);
+        boolean barrel = selection.adapter().equals(StorageBindingRules.BARREL);
+        if (type != Type.ANY && barrel != (type == Type.BARREL))
+            throw new IllegalArgumentException("Selected block does not match the requested storage type");
+        return offer(actor, draft, selection);
+    }
+
+    public String confirm(ServerPlayer player, UUID token, Consumer<String> result) {
+        writable();
+        var actor = actor(player);
+        var checked = confirmations.confirm(actor.scope(), token, tick());
+        if (checked.disposition() == REFUSED) throw new SecurityException("Storage confirmation unavailable");
+        var offer = checked.offer();
+        var current = selectable(actor, offer.draft());
+        if (checked.disposition() == REFRESH_REQUIRED) {
+            if (!current.adapter().equals(offer.adapter()))
+                throw new SecurityException("Storage selection expired and the type changed. Select again.");
+            return "Storage selection expired. " + offer(actor, offer.draft(), current);
+        }
+        if (!offer.target().matches(current)) throw new SecurityException("Storage selection changed. Select again.");
+        // Both checks use the current authenticated caller. The display token never enters the metadata journal.
+        var registration = new Registration(actor, offer);
+        var snapshot = store.snapshot();
+        begin(() -> registration.registry.registerMetadata(actor.caller(), snapshot.revision(), offer.draft().owner(),
+                offer.draft().label(), offer.adapter(), Set.of(offer.draft().role()), List.of())
+                .thenComposeAsync(registration::prepare, server)
+                .thenComposeAsync(registration::writeMarker, server)
+                .thenApplyAsync(registration::report, server), actor, result);
+        return "Storage registration pending";
+    }
+
+    public String inspect(ServerPlayer player, UUID storage) {
+        var actor = actor(player);
+        var snapshot = store.snapshot();
+        var row = snapshot.records().get(storage);
+        if (row == null || row.state() == StorageRegistry.State.TOMBSTONED) return "Storage unavailable";
+        boolean admin = controls.test(actor.scope(), row.owner());
+        if (!admin && (row.acl().stream().noneMatch(grant -> grant.permissions().contains(Permission.INSPECT))
+                || !inspectPermission(actor, row, snapshot))) return "Storage unavailable";
+        boolean live = !admin || live(actor, row);
+        if (snapshot != store.snapshot()) return "Storage unavailable";
+        return "Storage inspected=" + storage + " label=[" + row.label() + "] adapter=" + row.adapterId()
+                + " state=" + (live ? "VERIFIED_LIVE" : "UNVERIFIED") + " revision=" + row.revision()
+                + " generation=" + row.generation() + " acl_revision=" + row.aclRevision();
+    }
+
+    public String rename(ServerPlayer player, UUID storage, String label, Consumer<String> result) {
+        return mutate(player, storage, Action.RENAME, null, result, (reg, caller, snapshot, row) ->
+                reg.rename(caller, snapshot.revision(), storage, row.revision(), label));
+    }
+
+    public String assign(ServerPlayer player, UUID storage, Owner beneficiary, Role role, Consumer<String> result) {
+        var key = new RoleKey(beneficiary, role);
+        return mutate(player, storage, Action.ASSIGN, beneficiary, result, (reg, caller, snapshot, row) -> {
+            var old = snapshot.assignments().get(key);
+            return reg.assignRole(caller, snapshot.revision(), beneficiary, role, storage, old == null ? -1 : old.revision());
+        });
+    }
+
+    public String share(ServerPlayer player, UUID storage, Owner subject, Permission permission,
+                        boolean revoke, Consumer<String> result) {
+        if (!SHAREABLE.contains(permission)) throw new IllegalArgumentException("Choose inspect, deposit or withdraw");
+        var permissions = Set.of(permission);
+        return mutate(player, storage, revoke ? Action.REVOKE : Action.GRANT, null, result,
+                (reg, caller, snapshot, row) -> revoke
+                        ? reg.revoke(caller, snapshot.revision(), storage, row.revision(), subject, permissions)
+                        : reg.grant(caller, snapshot.revision(), storage, row.revision(), new Grant(subject, permissions)));
+    }
+
+    @FunctionalInterface
+    private interface Mutation {
+        CompletionStage<StorageMetadataStore.Ack> apply(StorageRegistry registry, Caller caller,
+                                                        StorageRegistry.Snapshot snapshot, Record row);
+    }
+
+    private String mutate(ServerPlayer player, UUID storage, Action action, Owner beneficiary,
+                          Consumer<String> result, Mutation mutation) {
+        writable();
+        var actor = actor(player);
+        var snapshot = store.snapshot();
+        var row = snapshot.records().get(storage);
+        if (row == null || !controls.test(actor.scope(), row.owner()) || !live(actor, row)
+                || beneficiary != null && !controls.test(actor.scope(), beneficiary)) {
+            throw new SecurityException("Storage unavailable");
+        }
+        var registry = registry(actor, (requested, current) -> requested == action
+                && row.equals(current) && live(actor, current));
+        begin(() -> mutation.apply(registry, actor.caller(), snapshot, row).thenApply(ack ->
+                ack.status() == ACKNOWLEDGED
+                        ? "Storage " + action.name() + "=" + storage + " metadata_revision=" + ack.revision()
+                        : "Storage " + action.name() + " refused: " + ack.status()), actor, result);
+        return "Storage " + action.name() + " pending";
+    }
+
+    private String offer(Actor actor, StorageRegistrationConfirmation.Draft draft, StorageSelection selection) {
+        var offer = confirmations.offer(actor.scope(), draft, selection, selection.adapter(), tick());
+        // Validates the internal representation with D's frozen codec. Only the public summary and ID leave the server.
+        selection.witness(offer, epoch);
+        return offer.summary();
+    }
+
+    private StorageSelection selectable(Actor actor, StorageRegistrationConfirmation.Draft draft) {
+        writable();
+        if (!current(actor) || !controls.test(actor.scope(), draft.owner()))
+            throw new SecurityException("Storage owner control required");
+        if (!draft.ownerLabel().equals(ownerName(actor, draft.owner())))
+            throw new SecurityException("Storage owner changed. Select again.");
+        if (draft.assignOwnerRole() && store.snapshot().assignments().containsKey(new RoleKey(draft.owner(), draft.role())))
+            throw new IllegalStateException("Storage owner role already assigned");
+        var nativeStorage = adapter(actor.player().level());
+        var selection = StorageSelection.capture(actor.player(), nativeStorage);
+        nativeStorage.updateMetadata(store.snapshot());
+        if (!nativeStorage.unregistered(selection.entities(), null))
+            throw new IllegalStateException("Storage is already registered or unverified");
+        return selection;
+    }
+
+    private String ownerName(Actor actor, Owner owner) {
+        return owner.kind() == OwnerKind.PLAYER ? actor.player().getName().getString() : ownerNames.apply(actor.scope(), owner);
+    }
+
+    private final class Registration {
+        private final Actor actor;
+        private final StorageRegistrationConfirmation.Offer<StorageSelection> offer;
+        private final StorageIncarnationAdapter nativeStorage;
+        private final StorageRegistry registry;
+        private StorageIncarnationAdapter.Plan plan;
+        private StorageSelection marked;
+        private Binding written;
+        private UUID storage;
+
+        private Registration(Actor actor, StorageRegistrationConfirmation.Offer<StorageSelection> offer) {
+            this.actor = actor;
+            this.offer = offer;
+            nativeStorage = adapter(offer.target().level());
+            registry = registry(actor, this::permitted);
+        }
+
+        private boolean permitted(Action action, Record row) {
+            if (!row.owner().equals(offer.draft().owner()) || !row.adapterId().equals(offer.adapter())
+                    || !offer.draft().ownerLabel().equals(ownerName(actor, row.owner()))) return false;
+            if (action == Action.REGISTER || action == Action.BIND) return exact(offer.target(), true, row.id());
+            return action == Action.COMMIT_BIND && marked != null && written != null
+                    && row.id().equals(written.storage()) && exact(marked, false, row.id())
+                    && nativeCall(actor, row.id(), () -> nativeStorage.matchesPreparedWrite(written));
+        }
+
+        private boolean exact(StorageSelection expected, boolean unregistered, UUID pending) {
+            if (!current(actor) || actor.player().level() != expected.level()) return false;
+            var now = StorageSelection.capture(actor.player(), nativeStorage);
+            return expected.matches(now) && (!unregistered || nativeStorage.unregistered(now.entities(), pending));
+        }
+
+        private CompletionStage<StorageMetadataStore.Ack> prepare(StorageMetadataStore.Ack ack) {
+            if (ack.status() != ACKNOWLEDGED) return CompletableFuture.completedFuture(ack);
+            storage = ack.storage();
+            var snapshot = store.snapshot();
+            nativeStorage.updateMetadata(snapshot);
+            if (!registryAllowsBind(snapshot.records().get(storage)))
+                throw new SecurityException("Storage selection changed before binding");
+            var row = snapshot.records().get(storage);
+            plan = nativeCall(actor, storage, () -> nativeStorage.plan(storage, row.generation(), offer.target().selected()));
+            return registry.prepareBinding(actor.caller(), snapshot.revision(), storage, row.revision(), plan.intent().wire());
+        }
+
+        private boolean registryAllowsBind(Record row) {
+            return !closed && controls.test(actor.scope(), row.owner()) && permitted(Action.BIND, row);
+        }
+
+        private CompletionStage<StorageMetadataStore.Ack> writeMarker(StorageMetadataStore.Ack ack) {
+            if (ack.status() != ACKNOWLEDGED) return CompletableFuture.completedFuture(ack);
+            var snapshot = store.snapshot();
+            nativeStorage.updateMetadata(snapshot);
+            var row = snapshot.records().get(storage);
+            if (!registryAllowsBind(row)) throw new SecurityException("Storage selection changed before marker write");
+            written = nativeCall(actor, storage, () -> nativeStorage.write(plan));
+            marked = StorageSelection.capture(actor.player(), nativeStorage);
+            return registry.acknowledgeBinding(actor.caller(), snapshot.revision(), storage, row.revision(), written.wire(),
+                    offer.draft().assignOwnerRole() ? offer.draft().role() : null);
+        }
+
+        private String report(StorageMetadataStore.Ack ack) {
+            if (ack.status() != ACKNOWLEDGED)
+                return "Storage registration " + (storage == null ? "refused" : "UNVERIFIED=" + storage) + ": " + ack.status();
+            var row = store.snapshot().records().get(ack.storage());
+            if (!live(actor, row)) return "Storage registration UNVERIFIED=" + storage;
+            return "Storage registered=" + storage + " adapter=" + row.adapterId()
+                    + " revision=" + row.revision() + " generation=" + row.generation()
+                    + " metadata_revision=" + ack.revision() + " state=VERIFIED_LIVE";
+        }
+    }
+
+    private StorageRegistry registry(Actor actor, BiPredicate<Action, Record> permitted) {
+        return new StorageRegistry(store, new StorageRegistry.Authority() {
+            @Override public boolean controls(Caller caller, Owner target) {
+                return authorized(actor, caller, () -> controls.test(actor.scope(), target));
+            }
+            @Override public boolean allows(Caller caller, Action action, Record row) {
+                return authorized(actor, caller, () -> controls.test(actor.scope(), row.owner()) && permitted.test(action, row));
+            }
+            @Override public boolean mayGrant(Caller caller, Record row, Grant grant) {
+                return SHAREABLE.containsAll(grant.permissions())
+                        && authorized(actor, caller, () -> controls.test(actor.scope(), row.owner()) && permitted.test(Action.GRANT, row));
+            }
+        });
+    }
+
+    private boolean inspectPermission(Actor actor, Record row, StorageRegistry.Snapshot snapshot) {
+        var context = actor.scope();
+        var scope = new StorageAccessPolicy.Scope(context.scope().worldId(), context.scope().domainId(),
+                context.principal().id(), null);
+        var policy = new StorageAccessPolicy(store::snapshot, memberships,
+                (ignored, owner) -> new StorageAccessPolicy.Control(scope, owner, snapshot.revision(), true,
+                        controls.test(context, owner), SHAREABLE),
+                (ignored, target, operation, tick) -> new StorageAccessPolicy.Protection(scope, target.id(), operation,
+                        snapshot.revision(), tick, target.generation(),
+                        row.equals(target) && live(actor, target) ? StorageAccessPolicy.Result.ALLOW : StorageAccessPolicy.Result.DENY),
+                this::tick);
+        return new StorageVisibility(store::snapshot, policy).lookup(scope, row.id(), Permission.INSPECT)
+                instanceof StorageVisibility.Visible;
+    }
+
+    private boolean live(Actor actor, Record row) {
+        if (store.readOnly() || !current(actor) || row.state() != StorageRegistry.State.ACTIVE) return false;
+        var snapshot = store.snapshot();
+        var raw = snapshot.bindings().get(row.id());
+        if (!row.equals(snapshot.records().get(row.id())) || raw == null) return false;
+        var binding = Binding.from(raw);
+        var level = actor.player().level();
+        if (!binding.topology().dimension().equals(level.dimension().identifier().toString())) return false;
+        var adapter = adapter(level);
+        adapter.updateMetadata(snapshot);
+        return nativeCall(actor, row.id(), () -> adapter.resolve(row.id()).isPresent()) && snapshot == store.snapshot();
+    }
+
+    private StorageIncarnationAdapter adapter(ServerLevel level) {
+        return adapters.computeIfAbsent(level, key -> new StorageIncarnationAdapter(key, store.snapshot().world(),
+                (action, world, storage, pos) -> nativeAccess != null && world.equals(store.snapshot().world())
+                        && nativeAccess.storage().equals(storage) && StorageSelection.permits(nativeAccess.player(), key, pos)));
+    }
+
+    private <T> T nativeCall(Actor actor, UUID storage, Supplier<T> action) {
+        if (nativeAccess != null || !server.isSameThread() || !current(actor))
+            throw new SecurityException("No current native storage authority");
+        nativeAccess = new NativeAccess(actor.player(), storage);
+        try { return action.get(); }
+        finally { nativeAccess = null; }
+    }
+
+    private Actor actor(ServerPlayer player) {
+        var scope = contexts.apply(player);
+        var actor = new Actor(player, scope, new Caller(scope.scope().worldId(), scope.principal().id()));
+        if (!current(actor)) throw new SecurityException("Authenticated storage player required");
+        return actor;
+    }
+
+    private boolean current(Actor actor) {
+        var player = actor.player();
+        return !closed && server.isSameThread() && player.isAlive() && !player.isRemoved() && !player.hasDisconnected()
+                && !player.isSpectator() && actor.caller().world().equals(store.snapshot().world())
+                && actor.scope().equals(contexts.apply(player)) && actor.caller().principal().equals(player.getUUID());
+    }
+
+    private boolean authorized(Actor actor, Caller caller, BooleanSupplier check) {
+        if (closed || !actor.caller().equals(caller)) return false;
+        var answer = new CompletableFuture<Boolean>();
+        // The bounded D IO owner asks the server to revalidate. The server does not wait for this worker.
+        server.execute(() -> {
+            if (answer.isDone()) return;
+            try { answer.complete(current(actor) && !store.readOnly() && check.getAsBoolean()); }
+            catch (RuntimeException refused) { answer.complete(false); }
+        });
+        try { return answer.get(AUTHORITY_WAIT_MS, TimeUnit.MILLISECONDS); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return false; }
+        catch (ExecutionException | TimeoutException refused) { return false; }
+        finally { answer.cancel(false); }
+    }
+
+    private void begin(Supplier<CompletionStage<String>> operation, Actor actor, Consumer<String> result) {
+        if (writing) throw new IllegalStateException("Storage metadata writer is busy");
+        writing = true;
+        try {
+            operation.get().whenCompleteAsync((message, error) -> {
+                writing = false;
+                if (current(actor)) result.accept(error == null ? message : "Storage operation unverified. Inspect before retrying.");
+            }, server);
+        } catch (RuntimeException refused) {
+            writing = false;
+            throw refused;
+        }
+    }
+
+    private long tick() { return server.overworld().getGameTime(); }
+
+    private void writable() {
+        if (store.readOnly()) throw new IllegalStateException("Storage metadata is read-only: " + store.reason());
+    }
+
+    @Override public void close() {
+        closed = true;
+        confirmations.clear();
+        adapters.values().forEach(StorageIncarnationAdapter::close);
+        adapters.clear();
+    }
+}

@@ -22,10 +22,12 @@ public final class StorageMetadataStore {
     record Change(Snapshot next, UUID storage, BooleanSupplier authorized) { }
     @FunctionalInterface public interface Faults { void hit(Cut cut) throws IOException; }
     @FunctionalInterface public interface Capacity { long available(Path directory) throws IOException; }
+    @FunctionalInterface public interface RetentionAdmission { boolean allows(long peakBytes, long records); }
     private final Path directory;
     private final StorageRegistryLimits limits;
     private final Faults faults;
     private final Capacity capacity;
+    private final RetentionAdmission retention;
     private final ThreadPoolExecutor io;
     private final Object admission = new Object();
     private final CompletableFuture<Void> closed = new CompletableFuture<>();
@@ -37,9 +39,11 @@ public final class StorageMetadataStore {
     private FileChannel lockChannel;
     private FileLock lock;
 
-    private StorageMetadataStore(Path directory, UUID world, StorageRegistryLimits limits, Faults faults, Capacity capacity) {
+    private StorageMetadataStore(Path directory, UUID world, StorageRegistryLimits limits, Faults faults, Capacity capacity,
+                                 RetentionAdmission retention) {
         this.directory = directory.toAbsolutePath().normalize(); this.snapshot = Snapshot.empty(world);
         this.limits = Objects.requireNonNull(limits); this.faults = Objects.requireNonNull(faults); this.capacity = Objects.requireNonNull(capacity);
+        this.retention = retention;
         io = new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(limits.queuedWrites()+1),task -> {
             Thread thread = new Thread(task,"cc-storage-metadata-"+world); thread.setDaemon(true); return thread;
         },new ThreadPoolExecutor.AbortPolicy());
@@ -57,7 +61,17 @@ public final class StorageMetadataStore {
         return start(directory,world,limits,faults,capacity,true);
     }
     private static CompletionStage<StorageMetadataStore> start(Path directory, UUID world, StorageRegistryLimits limits, Faults faults, Capacity capacity, boolean create) {
-        StorageMetadataStore store = new StorageMetadataStore(directory,Objects.requireNonNull(world),limits,faults,capacity);
+        return start(directory, world, limits, faults, capacity, create, null);
+    }
+    /** An A-owned migration may create a new store only at an absent path. Existing bytes always go through the reader. */
+    public static CompletionStage<StorageMetadataStore> openRetained(Path directory, UUID world, boolean create,
+                                                                      RetentionAdmission retention) {
+        return start(directory, world, StorageRegistryLimits.defaults(), cut -> {},
+                path -> Files.getFileStore(path).getUsableSpace(), create, Objects.requireNonNull(retention));
+    }
+    private static CompletionStage<StorageMetadataStore> start(Path directory, UUID world, StorageRegistryLimits limits,
+            Faults faults, Capacity capacity, boolean create, RetentionAdmission retention) {
+        StorageMetadataStore store = new StorageMetadataStore(directory,Objects.requireNonNull(world),limits,faults,capacity,retention);
         var ready = new CompletableFuture<StorageMetadataStore>();
         store.io.execute(() -> { store.initialize(create); ready.complete(store); }); return ready;
     }
@@ -68,8 +82,11 @@ public final class StorageMetadataStore {
 
     private void initialize(boolean create) {
         try {
+            byte[] initial = null;
             if (create) {
                 if (Files.exists(directory,LinkOption.NOFOLLOW_LINKS)) { reason = "CREATE_REQUIRES_NEW_DIRECTORY"; return; }
+                initial = StorageMetadataCodec.encode(snapshot,limits);
+                if (retention != null && !retention.allows(initial.length, 0)) { reason = "RETENTION_ADMISSION_DENIED"; return; }
                 Path parent = directory.getParent(); if (parent != null) Files.createDirectories(parent);
                 Files.createDirectory(directory);
             } else if (!Files.isDirectory(directory,LinkOption.NOFOLLOW_LINKS)) { reason = "MISSING_DIRECTORY"; return; }
@@ -78,9 +95,9 @@ public final class StorageMetadataStore {
             try { lock = lockChannel.tryLock(); } catch (OverlappingFileLockException busy) { reason = "OWNER_ALREADY_OPEN"; return; }
             if (lock == null) { reason = "OWNER_ALREADY_OPEN"; return; }
             if (create) {
-                ensureCapacity(); byte[] bytes = StorageMetadataCodec.encode(snapshot,limits);
-                writeNew(directory.resolve(PENDING),bytes,false); atomic(directory.resolve(PENDING),directory.resolve(CURRENT)); forceDirectory();
-                currentDigest = StorageMetadataCodec.digest(bytes); readOnly = false; reason = "OPEN"; return;
+                ensureCapacity();
+                writeNew(directory.resolve(PENDING),initial,false); atomic(directory.resolve(PENDING),directory.resolve(CURRENT)); forceDirectory();
+                currentDigest = StorageMetadataCodec.digest(initial); readOnly = false; reason = "OPEN"; return;
             }
             Snapshot current = null; byte[] currentBytes = null; String invalid = null;
             try {
@@ -125,7 +142,14 @@ public final class StorageMetadataStore {
                     try {
                         byte[] old = readBounded(directory.resolve(CURRENT));
                         if (!StorageMetadataCodec.digest(old).equals(currentDigest)) throw new IOException("metadata changed outside owner");
-                        ensureCapacity(); faults.hit(Cut.BEFORE_PENDING);
+                        ensureCapacity();
+                        if (retention != null) {
+                            var previous = directory.resolve(PREVIOUS);
+                            long previousBytes = Files.exists(previous,LinkOption.NOFOLLOW_LINKS) ? Files.size(previous) : 0;
+                            long records = (long)change.next().records().size() + change.next().assignments().size();
+                            if (!retention.allows(2L * old.length + previousBytes + bytes.length, records)) throw new Full();
+                        }
+                        faults.hit(Cut.BEFORE_PENDING);
                         if (!change.authorized().getAsBoolean()) { result.complete(ack(Status.DENIED,null,"metadata authority revoked before write")); return; }
                         touched = true; writeNew(directory.resolve(PENDING),bytes,true); faults.hit(Cut.PENDING_FORCED);
                         writeNew(directory.resolve(PREVIOUS_PENDING),old,false);

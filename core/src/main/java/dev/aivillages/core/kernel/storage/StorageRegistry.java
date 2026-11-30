@@ -206,6 +206,11 @@ public final class StorageRegistry {
     }
     /** Native owner attests a fresh observation via COMMIT_BIND policy; this is journal acknowledgement, not a participant save. */
     public CompletionStage<StorageMetadataStore.Ack> acknowledgeBinding(Caller caller,long expectedRevision,UUID storage,long recordRevision,StorageWire.Message observation) {
+        return acknowledgeBinding(caller,expectedRevision,storage,recordRevision,observation,null);
+    }
+    /** A confirmed new registration can fill an empty owner role atomically with the live binding. */
+    public CompletionStage<StorageMetadataStore.Ack> acknowledgeBinding(Caller caller,long expectedRevision,UUID storage,
+            long recordRevision,StorageWire.Message observation,Role initialOwnerRole) {
         var live=StorageBindingRules.Binding.from(observation);
         return store.transact(expectedRevision,snapshot -> {
             Record old=record(caller,snapshot,storage,recordRevision,Action.COMMIT_BIND);
@@ -215,7 +220,21 @@ public final class StorageRegistry {
                     && StorageBindingRules.sameIdentity(intent,live),StorageMetadataStore.Status.INVALID,"observation differs from durable intent");
             var updated=new Record(old.world(),old.id(),old.label(),old.owner(),old.purposes(),old.acl(),next(old.revision()),old.generation(),old.aclRevision(),State.ACTIVE,old.adapterId());
             var rows=new HashMap<>(snapshot.records());rows.put(storage,updated);var refs=new HashMap<>(snapshot.bindings());refs.put(storage,observation);
-            return new StorageMetadataStore.Change(new Snapshot(snapshot.world(),next(snapshot.revision()),rows,snapshot.assignments(),refs),storage,() -> authority.allows(caller,Action.COMMIT_BIND,old));
+            var assignments = snapshot.assignments();
+            if (initialOwnerRole != null) {
+                require(old.state()==State.PENDING_BIND && old.revision()==1 && old.generation()==1
+                        && old.purposes().contains(initialOwnerRole) && old.owner().kind()!=OwnerKind.PUBLIC,
+                        StorageMetadataStore.Status.INVALID,"initial owner role requires a new registration");
+                var key = new RoleKey(old.owner(),initialOwnerRole);
+                require(!assignments.containsKey(key),StorageMetadataStore.Status.REVISION_CONFLICT,"owner role already assigned");
+                require(assignments.size()<store.limits().assignments(),StorageMetadataStore.Status.LIMIT,"assignment limit");
+                require(authority.controls(caller,old.owner()),StorageMetadataStore.Status.DENIED,"owner role control required");
+                assignments = new HashMap<>(assignments);
+                assignments.put(key,new Assignment(snapshot.world(),key,storage,old.generation(),0));
+            }
+            return new StorageMetadataStore.Change(new Snapshot(snapshot.world(),next(snapshot.revision()),rows,assignments,refs),storage,
+                    () -> authority.allows(caller,Action.COMMIT_BIND,old)
+                            && (initialOwnerRole==null || authority.controls(caller,old.owner())));
         });
     }
     public List<Record> queryVisible(Caller caller, String label) {
@@ -241,7 +260,7 @@ public final class StorageRegistry {
     private static void scope(Caller caller, Snapshot snapshot) { require(caller.world().equals(snapshot.world()),StorageMetadataStore.Status.DENIED,"world mismatch"); }
     static void require(boolean condition, StorageMetadataStore.Status status, String reason) { if (!condition) throw new Refused(status,reason); }
     static long next(long revision) { if (revision >= StorageRegistryLimits.MAX_INTEGER) throw new Refused(StorageMetadataStore.Status.LIMIT,"revision exhausted"); return revision+1; }
-    static String label(String value) {
+    public static String label(String value) {
         Objects.requireNonNull(value); String normalized = Normalizer.normalize(value,Normalizer.Form.NFC);
         if (normalized.isBlank() || normalized.codePointCount(0,normalized.length()) > 64
                 || normalized.codePoints().anyMatch(c -> c < 32 || c == 127 || (c >= 0xD800 && c <= 0xDFFF)))

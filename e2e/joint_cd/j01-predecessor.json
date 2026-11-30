@@ -1,0 +1,14 @@
+{
+  "stage": "J00",
+  "gate_status": "OWNED_GATES_PASS",
+  "source_sha": "c111e3a241cfb81c31f68eeb127aeb3ad0a97ed3",
+  "tree_sha": "ab4b2e73df9d466806c28ac5f9e50e5c7f29cdf1",
+  "jar_sha256": "f0abff8d29f9b7724cb82ad48ed57ba3fa3b6a2ad068ef57ad97902daebf8bef",
+  "docs_sha": "5bda847495d21755a49d3a493dcb80b18eedd096",
+  "docs_tree": "7df4dc9634e7824f66e31b90b90db828786beb76",
+  "workflow_run": 46360933375,
+  "attempt": 1,
+  "artifact_id": 15350134480,
+  "artifact_sha256": "0c6aae155f8636fe155a28d4bd484762ccc96e12d3f565a898f932e3b7fb4162",
+  "receipt_sha256": "21ad33d0bc2584b6c3b17771216ebfeff8e2d54249018cd0cec9a9a297a68144"
+}

@@ -14,9 +14,14 @@ import dev.aivillages.core.kernel.runtime.evidence.NativeRecipeJournal;
 import dev.aivillages.core.kernel.runtime.evidence.RecipeEvidenceRetention;
 import dev.aivillages.core.kernel.runtime.activity.ActivityPayload;
 import dev.aivillages.core.kernel.runtime.activity.ActivityRuntime;
+import dev.aivillages.core.kernel.storage.OrganizationMembershipPort;
+import dev.aivillages.core.kernel.storage.StorageAccessPolicy;
+import dev.aivillages.core.kernel.storage.StorageMetadataStore;
+import dev.aivillages.core.kernel.storage.StorageRegistry;
 import dev.aivillages.fabric.runtime.evidence.FabricPickupProtocol;
 import dev.aivillages.fabric.runtime.evidence.FabricHarvestProtocol;
 import dev.aivillages.fabric.runtime.evidence.FabricDepositProtocol;
+import dev.aivillages.fabric.storage.StorageRegistration;
 import dev.aivillages.providers.LocalGenerationAdapter;
 import dev.aivillages.providers.LocalNeedleAdapter;
 import net.minecraft.core.BlockPos;
@@ -45,6 +50,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.LinkedHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -70,7 +76,7 @@ public final class KernelSession implements AutoCloseable {
                           DepositJournal deposits,DepositJournal.Snapshot initialDeposits,boolean depositsReadOnly,
                           HarvestJournal harvests,HarvestJournal.Snapshot initialHarvests,boolean harvestsReadOnly,
                           PickupJournal pickups,PickupJournal.Snapshot initialPickups,boolean pickupsReadOnly,
-                          NativeRecipeJournal exactRecipes) { }
+                          NativeRecipeJournal exactRecipes, CompletionStage<StorageMetadataStore> storageOpening) { }
 
     private final MinecraftServer server;
     private final Clock clock = Clock.systemUTC();
@@ -112,6 +118,9 @@ public final class KernelSession implements AutoCloseable {
     private CitizenRegistry citizens;
     private JobLifecycleStore jobs;
     private OrganizationRegistry organizations;
+    private StorageRegistration storageRegistration;
+    private final boolean storageRegistrationEnabled = "true".equalsIgnoreCase(
+            System.getenv().getOrDefault("COGNITIVECRAFT_STORAGE_REGISTRATION", "false"));
     private MandateRegistry mandates;
     private FabricPrerequisiteRuntime prerequisites;
     private GoalPlanner planner;
@@ -287,6 +296,8 @@ public final class KernelSession implements AutoCloseable {
                 var roots = new RetentionRoots();
                 var retentionPolicy=WorldRetentionManager.Policy.defaults();
                 if(harvests!=null || exactRecipes!=null)retentionPolicy=retentionPolicy.withHarvestEvidence();
+                if (StorageRegistration.needsRetentionOwner(world, storageRegistrationEnabled))
+                    retentionPolicy = retentionPolicy.withStorageMetadata();
                 var retention = new WorldRetentionManager(retentionPolicy, roots, caller -> false);
                 retention.register(repository.retentionOwner()); retention.register(evidence.retentionOwner());
                 final var observationIdentities = identities;
@@ -362,6 +373,8 @@ public final class KernelSession implements AutoCloseable {
                 repository.admissionCapacity((bytes, count) -> retention.assessReplacement("skills", WorldRetentionManager.Category.ARTIFACTS,
                         new WorldRetentionManager.Amount(bytes, count)).status());
                 var retentionService = new WorldRetentionService(retention, evidence);
+                var storageOpening = StorageRegistration.open(world, journal.state().worldId(),
+                        storageRegistrationEnabled && !journal.readOnly(), retention, roots);
                 return new Loaded(journal, journal.state(), repository, guard, identities,
                         identities.snapshot(), identities.readOnly() || journal.readOnly(), retrieval,
                         jobs, jobs.snapshot(), jobs.readOnly(), leases, leases.snapshot(), leases.readOnly(), evidence, roots, retention,
@@ -369,7 +382,7 @@ public final class KernelSession implements AutoCloseable {
                         organizations, organizations.snapshot(), organizations.readOnly(),
                         mandates, mandates.snapshot(), mandates.readOnly(), history,jobHistory, deposits,deposits==null?null:deposits.snapshot(),deposits!=null && deposits.readOnly(),
                         harvests,harvests==null?null:harvests.snapshot(),harvests!=null && harvests.readOnly(),
-                        pickups,pickups==null?null:pickups.snapshot(),pickups!=null && pickups.readOnly(),exactRecipes);
+                        pickups,pickups==null?null:pickups.snapshot(),pickups!=null && pickups.readOnly(),exactRecipes,storageOpening);
             } catch (Exception failure) {
                 if(exactRecipes!=null)try{exactRecipes.close();}catch(Exception closeFailure){failure.addSuppressed(closeFailure);}
                 if(pickups!=null)try{pickups.close();}catch(Exception closeFailure){failure.addSuppressed(closeFailure);}
@@ -421,6 +434,10 @@ public final class KernelSession implements AutoCloseable {
                 historyService=new dev.aivillages.core.kernel.runtime.persistence.ArchiveService(loaded.history(),worker);
             }
             compose();
+            if (loaded.storageOpening() != null) loaded.storageOpening().thenAcceptAsync(store -> {
+                if (!closeRequested) storageRegistration = new StorageRegistration(server, store, this::caller,
+                        this::controlsStorageOwner, this::storageOwnerName, this::storageMemberships);
+            }, server);
         }
         citizens.tick();
         refreshLearningPresence(null);
@@ -1135,6 +1152,59 @@ public final class KernelSession implements AutoCloseable {
     public GoalPlanner.View reusePlanningTemplate(UUID parent,UUID template,TrustedContext caller){ready();return planner.reuse(parent,template,caller);}
     private boolean controls(ActorRef actor, TrustedContext context) {
         return citizens != null && citizens.controls(actor, context);
+    }
+
+    StorageRegistration storageRegistration() {
+        ready();
+        if (!storageRegistrationEnabled) throw new IllegalStateException("Storage registration is disabled for this world");
+        if (storageRegistration == null) throw new IllegalStateException("Storage metadata is loading or unavailable");
+        return storageRegistration;
+    }
+
+    StorageRegistry.Owner storageCitizen(ServerPlayer player, String name) {
+        var context = caller(player);
+        var address = citizens.address(name, context);
+        if (address.candidates().size() != 1 || address.more() || !controls(address.candidates().getFirst().actor(), context))
+            throw new SecurityException("Choose a named citizen you currently control");
+        return new StorageRegistry.Owner(StorageRegistry.OwnerKind.CITIZEN, address.candidates().getFirst().actor().citizenId());
+    }
+
+    private boolean controlsStorageOwner(TrustedContext context, StorageRegistry.Owner owner) {
+        return switch (owner.kind()) {
+            case PLAYER -> owner.id().equals(context.principal().id());
+            case CITIZEN -> citizens.ready() && citizens.snapshot().citizens().stream()
+                    .anyMatch(citizen -> citizen.actor().citizenId().equals(owner.id()) && controls(citizen.actor(), context));
+            case ORGANIZATION -> organizations.ready() && organizations.snapshot().scopes().stream()
+                    .anyMatch(scope -> scope.id().equals(owner.id()) && scope.kind() == Organizations.Kind.ORGANIZATION
+                            && scope.owner().equals(context));
+            case PUBLIC -> false;
+        };
+    }
+
+    private String storageOwnerName(TrustedContext context, StorageRegistry.Owner owner) {
+        if (owner.kind() == StorageRegistry.OwnerKind.CITIZEN)
+            return Objects.requireNonNullElse(citizens.query(owner.id(), context).displayName(), "unnamed citizen");
+        return organizations.snapshot().scopes().stream().filter(scope -> scope.id().equals(owner.id())
+                && scope.owner().equals(context)).map(Organizations.Scope::name).findFirst().orElseThrow();
+    }
+
+    private OrganizationMembershipPort.View storageMemberships(StorageAccessPolicy.Scope scope, Set<UUID> ids) {
+        var context = new TrustedContext(new PrincipalRef(scope.principal()), new ScopeRef(scope.world(), scope.domain()));
+        var membership = new HashMap<UUID, OrganizationMembershipPort.Membership>();
+        var current = organizations.snapshot();
+        if (organizations.ready() && citizens.ready() && current.worldId().equals(scope.world())) {
+            var shareable = Set.of(StorageRegistry.Permission.INSPECT, StorageRegistry.Permission.DEPOSIT, StorageRegistry.Permission.WITHDRAW);
+            for (var organization : current.scopes()) {
+                if (!ids.contains(organization.id()) || organization.kind() != Organizations.Kind.ORGANIZATION) continue;
+                boolean admin = organization.owner().equals(context);
+                boolean member = admin || organization.members().stream().anyMatch(entry -> entry.owner().equals(context)
+                        && controls(entry.actor(), context));
+                membership.put(organization.id(), new OrganizationMembershipPort.Membership(
+                        member ? OrganizationMembershipPort.State.MEMBER : OrganizationMembershipPort.State.NON_MEMBER,
+                        member ? shareable : Set.of(), admin ? shareable : Set.of(), admin));
+            }
+        }
+        return new OrganizationMembershipPort.View(scope, current.revision(), membership);
     }
     private Villager villager(ActorRef actor) {
         ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION,
@@ -2099,6 +2169,7 @@ public final class KernelSession implements AutoCloseable {
     @Override public void close() {
         if (closeRequested) return;
         closeRequested = true;
+        if (storageRegistration != null) storageRegistration.close();
         blueprintClosing.set(true);
         if(accomplishmentService!=null)accomplishmentService.close();
         if(accessService!=null)accessService.close();
@@ -2128,6 +2199,12 @@ public final class KernelSession implements AutoCloseable {
                     opened.retentionService().closeWorker();
                     opened.knowledgeService().closeWorker();
                     Exception failedClose = null;
+                    if (opened.storageOpening() != null) try {
+                        opened.storageOpening().thenCompose(StorageMetadataStore::closeAsync).toCompletableFuture().join();
+                    } catch (RuntimeException closeFailure) {
+                        AiVillages.LOG.error("Storage metadata close failed", closeFailure);
+                        failedClose = closeFailure;
+                    }
                     if(opened.exactRecipes()!=null)try{opened.exactRecipes().close();}catch(Exception closeFailure){
                         AiVillages.LOG.error("Exact recipe evidence close failed",closeFailure);
                         failedClose=closeFailure;

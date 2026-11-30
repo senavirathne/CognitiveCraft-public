@@ -31,7 +31,7 @@ public final class WorldRetentionManager {
                          int links, int sliceRecords, int sliceBytes, int diagnostics) {
         public Policy {
             categories = Map.copyOf(categories); Objects.requireNonNull(total);
-            if (categories.size() != Category.values().length || owners < 1 || owners > 17
+            if (categories.size() != Category.values().length || owners < 1 || owners > 18
                     || nodes < 1 || nodes > 8192 || links < 1 || links > 65536
                     || sliceRecords < 1 || sliceRecords > 64 || sliceBytes < 65536 || sliceBytes > 1_048_576
                     || diagnostics < 0 || diagnostics > 32) throw new IllegalArgumentException("Finite retention policy");
@@ -40,6 +40,11 @@ public final class WorldRetentionManager {
         public Policy withHarvestEvidence() {
             if(owners!=16)throw new IllegalStateException("Harvest owner slot requires the legacy sixteen-owner policy");
             return new Policy(categories,total,17,nodes,links,sliceRecords,sliceBytes,diagnostics);
+        }
+        /** The opted-in storage journal has one owner and uses the existing evidence quota. */
+        public Policy withStorageMetadata() {
+            if (owners != 16 && owners != 17) throw new IllegalStateException("Storage metadata owner already allocated");
+            return new Policy(categories, total, owners + 1, nodes, links, sliceRecords, sliceBytes, diagnostics);
         }
         public static Policy defaults() {
             var categories = new EnumMap<Category, Quota>(Category.class);

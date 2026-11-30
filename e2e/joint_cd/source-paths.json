@@ -54,5 +54,33 @@
       "fabric/src/main/java/dev/aivillages/fabric/logistics/MinecraftNavigationAdapter.java",
       "fabric/src/main/java/dev/aivillages/fabric/logistics/FollowObservationAdapter.java"
     ]
+  },
+  "J01": {
+    "Authenticated command tree and A world composition": [
+      "fabric/src/main/java/dev/aivillages/fabric/AiVillages.java",
+      "fabric/src/main/java/dev/aivillages/fabric/VillageCommands.java",
+      "fabric/src/main/java/dev/aivillages/fabric/KernelCommands.java",
+      "fabric/src/main/java/dev/aivillages/fabric/KernelSession.java"
+    ],
+    "A control and retention": [
+      "core/src/main/java/dev/aivillages/core/kernel/CitizenRegistry.java",
+      "core/src/main/java/dev/aivillages/core/kernel/OrganizationRegistry.java",
+      "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
+      "core/src/main/java/dev/aivillages/core/kernel/RetentionFileOwner.java"
+    ],
+    "D metadata, native binding and separate mixin descriptor": [
+      "core/src/main/java/dev/aivillages/core/kernel/storage/StorageRegistry.java",
+      "core/src/main/java/dev/aivillages/core/kernel/storage/StorageMetadataStore.java",
+      "fabric/src/main/java/dev/aivillages/fabric/storage/StorageIncarnationAdapter.java",
+      "fabric/src/main/java/dev/aivillages/fabric/storage/mixin/StorageMarkerMixin.java",
+      "fabric/src/main/resources/fabric.mod.json",
+      "fabric/src/main/resources/ai-villages-storage.mixins.json"
+    ],
+    "Existing Docker runtime and standalone D fixture": [
+      "e2e/runtime.py",
+      "e2e/launch.py",
+      "e2e/parallel_d/native_runner.py",
+      "e2e/parallel_d/native/fixture.init.gradle"
+    ]
   }
 }

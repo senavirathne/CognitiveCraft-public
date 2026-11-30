@@ -19,6 +19,7 @@ jobs:
     env:
       J00_ROOT: build/e2e/joint-cd/J00
       J00_DOCS: ../CognitiveCraft-Documentation-J
+      J01_ROOT: build/e2e/joint-cd/J01
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -26,7 +27,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Select the requested owner gate
+        id: stage
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          request = json.loads(Path("e2e/joint_cd/verification-request.json").read_bytes())
+          stage = request["stage"]
+          assert stage in {"J00", "J01"}
+          assert set(request) == {"stage", "purpose", "docs_sha", "nonce"}
+          assert isinstance(request["nonce"], str) and 1 <= len(request["nonce"]) <= 128
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"stage={stage}", file=output)
+          PY
+
       - name: Verify exact J00 request and combined ownership
+        if: steps.stage.outputs.stage == 'J00'
         run: |
           set -euo pipefail
           mkdir -p "$J00_ROOT"
@@ -57,6 +75,7 @@ jobs:
           key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
 
       - name: Build one release and execute all module tests
+        if: steps.stage.outputs.stage == 'J00'
         run: |
           set -euo pipefail
           bash gradlew --no-daemon --stacktrace --no-build-cache \
@@ -71,6 +90,7 @@ jobs:
           sha256sum fabric/build/libs/ai-villages-0.1.0.jar > "$J00_ROOT/release.sha256"
 
       - name: Prepare the established SDK and compile isolated client instruments
+        if: steps.stage.outputs.stage == 'J00'
         run: |
           set -euo pipefail
           python3 e2e/runtime.py prepare 2>&1 | tee "$J00_ROOT/sdk-prepare.log"
@@ -78,6 +98,7 @@ jobs:
           python3 e2e/parallel_c/native/compile.py --root "$J00_ROOT/c-fixture" 2>&1 | tee "$J00_ROOT/c-fixture-compile.log"
 
       - name: Pin the Docker base and fetch the exact I00 production baseline
+        if: steps.stage.outputs.stage == 'J00'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -94,11 +115,13 @@ jobs:
             > build/e2e/joint-cd/i00-package.zip
 
       - name: Replay the unchanged native connected-client baseline and candidate
+        if: steps.stage.outputs.stage == 'J00'
         run: |
           set -euo pipefail
           python3 e2e/joint_cd/stage.py run --stage J00 --built --root "$J00_ROOT" | tee "$J00_ROOT/stage.log"
 
       - name: Independently reconcile the exact J00 observations
+        if: steps.stage.outputs.stage == 'J00'
         run: |
           set -euo pipefail
           python3 e2e/joint_cd/verify.py --stage J00 --root "$J00_ROOT" --source "$GITHUB_SHA" \
@@ -109,7 +132,7 @@ jobs:
             --jar fabric/build/libs/ai-villages-0.1.0.jar
 
       - name: Publish the release, its isolated tools and complete or partial evidence
-        if: always()
+        if: always() && steps.stage.outputs.stage == 'J00'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: joint-cd-J00-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -121,6 +144,33 @@ jobs:
             build/e2e-sdk/integrity.json
             build/e2e-driver/client.jar
             build/e2e-driver/observer.jar
+            build/parallel-d-native/parallel-d-fixtures.jar
+            core/build/classes/java/main/
+            fabric/build/resources/main/fabric.mod.json
+            fabric/build/libs/ai-villages-0.1.0.jar
+            fabric/build/libs/ai-villages-0.1.0-gametest.jar
+
+      - name: Qualify J01 with the release JAR, native GameTests and two connected clients
+        if: steps.stage.outputs.stage == 'J01'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: bash e2e/joint_cd/qualification_j01.sh
+
+      - name: Publish exact J01 production and partial or complete evidence
+        if: always() && steps.stage.outputs.stage == 'J01'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: joint-cd-J01-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            build/e2e/joint-cd/J01/
+            build/e2e-sdk/integrity.json
+            build/e2e-driver/client.jar
+            build/e2e-driver/observer.jar
+            build/joint-cd-native/joint-cd-fixtures.jar
             build/parallel-d-native/parallel-d-fixtures.jar
             core/build/classes/java/main/
             fabric/build/resources/main/fabric.mod.json

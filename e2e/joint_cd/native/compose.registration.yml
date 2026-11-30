@@ -1,0 +1,4 @@
+services:
+  minecraft:
+    environment:
+      COGNITIVECRAFT_STORAGE_REGISTRATION: ${CC_J01_STORAGE_REGISTRATION:?Set the J01 mode}
