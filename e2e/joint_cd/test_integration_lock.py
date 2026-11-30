@@ -1,5 +1,6 @@
 from copy import deepcopy
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -37,7 +38,11 @@ class IntegrationLockTest(unittest.TestCase):
     def test_contract_drift_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
-            (directory / "SHA256SUMS.json").write_bytes((self.contract / "SHA256SUMS.json").read_bytes())
+            shutil.copytree(self.contract, directory, dirs_exist_ok=True)
             (directory / "contract.schema.json").write_text("{}\n")
             with self.assertRaisesRegex(ValueError, "contract schema"):
+                pins(self.lock, directory)
+            (directory / "contract.schema.json").write_bytes((self.contract / "contract.schema.json").read_bytes())
+            (directory / "fixtures/positive-StageManifest.json").write_text("{}\n")
+            with self.assertRaisesRegex(ValueError, "frozen contract file"):
                 pins(self.lock, directory)

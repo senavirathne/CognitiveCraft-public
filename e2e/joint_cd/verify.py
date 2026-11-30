@@ -8,12 +8,13 @@ from math import ceil
 import os
 from pathlib import Path
 import re
+import subprocess
 from uuid import UUID
 from xml.etree import ElementTree
 
 from docs_check import audit as docs_audit
 from ownership import audit as ownership_audit
-from prerequisites import CONTRACT, HERE, ROOT, read, require, text, validate
+from prerequisites import CONTRACT, HERE, ROOT, digest, read, require, text, validate
 
 MODULES = ("core", "providers", "fabric")
 COMPILATION_TEST = "dev.aivillages.fabric.joint.CombinedCompilationTest"
@@ -24,17 +25,56 @@ def path_hash(path):
         return file_digest(stream, "sha256").hexdigest()
 
 
+def invocation_label(name):
+    # Gradle XML renders parameter arguments differently across reporters.
+    # The stable Gradle binary separately authenticates method identities.
+    match = re.search(r"(?:^|\) )(\[\d+\])(?:\s|$)", name)
+    return match.group(1) if match else name
+
+
 def xml_cases(directory):
     cases = []
     for file in sorted(directory.glob("TEST-*.xml")):
         suite = ElementTree.parse(file).getroot()
         require(suite.tag == "testsuite", "Unexpected checked XML root: " + str(file))
-        for case in suite.findall("testcase"):
+        rows = suite.findall("testcase")
+        require(int(suite.attrib["tests"]) == len(rows), "The JUnit suite count differs: " + str(file))
+        for case in rows:
             require(not any(case.find(kind) is not None for kind in ("failure", "error", "skipped")),
                     "Failed, skipped or errored module test: " + case.attrib["name"])
             cases.append((case.attrib["classname"], case.attrib["name"]))
-    require(cases and len(set(cases)) == len(cases), "Missing or duplicate module XML: " + str(directory))
+    require(cases, "Missing module XML: " + str(directory))
     return cases
+
+
+def gradle_identities(test_root, evidence_root, suites):
+    # C08 already qualifies the read-only Gradle binary reader and XML reconciliation.
+    # Execute it separately so the C harness imports its own verify module.
+    command = """from pathlib import Path
+import sys
+from gradle_results import export_binary, prepare_reader
+from verify import binary_cases
+unit, target = map(Path, sys.argv[1:])
+reader = prepare_reader(target / "gradle-reader")
+for module in ("core", "providers", "fabric"):
+    output = target / "stable-methods" / (module + ".jsonl")
+    export_binary(unit / module / "binary", output, reader)
+    stable = binary_cases([output])
+    if any(case["outcome"] != "PASS" for case in stable.values()):
+        raise ValueError("The Gradle binary contains non-passing tests.")
+    print(module, len(stable))
+"""
+    output = subprocess.check_output(["python3", "-c", command, str(test_root.resolve()), str(evidence_root.resolve())],
+                                     cwd=ROOT / "e2e/parallel_c", text=True)
+    counts = {line.split()[0]: int(line.split()[1]) for line in output.splitlines()}
+    for module, cases in suites.items():
+        rows = json_lines(evidence_root / "stable-methods" / (module + ".jsonl"))
+        parents = {row["parent"] for row in rows}
+        actual = Counter((row["class"], invocation_label(row["display"]))
+                         for row in rows if row["id"] not in parents)
+        expected = Counter((class_name, invocation_label(name)) for class_name, name in cases)
+        require(actual == expected, "Gradle binary/underlying XML invocation mismatch: " + module)
+    return counts
 
 
 def python_cases(path, plan):
@@ -113,6 +153,10 @@ def native_smoke(root, pin, profile, run, attempt):
                 "Missing the required connected-client command observation.")
     image = {e["data"]["imageId"] for e in raw if e["kind"] == "container-runtime"}
     require(len(image) == 1 and next(iter(image)).startswith("sha256:"), "Missing isolated Docker image evidence.")
+    shared = [e["data"]["imageId"] for e in raw if e["kind"] == "shared-j00-runtime-image"]
+    require(len(shared) == 1 and shared[0] in image, "The observed image differs from the prebuilt runtime.")
+    require(sum(e["kind"] == "client-disconnect-ready" for e in raw) >= 2,
+            "The native reconnect prerequisites were not witnessed.")
     storage = json_lines(root / "resources.jsonl")
     require(storage, "Missing recorded native resource observations.")
     return {"fixture": metadata["fixtureInstance"], "image": next(iter(image)),
@@ -133,8 +177,15 @@ def verify(root, source, tree, jar, docs_root):
     suites = {module: xml_cases(test_root / module) for module in MODULES}
     combined = [name for classname, name in suites["fabric"] if classname == COMPILATION_TEST]
     require(sorted(combined) == sorted(expected), "The named CombinedCompilationTest contract is incomplete.")
-    require(sum(map(len, suites.values())) >= plan["inherited_test_floor"] + len(combined),
-            "An inherited module test is missing from the exact candidate.")
+    inherited = sorted((module, classname, invocation_label(name)) for module, cases in suites.items()
+                       for classname, name in cases if classname != COMPILATION_TEST)
+    fingerprint = digest(json.dumps(inherited, separators=(",", ":")).encode())
+    require(fingerprint == plan["inherited_xml_inventory_sha256"]
+            and Counter(item[0] for item in inherited) == plan["inherited_test_counts"],
+            "The exact I00 and C/D owned test inventory differs.")
+    stable = gradle_identities(test_root, root, suites)
+    require(stable == {name: len(cases) for name, cases in suites.items()},
+            "Stable Gradle cases and JUnit XML counts differ.")
     pytests = python_cases(root / "python.log", plan)
     production = path_hash(jar)
     workflow_run = int(os.environ["GITHUB_RUN_ID"]) if os.environ.get("GITHUB_RUN_ID") else None
@@ -149,7 +200,8 @@ def verify(root, source, tree, jar, docs_root):
         "workflow_run": workflow_run, "attempt": attempt, "base_sha": lock["integration_base_sha"],
         "contract_sha256": CONTRACT, "ownership": built_ownership,
         "required_cases": {"J00-P01": "PASS", "J00-P02": "PASS", "J00-U01": "PASS"},
-        "module_tests": {name: len(cases) for name, cases in suites.items()}, "combined_compilation_tests": combined,
+        "module_tests": stable, "inherited_xml_inventory_sha256": fingerprint,
+        "combined_compilation_tests": combined,
         "python_tests": pytests, "regression": {"baseline": baseline, "candidate": candidate},
         "new_host_game_tests": 0, "production_activation": False,
         "raw_digests": {path.relative_to(root).as_posix(): path_hash(path)

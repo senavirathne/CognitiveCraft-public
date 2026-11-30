@@ -66,6 +66,7 @@ jobs:
           for cc_module in core providers fabric; do
             mkdir -p "$J00_ROOT/module-xml/$cc_module"
             cp "$cc_module/build/test-results/test"/TEST-*.xml "$J00_ROOT/module-xml/$cc_module/"
+            cp -a "$cc_module/build/test-results/test/binary" "$J00_ROOT/module-xml/$cc_module/"
           done
           sha256sum fabric/build/libs/ai-villages-0.1.0.jar > "$J00_ROOT/release.sha256"
 
@@ -85,6 +86,10 @@ jobs:
           docker pull "$cc_base_image"
           docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble
           docker image inspect "$cc_base_image" > "$J00_ROOT/base-image.json"
+          docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" \
+            -f e2e/Dockerfile -t cognitivecraft-e2e:java25 . 2>&1 | tee "$J00_ROOT/runtime-build.log"
+          docker image inspect cognitivecraft-e2e:java25 > "$J00_ROOT/runtime-image.json"
+          printf 'CC_J00_RUNTIME_IMAGE_ID=%s\n' "$(docker image inspect --format '{{.Id}}' cognitivecraft-e2e:java25)" >> "$GITHUB_ENV"
           gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15313973609/zip \
             > build/e2e/joint-cd/i00-package.zip
 

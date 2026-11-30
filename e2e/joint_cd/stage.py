@@ -40,8 +40,8 @@ def run(root, baseline_package):
 
     def smoke(checkout, phase):
         with (root / (phase + ".log")).open("w", encoding="utf-8") as log:
-            subprocess.run(["python3", "e2e/suite.py", "--profile", plan["regression"]["profile"],
-                            "--topology", "compose", "--root", str(root / phase)],
+            subprocess.run(["python3", str(HERE / "native_smoke.py"), "--checkout", str(checkout),
+                            "--root", str(root / phase)],
                            cwd=checkout, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
 
     baseline = root.parents[0] / (root.name + "-i00-worktree")

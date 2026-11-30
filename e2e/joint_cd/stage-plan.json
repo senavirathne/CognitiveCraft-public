@@ -21,7 +21,6 @@
       "existingPlannerPublicationAndProviderBudgetRemainCompatible()"
     ]
   },
-  "inherited_test_floor": 3392,
   "new_host_game_tests": 0,
   "regression": {
     "profile": "smoke",
@@ -35,5 +34,11 @@
     ],
     "expected_model_calls": 0
   },
-  "frozen_native_image": "eclipse-temurin@sha256:a9c5ddd386f629518bd500ecfabf7d1e5d32d7ffed735d5c3b1604ae92c830f4"
+  "frozen_native_image": "eclipse-temurin@sha256:a9c5ddd386f629518bd500ecfabf7d1e5d32d7ffed735d5c3b1604ae92c830f4",
+  "inherited_xml_inventory_sha256": "d40a647ac3e35ec4fa3a9951650de8a7d04b5d241d78df64822cb5512a9ee9c9",
+  "inherited_test_counts": {
+    "core": 3099,
+    "providers": 151,
+    "fabric": 142
+  }
 }

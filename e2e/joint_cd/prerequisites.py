@@ -61,6 +61,11 @@ def pins(lock, contract_directory):
     require(lock["schema_sha256"] == SCHEMA
             and digest((contract_directory / "contract.schema.json").read_bytes()) == SCHEMA,
             "The frozen contract schema differs.")
+    manifest = read(contract_directory / "SHA256SUMS.json")
+    for relative, expected in manifest["files"].items():
+        path = contract_directory / relative
+        require(path.is_file() and not path.is_symlink() and digest(path.read_bytes()) == expected,
+                "A frozen contract file differs: " + relative)
     require(lock["ci_manifest_sha256"] == CI, "The frozen CI trigger manifest differs.")
     return required
 
