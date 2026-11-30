@@ -22,6 +22,12 @@ done
 sha256sum fabric/build/libs/ai-villages-0.1.0.jar > "$J01_ROOT/release.sha256"
 python3 e2e/runtime.py prepare 2>&1 | tee "$J01_ROOT/sdk-prepare.log"
 python3 e2e/runtime.py compile 2>&1 | tee "$J01_ROOT/driver-compile.log"
+cc_evidence_root=$(realpath "$J01_ROOT")
+(
+    cd e2e/parallel_d
+    CC_D_ACL_EVIDENCE="$cc_evidence_root/d03-acl" CC_D_RESOLUTION_EVIDENCE="$cc_evidence_root/d04-resolution" \
+      python3 -m unittest -v test_acl_sequences test_resolution_order
+) 2>&1 | tee "$J01_ROOT/d-storage-policy-regressions.log"
 cc_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
 docker pull "$cc_base_image"
 docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble

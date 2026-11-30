@@ -6,9 +6,11 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "parallel_d"))
 from adapters_oracle import verify as verify_adapters
+from acl_oracle import verify as verify_acl
 from common import no_duplicates, read, require, sha
 from native_nbt import saved_entities
 from native_oracle import EVENTS, performance, physical, xml
+from resolution_oracle import verify as verify_order
 
 
 def review(root, fixture, plan, identity, predecessor):
@@ -58,8 +60,14 @@ def review(root, fixture, plan, identity, predecessor):
     frozen = performance(read(root.parent / "d01-frozen-perf-baseline.json"), candidate)
     paired = performance(read(native / "baseline/evidence/performance.json"), candidate)
     paired["baseline_source"] = predecessor["source_sha"]
+    storage = root.parent
+    python_log = (storage / "d-storage-policy-regressions.log").read_text()
+    require(python_log.count(" ... ok\n") == 8 and "Ran 8 tests" in python_log and python_log.rstrip().endswith("\nOK"),
+            "Missing or failed affected storage policy checks")
+    acl, order = verify_acl(storage / "d03-acl"), verify_order(storage / "d04-resolution")
     return {"cases": plan["native_regressions"], "native_processes": len(phases),
-            "frozen_performance": frozen, "paired_performance": paired, "adapters": verify_adapters(native / "adapters")}
+            "frozen_performance": frozen, "paired_performance": paired, "adapters": verify_adapters(native / "adapters"),
+            "policy_python_tests": 8, "acl": acl, "resolution": order}
 
 
 if __name__ == "__main__":

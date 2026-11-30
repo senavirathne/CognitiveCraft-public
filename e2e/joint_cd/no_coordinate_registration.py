@@ -82,7 +82,7 @@ def write_properties(h):
     game = h.root / "server/game"
     game.mkdir(parents=True)
     (game / "server.properties").write_text(
-        "online-mode=false\nenforce-secure-profile=false\nserver-ip=127.0.0.1\n"
+        "online-mode=false\nenforce-secure-profile=false\nwhite-list=false\nenforce-whitelist=false\nserver-ip=127.0.0.1\n"
         f"server-port={h.port}\nlevel-seed={SEED}\nspawn-protection=0\nview-distance=4\nsimulation-distance=4\n"
         "level-type=minecraft:flat\ngenerate-structures=false\ndifficulty=peaceful\nsync-chunk-writes=true\nmax-players=4\n")
 
