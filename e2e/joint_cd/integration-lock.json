@@ -1,0 +1,90 @@
+{
+  "ci_manifest_sha256": "5d687fc1502a583336383785ec136eeab0c1c9e7fd9aae681f0cda2ad62825bc",
+  "contract_manifest_sha256": "e1e97de64c8c8934d51b47bba143a1fccb49e9fedb8882380fc5cdd3fe008cb3",
+  "contract_version": "cc.cd/1.0.0",
+  "docs_base_B": "9864841ff76d867fba2ccdab87199d3556d19f22",
+  "integration_base_sha": "73295f5ca1bf57452736dad99de39918696b90e6",
+  "integration_branch": "integration/qualified-ab-conversation-logistics",
+  "integration_docs_base_sha": "a476f52c19ca01c7dcf5b6df6d2f8d3be491bf5a",
+  "merge_order": [
+    "qualified-I00",
+    "C08",
+    "D11",
+    "J00-adapters"
+  ],
+  "required": {
+    "A10": {
+      "gate_status": "BRANCH_READY",
+      "source_sha": "0312c55c06a72be7556a0d8563b7cb644d312617",
+      "tree_sha": "2f8dc048023ae92e466d03c8c0c37d361cfcc3ae",
+      "docs_sha": "a56d9b6f565f391392d176fb97b58273eefafbb8",
+      "jar_sha256": "5be9a728f80c170db4b85a28eac243b83bea85af38c9109f8c5c9887347b2cf5",
+      "workflow_run": 43608739262,
+      "attempt": 1,
+      "qualified_artifact_id": 14119561843,
+      "qualified_artifact_sha256": "5947f2157b425edc9299c78023d3f12e85013a7a28d797dfe512e1a072d503b6",
+      "receipt": "docs/implementation/parallel-a/acceptance-A10.json"
+    },
+    "B08": {
+      "gate_status": "BRANCH_READY",
+      "source_sha": "12fb3af99e0c9496171b89d4dd2ffff3f5c7a824",
+      "tree_sha": "3e7d5f96e9317288ce3ae4eae063e5fc45f28765",
+      "docs_sha": "9864841ff76d867fba2ccdab87199d3556d19f22",
+      "jar_sha256": "181a8828e42e98bb9e484ff567a0d46e8763b32aefb46ca889880016e6fffef3",
+      "workflow_run": 40409251648,
+      "attempt": 1,
+      "qualified_artifact_id": 12694590734,
+      "qualified_artifact_sha256": "8c4853160c4c14f1667cfba4895b43566f946f5fdecd6db2bdb0c410893e0df5",
+      "receipt": "docs/implementation/parallel-b/evidence/B08/final/handoff-qualification.json"
+    },
+    "I00": {
+      "gate_status": "NATIVE_GATES_PASS",
+      "source_sha": "73295f5ca1bf57452736dad99de39918696b90e6",
+      "tree_sha": "e72aa516f84610dafcd3d2eb280b1df182213fe8",
+      "docs_sha": "a476f52c19ca01c7dcf5b6df6d2f8d3be491bf5a",
+      "jar_sha256": "17664d4be04398b2dfabf9458ffec733f92b6bd08bc53fd631dad546d24aa869",
+      "workflow_run": 46270589469,
+      "attempt": 1,
+      "qualified_artifact_id": 15318440394,
+      "qualified_artifact_sha256": "863b8f887ffd9081b9ec61b301faf59da2fdb744b0f26d93b664ec82347f9f4d",
+      "receipt": "docs/implementation/parallel-activity/evidence/i00/ready.json"
+    },
+    "C08": {
+      "gate_status": "BRANCH_READY",
+      "source_sha": "e99aecbc84081fe85e3316c50a1cca375e2a342e",
+      "tree_sha": "38851657614adee3137b2d87ebde66790f0fb44f",
+      "docs_sha": "b44a4257a4d210df0a3e2c1231e1128a37e03df6",
+      "jar_sha256": "8ce8a6bb2e22c74b377a16a4b84a75d9df818fb009bd68f110d6a37400c8add1",
+      "workflow_run": 41304909902,
+      "attempt": 1,
+      "qualified_artifact_id": 13083367021,
+      "qualified_artifact_sha256": "e9a9d30ff11d92986bfa4f4ca754d0bdd758089b4af9eee04e9bb2b226f305ae",
+      "receipt": "docs/implementation/parallel-c/C08-handoff.json"
+    },
+    "D11": {
+      "gate_status": "BRANCH_READY",
+      "source_sha": "456d41b5e7223205c4a80ce14567fada23d136bd",
+      "tree_sha": "5cbdd741357a3c31bc112177c3e22d8816c32c3e",
+      "docs_sha": "f3eaf3d8db48acfa5e3a304e6c77ac9c69db2857",
+      "jar_sha256": "e2b0cb78f1fd77dc728984de9437ee5451575db1ae4e39e6e2132aae2613345d",
+      "workflow_run": 41063361391,
+      "attempt": 1,
+      "qualified_artifact_id": 12983583510,
+      "qualified_artifact_sha256": "7ec845e8a27ae368bef77b3465154bea6167a48a2f3706b80862fcbfa5f77ea4",
+      "receipt": "docs/implementation/parallel-d/evidence/d11/qualification-record.json"
+    }
+  },
+  "reviewed_conflicts": [],
+  "rules": [
+    "All required records must contain genuine qualified artifacts before merge",
+    "I00 is original A+B scope, not C/D",
+    "Preserve I00 workflow bodies; reconcile only frozen branch exclusions",
+    "No third concurrent implementation branch",
+    "J06 repeats all mandatory cases on one combined candidate"
+  ],
+  "source_base_B": "12fb3af99e0c9496171b89d4dd2ffff3f5c7a824",
+  "status": "VERIFIED_PREREQUISITES",
+  "design_docs_sha": "37fbf49e2aec4eddb3c7600217e585a1b349e48f",
+  "integration_docs_branch": "docs/qualified-ab-conversation-logistics",
+  "schema_sha256": "99901b31634957fa8d1c3ebeaa668a5ab4297139a98a015bde81f7e5b89c6589"
+}
