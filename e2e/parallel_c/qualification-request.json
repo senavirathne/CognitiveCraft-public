@@ -1,0 +1,9 @@
+{
+  "stage": "C08",
+  "campaign": "parallel-c-cumulative-docker-v2",
+  "contract_sha256": "e1e97de64c8c8934d51b47bba143a1fccb49e9fedb8882380fc5cdd3fe008cb3",
+  "docs_candidate_sha": "39c08a3846c513bd18027d7713ff4a53c3a3e114",
+  "nonce": "c08-final-c-owned-freeze-20261101-v1",
+  "purpose": "final-qualification",
+  "reason": "Final C-owned branch qualification after qualified C07. Repeat all module/provider/Python and real-client cases on one release, independently verify exact case/JAR/contract/ownership evidence, attach language/provider compatibility and required J adapters, then stop before J."
+}

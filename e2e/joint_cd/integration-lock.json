@@ -74,7 +74,108 @@
       "receipt": "docs/implementation/parallel-d/evidence/d11/qualification-record.json"
     }
   },
-  "reviewed_conflicts": [],
+  "reviewed_conflicts": [
+    {
+      "path": ".github/workflows/accomplishment-evidence.yml",
+      "base_B_sha256": "3073515ae471bc5f4d567c19aceba2f8ec91080e3c699c295c5bc7a940f42bca",
+      "I00_sha256": "2842e1139412fc762c4b2b007a46f68b087f5c8181302b4d3f19a96749ad62c6",
+      "C08_sha256": "a68bb58e3dfa62ecba507277242a10c2254c3377012d0342633a276713c56c8f",
+      "D11_sha256": "a68bb58e3dfa62ecba507277242a10c2254c3377012d0342633a276713c56c8f",
+      "resolved_sha256": "45bd34367fb84a9b32dd35884c1f31a6cc7cd1d25aec755d74e5abbc15c76c26",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/blueprint-boundary.yml",
+      "base_B_sha256": "251f6339f05ae1901caa5aa01570340c8b07719c595fb2ab14cca5becdd4d0b8",
+      "I00_sha256": "1cf7dbee968b59e99339932b4904ef92892c43909a897234c597382dd47f2734",
+      "C08_sha256": "315399692d9276c84e368091f92b54daea877280a218fa3f14684946eee9dfd8",
+      "D11_sha256": "315399692d9276c84e368091f92b54daea877280a218fa3f14684946eee9dfd8",
+      "resolved_sha256": "e18937facf1e1394ea14cc1356684d2b7d351af4bbca4e2634e999aae62b48c0",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "base_B_sha256": "39554caf5fddd19142ddcb3ec8dcb5f2202025a380f522cf8f0678a7b7db7e43",
+      "I00_sha256": "fd80a63119d2afe5dc53d6fff568ff4fd5df118ea0bec9c864a4f488564a4202",
+      "C08_sha256": "fcdbe7b2001a2264394a04acfea7cd0eef05f9c14201e4f355c4a10fdf0ed68c",
+      "D11_sha256": "fcdbe7b2001a2264394a04acfea7cd0eef05f9c14201e4f355c4a10fdf0ed68c",
+      "resolved_sha256": "9b78464be33c68e91db64dbbc8762990265b25af33ce3288c0dbd754e9d6fd8a",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/goal-planning.yml",
+      "base_B_sha256": "69ef3531198183309bf4b1eeba59d52e698feb912aa85d089f8ad7ca612f82bc",
+      "I00_sha256": "dbc0378c1c9a85e3df348ef2ddd34e45fd35a78680f36781b5b34fe3268297ad",
+      "C08_sha256": "44d4f2aaed49e7eccc0e626cde49f206a535fabb4114a8b360b8bc4924228a14",
+      "D11_sha256": "44d4f2aaed49e7eccc0e626cde49f206a535fabb4114a8b360b8bc4924228a14",
+      "resolved_sha256": "6389a2e5fcaa2083abf850c93179e3d564451286acd5dff9571470ad8e112b07",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/knowledge-apprenticeship.yml",
+      "base_B_sha256": "2e56b5126ae3994a1bb3aebb17d61fe9c317cb5024f9fbeb06348a08e65b6952",
+      "I00_sha256": "80de1e977e00240ce55e39928e270f42e0b545cd5d056c8fd7ac66b75b24e939",
+      "C08_sha256": "c88505be795f040aec7dd5293b6dfef5e35c24cf8f327aa93df86dcba215b8e4",
+      "D11_sha256": "c88505be795f040aec7dd5293b6dfef5e35c24cf8f327aa93df86dcba215b8e4",
+      "resolved_sha256": "b51b1fd070e994de4a714929645454dc199eb83cb0d100629c978fa0fd57d01d",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/observed-knowledge.yml",
+      "base_B_sha256": "14616568465032dd8efa0ba185cce1c6602ca7e47ecdd6de514025fa2562d04a",
+      "I00_sha256": "65836d20808e4972606d551753303837b23c2b0e7a84c468552b57dcbc5c6e44",
+      "C08_sha256": "c7251ce0a0c84904ce10f648222d5ec2ee12d0b4a74d0d760e6076fcf56cc5a4",
+      "D11_sha256": "c7251ce0a0c84904ce10f648222d5ec2ee12d0b4a74d0d760e6076fcf56cc5a4",
+      "resolved_sha256": "0715ff86c24c614db53ac439151efa77f0f7119408e0e28819c113cde145bb59",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/prerequisites.yml",
+      "base_B_sha256": "5180e8dbb9ac0d938dab1d2ce5283391d76f49d38a43bbae6afc20306163baa0",
+      "I00_sha256": "fc73b155a9f3dff4270df66a5e2879b4c3ca45fb3214f320c93f99bbeee1bb68",
+      "C08_sha256": "e98131335b4b735ac1d36ebd7efebbe0c33971d3de4ce49161e7e33426750d30",
+      "D11_sha256": "e98131335b4b735ac1d36ebd7efebbe0c33971d3de4ce49161e7e33426750d30",
+      "resolved_sha256": "8992f737958c4efb9314487f0a6f4efb1359be2828b622325d94a44a38297693",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/primitive-diagnostics.yml",
+      "base_B_sha256": "442a8424018a427638ac7397d1220f67089ad53a63891a9248ff33db0f9f4114",
+      "I00_sha256": "e3750faeb71c261b9cace379907d82123239e689768a0a38cb4c12cb891cdf05",
+      "C08_sha256": "6be6ead8e2fc1d9951e48605b8a5330d279c11ea578ad2ead8ecefaedd6b9885",
+      "D11_sha256": "6be6ead8e2fc1d9951e48605b8a5330d279c11ea578ad2ead8ecefaedd6b9885",
+      "resolved_sha256": "e826f858f84fb38f09f834b5b7d5ccc29a045b86700e26f8db860c8e67d60081",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/save-compatibility.yml",
+      "base_B_sha256": "bc0d18aa57f4d8cd000ecdd28ec8a6186e9a98b35ba36e09b441fdd22b6efd37",
+      "I00_sha256": "6aa4a92d49dfe0c1d9712bdee7b55f3de3875690af6861ddff2798dd603da25a",
+      "C08_sha256": "3bb21c135fe06eb1654d029bd73bb9a1920c1b636e28d38df4391deb5028724f",
+      "D11_sha256": "3bb21c135fe06eb1654d029bd73bb9a1920c1b636e28d38df4391deb5028724f",
+      "resolved_sha256": "9b4c5f54d5fdfc46455ca20d3cb328c6a2431c4f7c91db10c0a07402a605dc55",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    },
+    {
+      "path": ".github/workflows/world-retention.yml",
+      "base_B_sha256": "1e63928d936daa44e9e5bb03cc9070810646fd38c3272c0ad8fbd173f0031a3e",
+      "I00_sha256": "8f061ada3bc8bf74c237b4e5c8fd59df25bc256d1eb165682481c5fb756df9c3",
+      "C08_sha256": "3eacebd25c7745c4da059341104478d6037398538e2d895e94ed7967c244da16",
+      "D11_sha256": "3eacebd25c7745c4da059341104478d6037398538e2d895e94ed7967c244da16",
+      "resolved_sha256": "a825be6c1fe9d3bfc757e1d9e38d688584ad89bed04c322289882feea1c7bdba",
+      "owner": "J00 workflow reconciliation",
+      "resolution": "Preserve the I00 workflow and I00 branch exclusion. Apply the three exact frozen C/D/J push exclusions."
+    }
+  ],
   "rules": [
     "All required records must contain genuine qualified artifacts before merge",
     "I00 is original A+B scope, not C/D",
