@@ -1,6 +1,58 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "$J02_ROOT"
+if grep -Fq '"purpose": "review-failed-j02-artifact"' e2e/joint_cd/verification-request.json; then
+  cc_previous_artifact=$(mktemp)
+  trap 'rm -f "$cc_previous_artifact"' EXIT
+  gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15452182501/zip > "$cc_previous_artifact"
+  python3 - "$cc_previous_artifact" <<'PY' | tee "$J02_ROOT/failed-run-review.log"
+import collections
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+path = Path(sys.argv[1])
+with path.open("rb") as handle:
+    assert hashlib.file_digest(handle, "sha256").hexdigest() == "f435110f2cf79f3262af9f130de30cabd0777158974a8ee96a54ef7fa253059f"
+print("Raw failed candidate: 75eef69ac5263ce311e25af09fbf49b6b1629606, workflow run 46573612788, artifact 15452182501")
+prefix = "build/e2e/joint-cd/J02/"
+with ZipFile(path) as archive:
+    members = archive.namelist()
+    assert len(set(members)) == len(members)
+    counts = collections.Counter()
+    for member in members:
+        if member.startswith(prefix + "module-xml/") and member.endswith(".xml"):
+            for case in ET.fromstring(archive.read(member)).iter("testcase"):
+                module = member.removeprefix(prefix).split("/")[1]
+                counts[(module, "fail" if case.find("failure") is not None or case.find("error") is not None else "pass")] += 1
+    print("Module XML counts:", dict(counts))
+    for name in ("identity.json", "release.sha256", "gametest/exit.json", "gametest/native-results.xml",
+                 "gametest/native.jsonl", "gametest/stdout.log", "client-candidate.log",
+                 "client-candidate/docker.log", "client-candidate/server/stdout.log",
+                 "client-candidate/server/game/logs/latest.log", "client-candidate/supervisor.jsonl",
+                 "client-candidate/withdrawn.json", "d-regression/exit.json",
+                 "j01-registration-regression/gametest/exit.json"):
+        key = prefix + name
+        if key not in members:
+            continue
+        text = archive.read(key).decode(errors="replace")
+        lines = text.splitlines()
+        if name.endswith("supervisor.jsonl"):
+            lines = [line for line in lines if any(tag in line for tag in ('"kind": "command"', '"kind": "fixture-setup"', 'status'))]
+        if name.endswith("withdrawn.json"):
+            evidence = json.loads(text)
+            print("Client withdrawal vector:", evidence.get("counts"))
+            continue
+        print("\n -- " + name + " --")
+        for line in lines[-95:]:
+            print(line[:900])
+print("This report is diagnosis of archived evidence from the failed run.")
+PY
+  exit 0
+fi
 python3 - <<'PY' | tee "$J02_ROOT/request.log"
 import json
 from pathlib import Path
