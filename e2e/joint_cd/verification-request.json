@@ -1,6 +1,6 @@
 {
   "stage": "J03",
-  "purpose": "same-root-player-assistance",
+  "purpose": "inspect-retained-j03-game-test",
   "docs_sha": "11518f010dcf1debccdeca7942f7b18bf21b2e55",
-  "nonce": "j03-native-wall-clock-backoff-20261201-4"
+  "nonce": "j03-retained-native-15520065633"
 }

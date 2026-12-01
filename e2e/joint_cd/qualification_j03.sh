@@ -1,6 +1,51 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "$J03_ROOT"
+
+cc_j03_purpose=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/verification-request.json"))["purpose"])')
+if [ "$cc_j03_purpose" = "inspect-retained-j03-game-test" ]; then
+  gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15520065633/zip > build/e2e/joint-cd/retained-j03-15520065633.zip
+  python3 - "$J03_ROOT" <<'PY' | tee "$J03_ROOT/retained-review.log"
+import hashlib
+import json
+from pathlib import Path
+from zipfile import ZipFile
+p = Path("build/e2e/joint-cd/retained-j03-15520065633.zip")
+with p.open("rb") as stream:
+    assert hashlib.file_digest(stream, "sha256").hexdigest() == "b24139d810e3156a4520d92712025b5167ac6da1c3254d37d933bdd7df8d4a50"
+prefix = "build/e2e/joint-cd/J03/"
+with ZipFile(p) as bundle:
+    normalized = set(bundle.namelist())
+    def stored(name):
+        return bundle.read(prefix + name).decode()
+    print("RETAINED_IDENTITY", stored("identity.json"))
+    for test in ["gametest", "client-candidate"]:
+        owner = "gametest/jobs.jsonl" if test == "gametest" else "client-candidate/completed-jobs.jsonl"
+        rows = [json.loads(line) for line in stored(owner).splitlines()]
+        header, job = rows
+        attempts = [{k:v for k,v in a.items() if k not in ("request","executions")} for a in job["attempts"]]
+        fields = {k:job.get(k) for k in ("id","revision","generation","state","reason","usage","allowance","events")}
+        fields["attempts"] = [{**a,"resourceReceipts":[{k:v for k,v in receipt.items() if k!="choice"} for receipt in a.get("resourceReceipts",[])]} for a in attempts]
+        fields["currentStep"] = job["activity"].get("currentStep")
+        fields["checkpoints"] = job["activity"]["checkpoints"]
+        print("RETAINED_JOB", test, json.dumps(fields, sort_keys=True))
+        name = "gametest/phases.jsonl" if test == "gametest" else "client-candidate/server/game/world/data/cognitivecraft/recipe-evidence/phases.jsonl"
+        if prefix + name in normalized:
+            for line in stored(name).splitlines()[-20:]:
+                row = json.loads(line)
+                print("RETAINED_PHASE", test, json.dumps(row, sort_keys=True))
+    for target in ("gametest/journal-required.json", "gametest/leases.jsonl"):
+        if prefix + target in normalized:
+            print("RETAINED_A_OWNER", target, stored(target)[-9000:])
+    native = "gametest/stdout.log"
+    for line in stored(native).splitlines():
+        if any(word in line for word in ("FENCE", "DISPATCH", "J03", "lease", "DEPOSIT", "Job", "recipe", "ERROR", "WARN")):
+            if "minecraft:" not in line or len(line) < 4000:
+                print("RETAINED_NATIVE_LOG", line)
+PY
+  exit 0
+fi
+
 python3 - <<'PY' | tee "$J03_ROOT/request.log"
 import json
 from pathlib import Path
