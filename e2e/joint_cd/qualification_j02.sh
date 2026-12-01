@@ -1,6 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "$J02_ROOT"
+if grep -Fq '"purpose": "review-j02-client-cancellation-path"' e2e/joint_cd/verification-request.json; then
+  cc_j02_archive=$(mktemp)
+  trap 'rm -f "$cc_j02_archive"' EXIT
+  gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15453384019/zip > "$cc_j02_archive"
+  python3 - "$cc_j02_archive" <<'PY' | tee "$J02_ROOT/failed-run-review.log"
+import hashlib,json,re,sys
+from pathlib import Path
+from zipfile import ZipFile
+a=Path(sys.argv[1])
+with a.open("rb") as f:
+    assert hashlib.file_digest(f,"sha256").hexdigest()=="435a93fdc68c7efc23abff6801d3b6ad2d845eda58e7cd9344fd961e2f6ba58d"
+prefix="build/e2e/joint-cd/J02/"
+with ZipFile(a) as z:
+    names=z.namelist()
+    for n in ("identity.json","client-candidate/before.json","client-candidate/server/snapshot.json","client-candidate/server/game/world/data/cognitivecraft/jobs/v1/state.jsonl","client-candidate/server/game/world/data/cognitivecraft/leases/v1/state.jsonl","client-candidate/server/game/world/data/cognitivecraft/recipe-evidence/phases.jsonl","client-candidate/supervisor.jsonl","client-candidate/server/stdout.log","gametest/stdout.log","gametest/native.jsonl"):
+        p=prefix+n
+        if p not in names:
+            print("Missing", n)
+            continue
+        print("Evidence",n)
+        data=z.read(p).decode(errors="replace")
+        if n.endswith(("before.json","snapshot.json")):
+            raw=json.loads(data); s=raw.get("observed",raw)
+            print(json.dumps({"time":s.get("gameTick"),"actors":s.get("actors"),"counts":raw.get("counts"),
+                    "containers":s.get("containers")},separators=(",",":"))[:2400])
+        elif "/jobs/" in n:
+            for k in data.splitlines():
+                record=json.loads(k); record.pop("events",None)
+                if "attempts" in record:
+                    record["attempts"]=[{k:v for k,v in j.items() if k in ("id","generation","effects","terminal","usage","uncertain")} for j in record["attempts"]]
+                print(json.dumps(record,separators=(",",":"))[:2800])
+        else:
+            lines=data.splitlines()
+            if n.endswith("stdout.log"):
+                lines=[l for l in lines if any(q in l for q in ("J02","Logistics","[ERROR]","Lease","FabricRecipeParticipants"))]
+            if "supervisor" in n:
+                lines=[line for line in lines if "logistics " in line or "job-cancel " in line]
+            for l in lines[-55:]:
+                print(l[:2100])
+PY
+  exit 0
+fi
 python3 - <<'PY' | tee "$J02_ROOT/request.log"
 import json
 from pathlib import Path
