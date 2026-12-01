@@ -1,6 +1,6 @@
 package dev.aivillages.fabric;
 
-import dev.aivillages.core.kernel.AuthorityPolicy;
+import dev.aivillages.core.kernel.Contracts.AuthorityPolicy;
 import dev.aivillages.core.kernel.Contracts.ContainerRef;
 import dev.aivillages.core.kernel.Contracts.ContainerValue;
 import dev.aivillages.core.kernel.Contracts.Effect;
