@@ -46,15 +46,20 @@ public final class MinecraftNavigationAdapter {
     public Route storage(Actor identity,StorageAccessPolicy.Scope scope,StorageResolver.Bound endpoint,StorageRegistry.Permission operation,MinecraftStorageAdapter storage){
         thread();Control control=admit(identity);Objects.requireNonNull(storage);
         if(!scope.world().equals(identity.world()) || !scope.principal().equals(identity.principal()) || !Objects.equals(scope.actorCitizen(),identity.citizen()) || !endpoint.current(scope))throw new SecurityException("current authorized bound storage required");
-        return routeToStorage(identity, scope, endpoint.binding(), operation, storage, false);
+        return routeToStorage(identity, scope, endpoint.binding(), operation, storage, false, null);
     }
     /** Use an original explicit registry binding with the same native eligibility rechecks. */
     public Route registeredStorage(Actor identity, StorageAccessPolicy.Scope scope, StorageBindingRules.Binding binding,
             StorageRegistry.Permission operation, MinecraftStorageAdapter storage) {
-        return routeToStorage(identity, scope, binding, operation, storage, true);
+        return registeredStorage(identity, scope, binding, operation, storage, null);
+    }
+    /** At most one alternate standing cell is offered by the same original owner. */
+    public Route registeredStorage(Actor identity, StorageAccessPolicy.Scope scope, StorageBindingRules.Binding binding,
+            StorageRegistry.Permission operation, MinecraftStorageAdapter storage, Point previous) {
+        return routeToStorage(identity, scope, binding, operation, storage, true, previous);
     }
     private Route routeToStorage(Actor identity, StorageAccessPolicy.Scope scope, StorageBindingRules.Binding binding,
-            StorageRegistry.Permission operation, MinecraftStorageAdapter storage, boolean nearestSide) {
+            StorageRegistry.Permission operation, MinecraftStorageAdapter storage, boolean nearestSide, Point previous) {
         thread();
         Control control = admit(identity);
         if (!scope.world().equals(identity.world()) || !scope.principal().equals(identity.principal())
@@ -63,7 +68,7 @@ public final class MinecraftNavigationAdapter {
         var check=storage.check(scope,binding.storage(),operation,new ItemStack(Items.STONE));
         if(!check.eligible() || !StorageBindingRules.currentEndpoint(binding,check.binding()))throw new SecurityException("current native eligibility required");
         var candidates=new ArrayList<Point>();for(var m:binding.topology().members())for(int[] d:List.of(new int[]{1,0},new int[]{-1,0},new int[]{0,1},new int[]{0,-1})){var p=point(m.x()+.5+d[0],m.y(),m.z()+.5+d[1]);if(!candidates.contains(p) && candidates.size()<control.remaining.maxCandidates())candidates.add(p);}
-        var standing = candidates.stream().filter(this::safe);
+        var standing = candidates.stream().filter(candidate -> !candidate.equals(previous)).filter(this::safe);
         if (nearestSide) {
             // Prefer the accessible side of the original container from the actor's actual position.
             // Crossing over the container itself can leave the navigation path one level above the endpoint.

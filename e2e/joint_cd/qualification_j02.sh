@@ -1,44 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "$J02_ROOT"
-if grep -Fq '"purpose": "review-latest-j02-native-evidence"' e2e/joint_cd/verification-request.json; then
-  cc_audit_zip=$(mktemp)
-  trap 'rm -f "$cc_audit_zip"' EXIT
-  gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15452861715/zip > "$cc_audit_zip"
-  python3 - "$cc_audit_zip" <<'PY' | tee "$J02_ROOT/failed-run-review.log"
-import hashlib,json,re,sys
-from pathlib import Path
-from zipfile import ZipFile
-arc=Path(sys.argv[1])
-with arc.open("rb") as reader:
-    assert hashlib.file_digest(reader, "sha256").hexdigest()=="99294d6ed7c381a20e77e3560819b493e1a9da47f67b300514eb497cb44b51a7"
-prefix="build/e2e/joint-cd/J02/"
-with ZipFile(arc) as z:
-    print("Archived candidate identity", z.read(prefix+"identity.json").decode().strip())
-    log=z.read(prefix+"gametest/stdout.log").decode(errors="replace")
-    for line in log.splitlines():
-        if re.search(r"J02|LEASE_OBSERVATION|Navigation|Exception|read-only|Storage unavailable",line) and "tickInternal" not in line:
-            print(line[:1700])
-    for name in ("gametest/native.jsonl","gametest/leases.jsonl","gametest/phases.jsonl","gametest/journal-required.json"):
-        if prefix+name in z.namelist():
-            print(name)
-            for line in z.read(prefix+name).decode().splitlines():
-                print(line[:1910])
-    for name in ("before","withdrawn","cancelled","after"):
-        data=json.loads(z.read(prefix+"client-candidate/"+name+".json"))
-        state=data["observed"]
-        print(name, {"tick":state["gameTick"],"counts":data["counts"],"statuses":data["statuses"],
-              "actors":[(node["pos"],node["uuid"],node.get("inventory")) for node in state["actors"]]})
-    for name in ("client-candidate/saved-owners/recipe-evidence/phases.jsonl",
-                 "client-candidate/saved-owners/leases/v1/state.jsonl"):
-        print(name)
-        for line in z.read(prefix+name).decode().splitlines():
-            print(line[:1700])
-    for name in ("gametest/native-results.xml", "j01-registration-regression/gametest/exit.json","d-regression/exit.json"):
-        print(name,z.read(prefix+name).decode().strip()[:1600])
-PY
-  exit 0
-fi
 python3 - <<'PY' | tee "$J02_ROOT/request.log"
 import json
 from pathlib import Path
@@ -112,6 +74,10 @@ for name in ("gametest/stdout.log", "gametest/native-results.xml", "gametest/pha
         lines = [line for line in lines if not re.search(r"INFO\]: \[[+_X]+\]", line)]
     if name.endswith("events.jsonl"):
         lines = [line for line in lines if "Logistics" in line or "unavailable in your" in line]
+    if name == "gametest/stdout.log":
+        first = [line for line in lines if re.search(r"J02 native route|LEASE_OBSERVATION|Exception:", line)]
+        for line in first[:30]:
+            print(line[:1700])
     for line in lines[-48:]:
         print(line[:1200])
 PY

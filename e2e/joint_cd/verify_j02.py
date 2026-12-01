@@ -179,7 +179,7 @@ def connected(root, identity, events, plan):
             and a["state"] == "INTERRUPTED" and a["custody"] == "RECONCILIATION_REQUIRED"
             and int(a["effects"]) >= 1 and a["acknowledged"] == "1"
             and contender["state"] == "FAILED" and contender["reason"] == "ACTOR_UNAVAILABLE" and contender["effects"] == "0"
-            and b["state"] == "FAILED" and b["acknowledged"] == "0"
+            and b["state"] == "FAILED" and b["reason"] == "RESOURCE_MISSING" and b["acknowledged"] == "0"
             and all(x["fulfilled"] == x["settled"] == "0" for x in (a,contender,b)), "Connected cancellation or competing Job provenance differs")
     require(len([c for c in commands if c["player"] == "PlayerA" and c["text"].startswith(PREFIX+"transfer-existing ")
                  and c["feedback"].startswith("Logistics admitted=true job="+a["job"])]) == 2,
@@ -292,7 +292,7 @@ def verify(root, source, tree, jar, docs_root):
     inherited = sorted((module, cls, invocation_label(name)) for module, cases in suite.items() for cls, name in cases
                        if cls not in {plan["unit_class"], read(HERE/"j01-plan.json")["unit_class"],
                                       "dev.aivillages.fabric.joint.CombinedCompilationTest"})
-    require(digest(canonical(inherited)) == prior["inherited_xml_inventory_sha256"], "Frozen prior module test identities differ")
+    require(digest(json.dumps(inherited, separators=(",", ":")).encode()) == prior["inherited_xml_inventory_sha256"], "Frozen prior module test identities differ")
     tests = python_cases(root/"python.log",prior)
     require((root/"d-storage-policy-regressions.log").read_text().count(" ... ok\n") == 8, "Affected frozen D policy tests missing")
     image = read(root/"runtime-image.json")[0]["Id"]

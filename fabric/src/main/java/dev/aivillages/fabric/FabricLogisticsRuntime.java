@@ -43,6 +43,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -294,6 +295,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         VillagerTransferAdapter.Cargo held;
         Phase phase;
         int batchIndex;
+        boolean alternateApproach;
         List<ResourceLeases.Ref> refs = List.of();
         NativeRecipeJournal.Intent prepared;
         CompletableFuture<NativeRecipeJournal.Entry> io;
@@ -364,6 +366,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             source = bind(invocation.source(), Permission.WITHDRAW);
             destination = bind(invocation.destination(), Permission.DEPOSIT);
             int amount = Math.toIntExact(((IntValue)job.request().request().arguments().get("amount")).value());
+            if (source != null && !stockAvailable(amount)) { fail(Reason.RESOURCE_MISSING); return; }
             if (invocation.mode() == Mode.TRANSFER_EXISTING) {
                 delivery = new DeliveryPolicy.Session(new DeliveryPolicy.Goal(job.id(), actor.citizen(), described(source),
                         described(destination), description, amount, true, false));
@@ -394,6 +397,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             try {
                 if (stopped != null) { finish(); return; }
                 if (!started) start();
+                if (stopped != null) return;
                 if (io != null && !io.isDone()) {
                     if (!authorized()) stopNative();
                     return;
@@ -454,13 +458,42 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         }
 
         boolean stepRoute() {
+            var endpoint = phase == Phase.SOURCE_ROUTE ? source : phase == Phase.DESTINATION_ROUTE ? destination : null;
+            var permission = phase == Phase.SOURCE_ROUTE ? Permission.WITHDRAW : Permission.DEPOSIT;
+            if (endpoint != null && nativeReach(endpoint, permission)) {
+                route.cancel();
+                return true;
+            }
             var observed = storage == null ? route.step(this::move) : storage.current(() -> route.step(this::move));
             if (observed.status() == MobilityObservation.Status.BLOCKED) {
+                var blocker = observed.blocker();
+                if (endpoint != null && !alternateApproach && (blocker == MobilityObservation.Blocker.NO_PROGRESS
+                        || blocker == MobilityObservation.Blocker.UNREACHABLE) && level.getGameTime() < deadline
+                        && remainingTravel() >= 2) {
+                    var previous = route.goal().endpoint();
+                    alternateApproach = true;
+                    route = storage.current(() -> navigation().registeredStorage(actor, storage.scope(), endpoint,
+                            permission, storage.adapter(), previous));
+                    return false;
+                }
                 if (Boolean.getBoolean("cognitivecraft.gametest.trace"))
                     System.out.println("J02 native route " + job.id() + " " + observed + " " + route.diagnostic());
                 fail(observed.blocker() == MobilityObservation.Blocker.DEADLINE ? Reason.ACTION_TIMEOUT : Reason.TARGET_UNAVAILABLE);
             }
             return observed.status() == MobilityObservation.Status.ARRIVED;
+        }
+
+        boolean nativeReach(StorageBindingRules.Binding endpoint, Permission operation) {
+            if (!sender.onGround() || level.getGameTime() >= deadline) return false;
+            var world = new FabricGatewayWorld(level);
+            boolean inReach = endpoint.topology().members().stream().anyMatch(member -> {
+                var p = new BlockPos(member.x(), member.y(), member.z());
+                return level.hasChunkAt(p) && sender.distanceToSqr(p.getX()+.5, p.getY()+.5, p.getZ()+.5) <= 9
+                        && world.recipeReach(sender, p);
+            });
+            if (!inReach) return false;
+            var check = storage.current(() -> storage.adapter().check(storage.scope(), endpoint.storage(), operation, probe));
+            return check.eligible() && StorageBindingRules.currentEndpoint(endpoint,check.binding()) && authorized();
         }
 
         boolean move(BooleanSupplier nativeCall) {
@@ -480,6 +513,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
 
         void nextRoute(Phase next) {
             phase = next;
+            alternateApproach = false;
             route = storage.current(() -> {
                 if (next == Phase.SOURCE_ROUTE)
                     return navigation().registeredStorage(actor, storage.scope(), source, Permission.WITHDRAW, storage.adapter());
@@ -548,17 +582,22 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             storage.current(() -> { mutate(); return null; });
         }
 
+        boolean stockAvailable(int outstanding) {
+            var observed = storage.current(() -> storage.adapter().check(storage.scope(), source.storage(), Permission.WITHDRAW, probe));
+            if (!observed.eligible() || !StorageBindingRules.currentEndpoint(source, observed.binding()))
+                throw new SecurityException("Registered source changed");
+            return observed.matchingItems() >= Math.min(outstanding, probe.getMaxStackSize());
+        }
+
         void prepare() {
+            if (phase == Phase.WITHDRAW && !stockAvailable(delivery == null ? handoffPolicy.remaining() : delivery.remaining())) {
+                fail(Reason.RESOURCE_MISSING);
+                return;
+            }
             var before = storage.current(() -> {
                 guardStorage();
-                if (phase == Phase.WITHDRAW) {
-                    int outstanding = delivery == null ? handoffPolicy.remaining() : delivery.remaining();
-                    var stock = storage.adapter().check(storage.scope(), source.storage(), Permission.WITHDRAW, probe);
-                    if (stock.matchingItems() < Math.min(outstanding, probe.getMaxStackSize())) return null;
-                }
                 return participants();
             });
-            if (before == null) { fail(Reason.RESOURCE_MISSING); return; }
             prepared = new NativeRecipeJournal.Intent(permit.token(), job.id(), permit.step(), attempt, job.generation(),
                     permit.operation(), methods.get(invocation.mode()).sha256(), fingerprint(RequestCodec.encode(job.request().request())),
                     batchIndex, phase == Phase.WITHDRAW ? Stage.WITHDRAW : Stage.DEPOSIT, deadline,
