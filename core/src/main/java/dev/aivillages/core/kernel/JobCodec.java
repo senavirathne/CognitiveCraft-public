@@ -1,5 +1,9 @@
 package dev.aivillages.core.kernel;
 
+import dev.aivillages.core.kernel.interaction.AssistanceRuntimeAdapter;
+import dev.aivillages.core.kernel.interaction.DialogueSnapshot;
+import dev.aivillages.core.kernel.interaction.PlanningExplanationAdapter;
+import dev.aivillages.core.kernel.interaction.contract.InteractionCodec;
 import java.util.*;
 import dev.aivillages.core.kernel.runtime.activity.*;
 import java.util.regex.Pattern;
@@ -18,7 +22,7 @@ final class JobCodec {
     static Map<String,Object> jobValue(Job job) {
         var request=bound(job.request());
         var row = new LinkedHashMap<String,Object>();
-        row.put("kind", "job"); row.put("schema", job.activity()!=null ? 4L : job.preparation()!=null ? 3L : resourceForm(job) ? 2L : (long)SCHEMA);
+        row.put("kind", "job"); row.put("schema", job.assistance()!=null ? 5L : job.activity()!=null ? 4L : job.preparation()!=null ? 3L : resourceForm(job) ? 2L : (long)SCHEMA);
         row.put("id", job.id().toString()); row.put("submission", job.submissionId().toString());
         row.put("revision", job.revision()); row.put("request", request);
         if (job.parent() != null) row.put("parent", job.parent().toString());
@@ -34,6 +38,7 @@ final class JobCodec {
             row.put("preparation",prepared);
         }
         if(job.activity()!=null)row.put("activity",ActivityCodec.encode(job.activity()));
+        if(job.assistance()!=null)row.put("assistance",assistance(job.assistance()));
         row.put("attempts",job.attempts().stream().map(a->attempt(a,job,request)).toList());
         row.put("events", job.events().stream().map(e -> {
             var event = new LinkedHashMap<String,Object>();
@@ -56,11 +61,13 @@ final class JobCodec {
 
     static Job job(Map<String,Object> row) throws StrictJson.Invalid {
         fields(row, Set.of("kind","schema","id","submission","revision","request","dependencies","children",
-                "state","allowance","usage","generation","attempts","events"), Set.of("parent","reason","cancellationOutcome","preparation","activity"));
+                "state","allowance","usage","generation","attempts","events"), Set.of("parent","reason","cancellationOutcome","preparation","activity","assistance"));
         long schema = number(row,"schema","$");
-        if (!"job".equals(string(row,"kind","$")) || schema != SCHEMA && schema != 2 && schema != 3 && schema != 4)
+        if (!"job".equals(string(row,"kind","$")) || schema != SCHEMA && schema != 2 && schema != 3 && schema != 4 && schema != 5)
             throw new StrictJson.Invalid("$", "JOB_SCHEMA");
-        if(row.containsKey("activity")!=(schema==4))throw new StrictJson.Invalid("$","ACTIVITY_SCHEMA");
+        if(row.containsKey("activity")!=(schema>=4))throw new StrictJson.Invalid("$","ACTIVITY_SCHEMA");
+        if(row.containsKey("assistance")!=(schema==5))throw new StrictJson.Invalid("$","ASSISTANCE_SCHEMA");
+        var assistance=schema==5 ? assistance(object(row,"assistance","$")) : null;
         ActivityPayload activity=row.containsKey("activity")?ActivityCodec.decode(object(row,"activity","$")):null;
         Preparation preparation=null;
         if(row.containsKey("preparation")) {
@@ -85,7 +92,20 @@ final class JobCodec {
                 row.containsKey("reason") ? Reason.valueOf(string(row,"reason","$")) : null,
                 row.containsKey("cancellationOutcome") ? State.valueOf(string(row,"cancellationOutcome","$")) : null,
                 limits(object(row,"allowance","$")),usage(object(row,"usage","$")),
-                number(row,"generation","$"),attempts,events,preparation,activity);
+                number(row,"generation","$"),attempts,events,preparation,activity,assistance);
+    }
+    private static Map<String,Object> assistance(AssistanceRuntimeAdapter.Wait wait) {
+        return Map.of("storage",wait.source().storage().toString(),"bindingGeneration",wait.source().generation(),
+                "topology",wait.source().topology(),"item",wait.item().registryId(),"components",wait.item().componentFingerprint(),
+                "minimumStock",wait.minimumStock(),"inventoryRevision",wait.inventoryRevision(),
+                "dialogue",InteractionCodec.parseJson(wait.dialogue().encode()));
+    }
+    private static AssistanceRuntimeAdapter.Wait assistance(Map<String,Object> row) throws StrictJson.Invalid {
+        exact(row,"storage","bindingGeneration","topology","item","components","minimumStock","inventoryRevision","dialogue");
+        var source = new AssistanceRuntimeAdapter.Source(id(row,"storage"),number(row,"bindingGeneration","$"),string(row,"topology","$"));
+        var item = new PlanningExplanationAdapter.ItemDescriptor(string(row,"item","$"),string(row,"components","$"));
+        return new AssistanceRuntimeAdapter.Wait(source,item,number(row,"minimumStock","$"),string(row,"inventoryRevision","$"),
+                DialogueSnapshot.restore(InteractionCodec.canonical(object(row,"dialogue","$"))));
     }
     static Allocation allocation(Map<String,Object> row) throws StrictJson.Invalid {
         fields(row,Set.of("kind","schema","id","producer","attempt","receipt","demand","quantity"),Set.of("item"));
@@ -118,7 +138,7 @@ final class JobCodec {
                                    ActivityPayload activity) throws StrictJson.Invalid {
         fields(row,Set.of("id","generation","worker","allowance","usage","effects","credited",
                 "uncertain","cancellationDeliveries","executions","receipts"),
-                schema==4?Set.of("terminal","resourceReceipts","request","requestFromActivity"):
+                schema>=4?Set.of("terminal","resourceReceipts","request","requestFromActivity"):
                         schema>=2?Set.of("terminal","resourceReceipts","request"):Set.of("terminal","request"));
         var references = new ArrayList<ExecutionReference>();
         for (Object value : list(row,"executions",8)) {

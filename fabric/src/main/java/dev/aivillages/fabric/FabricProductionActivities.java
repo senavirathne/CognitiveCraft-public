@@ -24,15 +24,16 @@ final class FabricProductionActivities {
     private final KnowledgeAccessStore access;
     private final AuthorityPolicy authority;
     private final Clock clock;
+    private final FabricPlayerAssistance assistance;
     private final ProductionActivityPlanner planner=new ProductionActivityPlanner();
     private final Map<UUID,String> waitingObservations=new HashMap<>();
     private int cursor;
 
     FabricProductionActivities(ServerLevel level,FabricGatewayWorld world,JobLifecycleStore jobs,
                                ResourceLeaseService leases,VersionedSkillRepository repository,
-                               KnowledgeAccessStore access,AuthorityPolicy authority,Clock clock) {
+                               KnowledgeAccessStore access,AuthorityPolicy authority,Clock clock,FabricPlayerAssistance assistance) {
         this.level=level;this.world=world;this.jobs=jobs;this.leases=leases;this.repository=repository;
-        this.access=access;this.authority=authority;this.clock=clock;
+        this.access=access;this.authority=authority;this.clock=clock;this.assistance=assistance;
     }
 
     /** Reject known unsupported component inputs before admitting a new simple plank goal. */
@@ -78,6 +79,10 @@ final class FabricProductionActivities {
             var activity=job.activity();
             if(activity==null || activity.production()==null || activity.current()!=null || job.state().terminal()
                     || job.current()!=null && job.current().open() || job.cancellationOutcome()!=null)continue;
+            if (job.waitingForAssistance()) {
+                if (assistance != null && assistance.tick(job)) return;
+                continue;
+            }
             var control=activity.production();
             if(control.observedDestination() && activity.steps().isEmpty() && job.attempts().isEmpty()
                     && clock.millis()<job.allowance().deadlineEpochMillis()
@@ -93,11 +98,13 @@ final class FabricProductionActivities {
                 var frame=observe(job);
                 var observed=dev.aivillages.core.kernel.production.planning.PlanningCoordinator.observationStamp(frame);
                 if(control.nextCheckMillis()==Long.MAX_VALUE && observed.equals(waitingObservations.get(job.id())))continue;
-                var decision=planner.propose(job,frame,control.memory(),jobs.remainingAllowance(job.id(),job.origin()),
-                        offer->world.validateActivityChoice(offer.request(),offer.choice(),
-                                choiceAuthority(job,offer.request()),offer.sources())==null);
+                var decision=propose(job,frame);
                 var model=decision.model();
                 if(decision.proposal()==null) {
+                    if (assistance!=null && "NO_SUPPORTED_WHOLE_GOAL_PATH".equals(model.blocker()) && assistance.consider(job,frame)) {
+                        waitingObservations.remove(job.id());
+                        return;
+                    }
                     if(Boolean.getBoolean("cognitivecraft.gametest.trace") && (control.decisions()==0
                             || control.decisions()==ActivityPayload.ProductionControl.MAX_DECISIONS-1)) {
                         System.out.println("I00_PLAN_BLOCK root="+job.id()+" blocker="+model.blocker()
@@ -153,7 +160,8 @@ final class FabricProductionActivities {
                 if(!root.origin().equals(caller) || !actor.equals(worker))return false;
                 boolean source=sources.contains(target);
                 return (source || target.equals(destination))
-                        && (!source || allowed(request,Effect.WITHDRAW,target))
+                        && (!source || allowed(request,Effect.WITHDRAW,target)
+                            && (root.assistance()==null || assistance!=null && assistance.permitsWithdrawal(root,target)))
                         && (!target.equals(destination) || allowed(request,Effect.TRANSFER,target));
             }
             public boolean permitsFacility(TrustedContext caller,ActorRef worker,FacilityRef table,RecipeTransaction.ChoicePhase phase) {
@@ -212,7 +220,13 @@ final class FabricProductionActivities {
                 original.observedTick(),original.scannedCells(),counts);
     }
 
-    private Snapshot observe(Jobs.Job job) {
+    ProductionActivityPlanner.Decision propose(Jobs.Job job, Snapshot frame) {
+        return planner.propose(job,frame,job.activity().production().memory(),jobs.remainingAllowance(job.id(),job.origin()),
+                offer -> world.validateActivityChoice(offer.request(),offer.choice(),
+                        choiceAuthority(job,offer.request()),offer.sources())==null);
+    }
+
+    Snapshot observe(Jobs.Job job) {
         var bound=job.request();
         var request=bound.request();
         var actor=job.responsible();

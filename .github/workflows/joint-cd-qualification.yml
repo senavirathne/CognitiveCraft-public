@@ -21,6 +21,7 @@ jobs:
       J00_DOCS: ../CognitiveCraft-Documentation-J
       J01_ROOT: build/e2e/joint-cd/J01
       J02_ROOT: build/e2e/joint-cd/J02
+      J03_ROOT: build/e2e/joint-cd/J03
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -37,7 +38,7 @@ jobs:
           from pathlib import Path
           request = json.loads(Path("e2e/joint_cd/verification-request.json").read_bytes())
           stage = request["stage"]
-          assert stage in {"J00", "J01", "J02"}
+          assert stage in {"J00", "J01", "J02", "J03"}
           assert set(request) == {"stage", "purpose", "docs_sha", "nonce"}
           assert isinstance(request["nonce"], str) and 1 <= len(request["nonce"]) <= 128
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -201,6 +202,35 @@ jobs:
             build/joint-cd-native/joint-cd-fixtures.jar
             build/joint-cd-logistics-native/joint-cd-logistics-fixtures.jar
             build/parallel-d-native/parallel-d-fixtures.jar
+            core/build/classes/java/main/
+            fabric/build/resources/main/fabric.mod.json
+            fabric/build/libs/ai-villages-0.1.0.jar
+            fabric/build/libs/ai-villages-0.1.0-gametest.jar
+
+      - name: Qualify J03 with one production build and native connected players
+        if: steps.stage.outputs.stage == 'J03'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: bash e2e/joint_cd/qualification_j03.sh
+
+      - name: Publish J03 production and complete or partial evidence
+        if: always() && steps.stage.outputs.stage == 'J03'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: joint-cd-J03-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            build/e2e/joint-cd/J03/
+            build/e2e-sdk/integrity.json
+            build/e2e-driver/client.jar
+            build/e2e-driver/observer.jar
+            build/parallel-d-native/parallel-d-fixtures.jar
+            build/joint-cd-native/joint-cd-fixtures.jar
+            build/joint-cd-logistics-native/joint-cd-logistics-fixtures.jar
+            build/joint-cd-assistance-native/joint-cd-assistance-fixtures.jar
             core/build/classes/java/main/
             fabric/build/resources/main/fabric.mod.json
             fabric/build/libs/ai-villages-0.1.0.jar

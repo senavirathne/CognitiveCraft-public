@@ -103,6 +103,12 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
         invalidated.remove(b.storage());reloadCandidates.remove(b.storage());liveEpochs.put(b.storage(),b.epoch());
         return binding(b.storage(),b.generation(),"VERIFIED_LIVE",current,plan.markers);
     }
+    UUID registeredAt(BlockPos position) {
+        thread();
+        var ids = byPosition.get(position);
+        return ids != null && ids.size() == 1 ? ids.iterator().next() : null;
+    }
+
     /** Metadata plus fresh loaded native state only. Caller must separately obtain a current access decision. */
     public Optional<Binding> resolve(UUID storage) {
         thread();var row=metadata.records().get(storage);var raw=metadata.bindings().get(storage);

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "cognitivecraft_j03_tests",
+  "version": "0.1.0",
+  "environment": "server",
+  "entrypoints": {
+    "main": [
+      "dev.aivillages.fabric.J03AdmittedMethodFixture"
+    ],
+    "fabric-gametest": [
+      "dev.aivillages.fabric.SameRootAssistanceGameTests"
+    ]
+  },
+  "depends": {
+    "ai_villages": "*",
+    "fabric-gametest-api-v1": "*",
+    "minecraft": "26.3",
+    "java": ">=25"
+  }
+}

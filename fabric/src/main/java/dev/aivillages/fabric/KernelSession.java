@@ -165,6 +165,10 @@ public final class KernelSession implements AutoCloseable {
     private final boolean exactProductionEnabled = activityRuntimeEnabled && depositEvidenceEnabled
             && "true".equalsIgnoreCase(System.getenv().getOrDefault("COGNITIVECRAFT_I00_PRODUCTION","false"));
     private FabricProductionActivities productionActivities;
+    private FabricPlayerAssistance playerAssistance;
+    static boolean nativeAssistanceEnabled() {
+        return "true".equalsIgnoreCase(System.getenv().getOrDefault("COGNITIVECRAFT_PLAYER_ASSISTANCE","false"));
+    }
     private FabricActivityRecipeEffects exactRecipeEffects;
     private final boolean activityViewEnabled = "true".equalsIgnoreCase(
             System.getenv().getOrDefault("COGNITIVECRAFT_ACTIVITY_VIEW", "false"));
@@ -831,10 +835,14 @@ public final class KernelSession implements AutoCloseable {
                 dispatchGateway::releaseRun,clock,()->server.overworld().getGameTime(),
                 new BoundedSkillExecutor.Settings(8,16,32,64));
         if(loaded.exactRecipes()!=null) {
-            exactRecipeEffects=new FabricActivityRecipeEffects(worldAccess,jobs,loaded.jobHistory(),leases,loaded.exactRecipes(),authority,clock,worker);
+            if (nativeAssistanceEnabled() && storageRegistrationEnabled && exactProductionEnabled)
+                playerAssistance = new FabricPlayerAssistance(worldAccess,jobs,authority,clock,
+                        this::storageRegistration,this::caller,this::activitySettled);
+            exactRecipeEffects=new FabricActivityRecipeEffects(worldAccess,jobs,loaded.jobHistory(),leases,loaded.exactRecipes(),authority,clock,worker,
+                    (job,source) -> playerAssistance != null && playerAssistance.permitsWithdrawal(job,source));
             if(exactProductionEnabled && !loaded.exactRecipes().fenced()) {
                 gateway.exactRecipeEffects(exactRecipeEffects);
-                productionActivities=new FabricProductionActivities(server.overworld(),worldAccess,jobs,leases,repository,access,authority,clock);
+                productionActivities=new FabricProductionActivities(server.overworld(),worldAccess,jobs,leases,repository,access,authority,clock,playerAssistance);
                 jobs.activityAdapter(new ActivityRuntime.SemanticAdapter() {
                     public ActivityRuntime.Validation validate(ActivityPayload.Choice c,ActivityPayload.Quantities q,CapabilityRequest r) {
                         return ActivityRuntime.Validation.UNAVAILABLE;
@@ -1930,6 +1938,18 @@ public final class KernelSession implements AutoCloseable {
                 ActivityPayload.MAX_STEPS,acquisition,additionalSource,null,observedDestination,grouped);
         return new BootstrapController.Submission(id,change.accepted(),change.reason());
     }
+    String assistance(ServerPlayer player, UUID root) {
+        ready();
+        if (playerAssistance == null || productionActivities == null) throw new IllegalStateException("Player assistance unavailable");
+        return playerAssistance.status(player,root);
+    }
+
+    String assistanceReply(ServerPlayer player, UUID root, UUID question, long revision) {
+        ready();
+        if (playerAssistance == null || productionActivities == null) throw new IllegalStateException("Player assistance unavailable");
+        return playerAssistance.reply(player,root,question,revision,productionActivities);
+    }
+
     private boolean activitySettled(Jobs.Job job) {
         if(job.activity()==null)return true;
         var latest=job.activity().checkpoints().isEmpty()?null:job.activity().checkpoints().getLast();

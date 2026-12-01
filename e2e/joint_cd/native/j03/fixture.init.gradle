@@ -1,0 +1,20 @@
+gradle.projectsEvaluated {
+    def fabric = gradle.rootProject.project(':fabric')
+    def root = gradle.rootProject.projectDir
+    def compiled = fabric.tasks.register('compileJointCdAssistanceNative', JavaCompile) {
+        source = fileTree(new File(root, 'e2e/joint_cd/native/j03/java')) { include '**/*.java' }
+        classpath = fabric.sourceSets.gameTest.compileClasspath
+        destinationDirectory = new File(root, 'build/joint-cd-assistance-native/classes')
+        options.release = 25
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-proc:none']
+        dependsOn fabric.tasks.named('classes')
+    }
+    fabric.tasks.register('jointCdAssistanceNativeJar', Jar) {
+        dependsOn compiled
+        archiveFileName = 'joint-cd-assistance-fixtures.jar'
+        destinationDirectory = new File(root, 'build/joint-cd-assistance-native')
+        from compiled.flatMap { it.destinationDirectory }
+        from new File(root, 'e2e/joint_cd/native/j03/resources')
+    }
+}

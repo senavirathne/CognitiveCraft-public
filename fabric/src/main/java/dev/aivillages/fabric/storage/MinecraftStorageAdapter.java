@@ -48,6 +48,30 @@ public final class MinecraftStorageAdapter {
             return new StorageSnapshot.Visible(scope.world(),storage,read.binding().generation(),read.binding().epoch(),level.getGameTime(),read.participants(),slots,revision(slots));
         }catch(RuntimeException unavailable){return StorageSnapshot.Unavailable.INSTANCE;}
     }
+    record DepositSpace(int emptyCapacity, String inventoryRevision) {}
+
+    /** Internal capacity and change stamp for deposit permission. The player receives no inventory listing. */
+    DepositSpace depositSpace(Scope scope, UUID storage) {
+        thread();
+        try {
+            var op = Permission.DEPOSIT;
+            var decision = access.evaluate(scope,storage,op);
+            if (decision.result() != StorageAccessPolicy.Result.ALLOW) return null;
+            var probe = new ItemStack(Items.STONE);
+            var actual = read(scope,storage,op,probe);
+            if (actual.refusal() != Refusal.NONE || !StorageCapabilities.evaluate(new Facts(type(actual.binding()),
+                    true,true,true,false,false,true,actual.slots()),item(probe)).eligible()
+                    || !decision.authorizesEffect(scope,storage,op) || !identities.validates(actual.binding())) return null;
+            int free = actual.slots().stream().filter(slot -> slot.insert() && slot.item() == null)
+                    .mapToInt(slot -> Math.min(64,slot.insertionLimit())).sum();
+            var slots = actual.slots().stream().map(x -> new StorageSnapshot.Slot(x.participant(),x.index(),
+                    x.item(),x.count(),x.limit())).toList();
+            return new DepositSpace(free,revision(slots));
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
     private Read read(Scope scope,UUID storage,Permission operation,ItemStack probe){
         var snapshot=metadata.get();var raw=snapshot.bindings().get(storage);if(raw==null)return unread(Refusal.UNKNOWN);var known=Binding.from(raw);
         for(var m:known.topology().members())if(!level.hasChunkAt(new BlockPos(m.x(),m.y(),m.z())))return unread(Refusal.UNLOADED);

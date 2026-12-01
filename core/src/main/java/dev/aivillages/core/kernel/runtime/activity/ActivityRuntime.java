@@ -52,7 +52,7 @@ public final class ActivityRuntime {
         public static Availability unavailable(){return new Availability(false,0,0,0,"current availability unavailable",false);}
     }
     @FunctionalInterface public interface ObservationSource { Availability observe(Job authorized); }
-    public enum Next { PREPARE, PREPARED_FOR_DISPATCH, EXECUTING, RECOVER_OR_SETTLE, INTEGRATION_PENDING, CANCEL_OR_SETTLE, TERMINAL, EXPIRED, WAIT_NATIVE_SETTLEMENT, LEGACY }
+    public enum Next { PREPARE, WAITING_FOR_PLAYER, PREPARED_FOR_DISPATCH, EXECUTING, RECOVER_OR_SETTLE, INTEGRATION_PENDING, CANCEL_OR_SETTLE, TERMINAL, EXPIRED, WAIT_NATIVE_SETTLEMENT, LEGACY }
     public record AppliedEffect(UUID step,UUID attempt,long generation,UUID run,UUID operation,UUID batch,UUID receipt,String stage,long quantity){}
     public record Snapshot(int schema,UUID world,UUID root,long revision,ActivityPayload.GoalMode goalMode,
                            CapabilityRequest goal,long confirmedCredit,long remainingGoal,ActorRef actor,long generation,UUID attempt,
@@ -88,10 +88,11 @@ public final class ActivityRuntime {
         Next next=p==null?Next.LEGACY:!job.state().terminal()&&cancelling?Next.CANCEL_OR_SETTLE:
                 !job.state().terminal()&&(uncertain || stoppedPreparation)?Next.RECOVER_OR_SETTLE:
                 job.state()==State.ACTIVE?Next.EXECUTING:!checkpoints.isEmpty()&&!available.previousEffectsSettled()?Next.WAIT_NATIVE_SETTLEMENT:
-                job.state().terminal()?Next.TERMINAL:jobs.deadlineExpired(root,caller)?Next.EXPIRED:p.blocker()==ActivityPayload.Blocker.INTEGRATION_PENDING?Next.INTEGRATION_PENDING:
+                job.state().terminal()?Next.TERMINAL:jobs.deadlineExpired(root,caller)?Next.EXPIRED:
+                job.waitingForAssistance()?Next.WAITING_FOR_PLAYER:p.blocker()==ActivityPayload.Blocker.INTEGRATION_PENDING?Next.INTEGRATION_PENDING:
                 !supported.contains(job.request().request().capability()) && (p.production()==null || !jobs.productionPlanningReady())?
                     Next.INTEGRATION_PENDING:p.current()!=null?Next.PREPARED_FOR_DISPATCH:Next.PREPARE;
-        String blocker=next==Next.WAIT_NATIVE_SETTLEMENT?"original checkpoint native settlement pending":next==Next.EXPIRED?"original absolute deadline expired":uncertain?"uncertain original effect; no replay":stoppedPreparation?
+        String blocker=next==Next.WAITING_FOR_PLAYER?"awaiting authorized player assistance":next==Next.WAIT_NATIVE_SETTLEMENT?"original checkpoint native settlement pending":next==Next.EXPIRED?"original absolute deadline expired":uncertain?"uncertain original effect; no replay":stoppedPreparation?
                 "original prepared segment stopped; no retry authority":p!=null&&p.blocker()==ActivityPayload.Blocker.INTEGRATION_PENDING?
                 "exact-choice semantic/host adapter unavailable":p!=null && p.production()!=null && !p.production().blocker().isBlank()?
                 p.production().blocker():job.reason()==null?"":job.reason().name();

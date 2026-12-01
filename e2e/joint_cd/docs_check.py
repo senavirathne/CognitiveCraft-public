@@ -8,7 +8,7 @@ import posixpath
 import re
 import shutil
 
-from prerequisites import HERE, ROOT, read, require, text, validate_j01, validate_j02
+from prerequisites import HERE, ROOT, read, require, text, validate_j01, validate_j02, validate_j03
 
 PREFIX = "docs/implementation"
 OWNED = PREFIX + "/joint-cd"
@@ -64,6 +64,8 @@ def validated_snapshot(stage="J00"):
     if stage == "J02":
         require(snapshot["commit"]["parents"] == [validate_j02()["docs_sha"]],
                 "J02 documentation did not start at the exact qualified J01 handoff.")
+    if stage == "J03":
+        require(snapshot["commit"]["parents"] == [validate_j03()["docs_sha"]], "J03 docs must descend from exact J02.")
     for sha, entries in snapshot["trees"].items():
         require(git_object("tree", tree_object(entries)) == sha, "Documentation tree identity mismatch: " + sha)
     for name, content in snapshot["files"].items():
@@ -112,7 +114,7 @@ def audit(root, materialize=False, stage="J00"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs-root", type=Path, required=True)
-    parser.add_argument("--stage", choices=("J00", "J01", "J02"), required=True)
+    parser.add_argument("--stage", choices=("J00", "J01", "J02", "J03"), required=True)
     parser.add_argument("--owned-prefix", choices=(OWNED,), default=OWNED)
     parser.add_argument("--materialize", action="store_true")
     args = parser.parse_args()

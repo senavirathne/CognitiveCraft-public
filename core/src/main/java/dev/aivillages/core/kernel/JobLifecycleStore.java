@@ -1,5 +1,6 @@
 package dev.aivillages.core.kernel;
 
+import dev.aivillages.core.kernel.interaction.AssistanceRuntimeAdapter;
 import java.time.Clock;
 import dev.aivillages.core.kernel.runtime.activity.*;
 import java.util.*;
@@ -553,10 +554,23 @@ public final class JobLifecycleStore {
         return prepareActivity(proposal,caller,null);
     }
     public Change prepareActivity(ActivityRuntime.Proposal proposal,TrustedContext caller,ActivityPayload.ProductionControl production) {
+        return prepareActivity(proposal,caller,production,null,null);
+    }
+    public Change prepareAssistedActivity(ActivityRuntime.Proposal proposal, TrustedContext caller,
+                                          ActivityPayload.ProductionControl production, AssistanceRuntimeAdapter.Review review,
+                                          Runnable afterWrite) {
+        return prepareActivity(proposal,caller,production,Objects.requireNonNull(review),afterWrite);
+    }
+    private Change prepareActivity(ActivityRuntime.Proposal proposal, TrustedContext caller,
+                                   ActivityPayload.ProductionControl production, AssistanceRuntimeAdapter.Review review,
+                                   Runnable afterWrite) {
         thread();var work=new Work();Job job=controlled(proposal.root(),caller);
         if(job==null || !policy.controls(job.responsible(),job.origin()))return reject(Reason.AUTHORITY_DENIED,work);
         if(!ready())return reject(unavailableReason(),work);
         if(job.activity()==null)return reject(Reason.REQUEST_INVALID,work);
+        if (job.waitingForAssistance() != (review != null)
+                || review != null && !AssistanceRuntimeAdapter.allows(job, review, proposal,
+                        remainingAllowance(job.id(),caller),clock.millis())) return reject(Reason.STALE_OBSERVATION,work);
         var payload=job.activity();
         var same=payload.steps().stream().filter(s->s.token().equals(proposal.token()) || s.proposal().equals(proposal.id())).findFirst();
         if(same.isPresent())return same.get().token().equals(proposal.token()) && same.get().bodyDigest().equals(proposal.bodyDigest())?duplicate(job,work):reject(Reason.STALE_OBSERVATION,work);
@@ -605,14 +619,57 @@ public final class JobLifecycleStore {
                     proposal.integrated()?proposal.request():null,proposal.goalCredit());
             var edit=new Edit(job);edit.activity=payload.prepared(step,proposal.plannedSteps(),executable);
             if(production!=null)edit.activity=edit.activity.planning(production);
+            if(review!=null)edit.assistance=review.next();
             edit.state=executable?State.READY:State.WAITING;edit.reason=null;
             Job changed=edit.finish(EventKind.ACTIVITY_PREPARED,settings.events());var rows=rows();rows.put(job.id(),changed);
             // Serialization bounds are checked before storage submission; no partially admitted oversized payload.
             StrictJson.object(JobCodec.job(changed));
-            return publish(rows,state.allocations(),changed,null,0);
+            return publish(rows,state.allocations(),changed,afterWrite,0);
         }catch(Limited limited){return reject(limited.reason,work);}
         catch(StrictJson.Invalid | IllegalArgumentException | NullPointerException | ArithmeticException invalid){return reject(Reason.REQUEST_INVALID,work);}
     }
+    public Change waitForAssistance(UUID id,Guard expected,TrustedContext caller,AssistanceRuntimeAdapter.Wait wait,Runnable delivered) {
+        return publishAssistance(id,expected,caller,EventKind.ASSISTANCE_WAITING,delivered,job ->
+                AssistanceRuntimeAdapter.canInstall(job,wait,clock.millis()) ? wait : null);
+    }
+
+    public Change recordAssistanceObservation(UUID id,Guard expected,TrustedContext caller,AssistanceRuntimeAdapter.Review review,Runnable delivered) {
+        return publishAssistance(id,expected,caller,EventKind.ASSISTANCE_REOBSERVED,delivered,job ->
+                AssistanceRuntimeAdapter.allows(job,review,null,remainingAllowance(id,caller),clock.millis()) ? review.next() : null);
+    }
+
+    public Change restoreAssistance(UUID id,Guard expected,TrustedContext caller,AssistanceRuntimeAdapter.Source source) {
+        return publishAssistance(id,expected,caller,EventKind.RESTORED,null,job ->
+                AssistanceRuntimeAdapter.restore(job,source,clock.millis()));
+    }
+
+    private Change publishAssistance(UUID id,Guard expected,TrustedContext caller,EventKind event,Runnable afterWrite,
+                                     java.util.function.Function<Job,AssistanceRuntimeAdapter.Wait> checked) {
+        thread();
+        var work = new Work();
+        var job = controlled(id,caller);
+        if(job==null || !job.origin().equals(caller) || !policy.controls(job.responsible(),caller))
+            return reject(Reason.AUTHORITY_DENIED,work);
+        var denied = guard(job,expected,work);
+        if(denied!=null)return denied;
+        if(!ready())return reject(unavailableReason(),work);
+        try {
+            var accepted = checked.apply(job);
+            if(accepted==null)return reject(Reason.STALE_OBSERVATION,work);
+            var edit = new Edit(job);
+            edit.assistance = accepted;
+            edit.generation = accepted.dialogue().activity().generation();
+            edit.reason = Reason.RESOURCE_MISSING;
+            var changed = edit.finish(event,settings.events());
+            StrictJson.object(JobCodec.job(changed));
+            var rows = rows();
+            rows.put(job.id(),changed);
+            return publish(rows,state.allocations(),changed,afterWrite,work.edges);
+        } catch (StrictJson.Invalid | IllegalArgumentException | ArithmeticException invalid) {
+            return reject(Reason.REQUEST_INVALID,work);
+        }
+    }
+
     /** Durably remembers a bounded no-progress decision without granting any execution. */
     public Change recordActivityPlanning(UUID id,Guard expected,TrustedContext caller,ActivityPayload.ProductionControl production) {
         thread();
@@ -620,7 +677,7 @@ public final class JobLifecycleStore {
         Job job=controlled(id,caller);
         if(job==null || !policy.controls(job.responsible(),job.origin()))return reject(Reason.AUTHORITY_DENIED,work);
         Change denied=guard(job,expected,work);if(denied!=null)return denied;
-        if(job.activity()==null || job.activity().current()!=null || job.state().terminal()
+        if(job.activity()==null || job.activity().current()!=null || job.state().terminal() || job.waitingForAssistance()
                 || job.current()!=null && job.current().open() || job.cancellationOutcome()!=null
                 || !productionAdvance(job.activity().production(),production)
                 || !Objects.equals(job.activity().production().plan(),production.plan())
@@ -654,6 +711,7 @@ public final class JobLifecycleStore {
         if (target != State.WAITING && target != State.READY && target != State.FAILED && target != State.INTERRUPTED)
             return reject(Reason.REQUEST_INVALID, work);
         try {
+            if (job.waitingForAssistance() && target != State.FAILED) return reject(Reason.STALE_OBSERVATION,work);
             if (target == State.READY && (!dependenciesSucceeded(job, rows(), work)
                     || clock.millis() > job.allowance().deadlineEpochMillis()))
                 return reject(Reason.BUDGET_EXHAUSTED, work);
@@ -1544,7 +1602,7 @@ public final class JobLifecycleStore {
                             ? new Event(revision,event.kind(),event.attempt(),event.generation()) : event).toList();
                     rows.put(updated.id(),new Job(updated.id(),updated.submissionId(),revision,updated.request(),updated.parent(),
                             updated.dependencies(),updated.children(),updated.state(),updated.reason(),updated.cancellationOutcome(),
-                            updated.allowance(),updated.usage(),updated.generation(),updated.attempts(),events,updated.preparation(),updated.activity()));
+                            updated.allowance(),updated.usage(),updated.generation(),updated.attempts(),events,updated.preparation(),updated.activity(),updated.assistance()));
                 }
             }
             Snapshot next = new Snapshot(state.worldId(), Math.addExact(state.revision(), 1),
@@ -1646,7 +1704,7 @@ public final class JobLifecycleStore {
             return increment ? edit.finish(EventKind.TRANSITIONED, settings.events())
                     : new Job(job.id(), job.submissionId(), job.revision(), job.request(), job.parent(), job.dependencies(),
                     job.children(), edit.state, job.reason(), job.cancellationOutcome(), job.allowance(),
-                    job.usage(), job.generation(), job.attempts(), job.events(),job.preparation(),job.activity());
+                    job.usage(), job.generation(), job.attempts(), job.events(),job.preparation(),job.activity(),job.assistance());
         }
         return job;
     }
@@ -1758,7 +1816,7 @@ public final class JobLifecycleStore {
     private static Job copyUsage(Job job, Map<Budgets.Kind, Long> usage) {
         return new Job(job.id(), job.submissionId(), job.revision(), job.request(), job.parent(),
                 job.dependencies(), job.children(), job.state(), job.reason(), job.cancellationOutcome(),
-                job.allowance(), usage, job.generation(), job.attempts(), job.events(),job.preparation(),job.activity());
+                job.allowance(), usage, job.generation(), job.attempts(), job.events(),job.preparation(),job.activity(),job.assistance());
     }
     private static void validateReceipt(Attempt attempt, CropDelivery.CropReceipt receipt) {
         if (!attempt.bound().request().capability().equals(CropDelivery.ID)
@@ -1866,6 +1924,12 @@ public final class JobLifecycleStore {
                     || job.attempts().stream().anyMatch(a -> a.cancellationDeliveries() > settings.cancellationDeliveries()))
                 throw new IllegalArgumentException("Configured job bounds");
             if(job.activity()!=null)job.activity().validate(job);
+            if(job.assistance()!=null && (job.activity()==null || job.activity().production()==null || job.parent()!=null
+                    || !AssistanceRuntimeAdapter.current(job,job.assistance())
+                    || job.assistance().waiting() && !job.state().terminal()
+                        && (!job.waitingForAssistance() || job.activity().current()!=null
+                            || job.current()!=null && job.current().open())))
+                throw new IllegalArgumentException("Assistance must belong to the original waiting root");
             boolean goal=job.request().request().capability().equals(PlanningGoals.ID);
             boolean staging=job.request().request().capability().equals(BlueprintMaterials.ID);
             boolean logistics = LogisticsInvocation.registered(job.request().request().capability());

@@ -60,10 +60,25 @@ final class KernelCommands {
                        java.util.function.Consumer<dev.aivillages.core.kernel.LanguageRequests.View> interpretations) {
         new KernelCommands(sessions, interpretations).attachCommands(root);
     }
+    private LiteralArgumentBuilder<CommandSourceStack> assistanceCommands() {
+        var root = argument("assistance-root",StringArgumentType.word()).executes(c -> safe(c,(ctx,session) -> {
+            tell(ctx,session.assistance(ctx.getSource().getPlayerOrException(),uuid(ctx,"assistance-root")));
+            return 1;
+        }));
+        var done = literal("done").executes(c -> safe(c,(ctx,session) -> {
+            tell(ctx,session.assistanceReply(ctx.getSource().getPlayerOrException(),uuid(ctx,"assistance-root"),
+                    uuid(ctx,"assistance-question"),LongArgumentType.getLong(ctx,"assistance-revision")));
+            return 1;
+        }));
+        return literal("assistance").then(root.then(argument("assistance-question",StringArgumentType.word())
+                .then(argument("assistance-revision",LongArgumentType.longArg(1,9_007_199_254_740_991L)).then(done))));
+    }
+
     private void attachCommands(LiteralArgumentBuilder<CommandSourceStack> root) {
         var kernel = literal("kernel");
         kernel.then(storageCommands());
         if (KernelSession.nativeLogisticsEnabled()) kernel.then(logisticsCommands());
+        if (KernelSession.nativeAssistanceEnabled()) kernel.then(assistanceCommands());
         kernel.then(literal("activities").executes(c -> safe(c, (ctx, session) -> {
             tell(ctx, "activities=" + session.activities(ctx.getSource().getPlayerOrException(), 0, 4)); return 1;
         })).then(argument("offset", IntegerArgumentType.integer(0,JobHistory.JOBS+64)).executes(c -> safe(c, (ctx, session) -> {

@@ -1,6 +1,9 @@
 package dev.aivillages.core.kernel.interaction;
 
 import dev.aivillages.core.kernel.Contracts.ContainerRef;
+import dev.aivillages.core.kernel.Contracts.ObservationRef;
+import dev.aivillages.core.kernel.Contracts.ValidatedRequest;
+import dev.aivillages.core.kernel.production.planning.PlanningChoiceBuilder;
 import dev.aivillages.core.kernel.production.RecipeChoice;
 import dev.aivillages.core.kernel.production.planning.PlanningCoordinator;
 import dev.aivillages.core.kernel.production.planning.PlanningModel;
@@ -38,7 +41,9 @@ public final class PlanningExplanationAdapter {
         private final Map<RecipeChoice.ItemKey, ItemDescriptor> items;
         private final Set<Location> occupied;
         private final Memory memory;
-        private View(Snapshot original, Memory memory, Map<RecipeChoice.ItemKey, ItemDescriptor> items) {
+        private final ObservationRef exactTrial;
+        private View(Snapshot original, Memory memory, Map<RecipeChoice.ItemKey, ItemDescriptor> items, ObservationRef exactTrial) {
+            this.exactTrial = exactTrial;
             Objects.requireNonNull(original); this.items = Map.copyOf(items);
             this.memory = Objects.requireNonNull(memory);
             this.occupied = original.stock().stream().map(Stock::location).collect(java.util.stream.Collectors.toUnmodifiableSet());
@@ -55,7 +60,7 @@ public final class PlanningExplanationAdapter {
         Map<RecipeChoice.ItemKey, ItemDescriptor> items() { return items; }
         Memory memory() { return memory; }
     }
-    public View adapt(Snapshot snapshot, Memory memory, Map<RecipeChoice.ItemKey, ItemDescriptor> items) { return new View(snapshot, memory, items); }
+    public View adapt(Snapshot snapshot, Memory memory, Map<RecipeChoice.ItemKey, ItemDescriptor> items) { return new View(snapshot, memory, items, null); }
 
     static Evaluated evaluate(Snapshot snapshot, Memory memory) {
         // Real B memory enforces original scope, usage monotonicity and remaining replan allowance.
@@ -66,6 +71,24 @@ public final class PlanningExplanationAdapter {
             analysis = new StaticProductionPlanner().revalidate(snapshot, analysis.plan());
         return new Evaluated(analysis, decision);
     }
+
+    /** A supplies its original request observation, solely for a discarded B planning hypothesis. */
+    View exactTrial(Snapshot snapshot, Memory memory, Map<RecipeChoice.ItemKey, ItemDescriptor> items, ObservationRef observation) {
+        return new View(snapshot, memory, items, Objects.requireNonNull(observation));
+    }
+
+    static Evaluated evaluateTrial(View view, Snapshot s) {
+        var evaluated = evaluate(s, view.memory());
+        if (view.exactTrial == null || evaluated.decision().neededChoice() == null) return evaluated;
+        var choice = PlanningChoiceBuilder.build(s, evaluated.decision().neededChoice(), s.goal().policy().staging());
+        var offer = new ChoiceOffer(new ValidatedRequest(choice.invocation(), s.context(), view.exactTrial), choice.choice(), choice.sources());
+        var projected = new Snapshot(s.schema(), s.world(), s.root(), s.revision(), s.context(), s.owner(), s.goal(),
+                s.activeDestination(), s.confirmedCredit(), s.budget(), s.nowMillis(), s.relevantWorldRevision(), s.stock(),
+                s.acquisition(), s.recipes(), s.facility(), List.of(offer), s.supportedKinds(), s.progress(),
+                s.catalogueComplete(), s.modelAvailable(), s.returnsUsed());
+        return evaluate(projected, view.memory());
+    }
+
     static Feasibility feasibility(Evaluated e) { return e.analysis() == null ? Feasibility.UNKNOWN : e.analysis().feasibility(); }
     static String reason(Evaluated e) { return !e.decision().blocker().isEmpty() ? e.decision().blocker() : e.analysis() == null ? "" : e.analysis().reason(); }
     static boolean executable(Evaluated e) {

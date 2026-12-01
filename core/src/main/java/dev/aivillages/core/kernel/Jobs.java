@@ -2,6 +2,7 @@ package dev.aivillages.core.kernel;
 
 import java.util.*;
 import dev.aivillages.core.kernel.runtime.activity.ActivityPayload;
+import dev.aivillages.core.kernel.interaction.AssistanceRuntimeAdapter.Wait;
 
 import static dev.aivillages.core.kernel.Contracts.*;
 import static dev.aivillages.core.kernel.Outcomes.*;
@@ -22,7 +23,7 @@ public final class Jobs {
     }
     public enum EventKind {
         CREATED, DEPENDENCY, ASSIGNED, PINNED, OBSERVED, TRANSITIONED, CANCEL_REQUESTED,
-        CANCEL_DELIVERY, RECONCILED, LATE_EFFECTS, ALLOCATED, RESTORED, ACTIVITY_PREPARED, ACTIVITY_PLAN_CHECKED
+        CANCEL_DELIVERY, RECONCILED, LATE_EFFECTS, ALLOCATED, RESTORED, ACTIVITY_PREPARED, ACTIVITY_PLAN_CHECKED, ASSISTANCE_WAITING, ASSISTANCE_REOBSERVED
     }
     public enum Code { PENDING, APPLIED, DUPLICATE, CONFLICT, REJECTED }
 
@@ -120,7 +121,14 @@ public final class Jobs {
                       UUID parent, List<UUID> dependencies, List<UUID> children,
                       State state, Reason reason, State cancellationOutcome,
                       Budgets.Limits allowance, Map<Budgets.Kind, Long> usage,
-                      long generation, List<Attempt> attempts, List<Event> events, Preparation preparation, ActivityPayload activity) {
+                      long generation, List<Attempt> attempts, List<Event> events, Preparation preparation, ActivityPayload activity, Wait assistance) {
+        public Job(UUID id, UUID submissionId, long revision, ValidatedRequest request, UUID parent, List<UUID> dependencies,
+                   List<UUID> children, State state, Reason reason, State cancellationOutcome, Budgets.Limits allowance,
+                   Map<Budgets.Kind, Long> usage, long generation, List<Attempt> attempts, List<Event> events,
+                   Preparation preparation, ActivityPayload activity) {
+            this(id,submissionId,revision,request,parent,dependencies,children,state,reason,cancellationOutcome,
+                    allowance,usage,generation,attempts,events,preparation,activity,null);
+        }
         public Job(UUID id,UUID submissionId,long revision,ValidatedRequest request,UUID parent,List<UUID> dependencies,List<UUID> children,
                    State state,Reason reason,State cancellationOutcome,Budgets.Limits allowance,Map<Budgets.Kind,Long> usage,
                    long generation,List<Attempt> attempts,List<Event> events,Preparation preparation) {
@@ -162,6 +170,7 @@ public final class Jobs {
         public TrustedContext origin() { return request.context(); }
         public ActorRef responsible() { return ((ActorValue) request.request().arguments().get("actor")).value(); }
         public Guard guard() { return new Guard(revision, generation); }
+        public boolean waitingForAssistance() { return state == State.WAITING && assistance != null && assistance.waiting(); }
         public Attempt current() { return attempts.isEmpty() ? null : attempts.getLast(); }
         public long fulfilled() {
             long result = 0;
@@ -363,10 +372,11 @@ public final class Jobs {
         long generation;
         Preparation preparation;
         ActivityPayload activity;
+        Wait assistance;
         Edit(Job job) {
             old = job; state = job.state(); reason = job.reason(); cancellationOutcome = job.cancellationOutcome();
             dependencies = job.dependencies(); children = job.children(); attempts = job.attempts();
-            usage = job.usage(); generation = job.generation(); preparation=job.preparation();activity=job.activity();
+            usage = job.usage(); generation = job.generation(); preparation=job.preparation();activity=job.activity();assistance=job.assistance();
         }
         Job finish(EventKind kind, int eventCap) {
             long revision = Math.addExact(old.revision(), 1);
@@ -375,7 +385,7 @@ public final class Jobs {
             events.add(new Event(revision, kind, attempts.isEmpty() ? null : attempts.getLast().id(), generation));
             return new Job(old.id(), old.submissionId(), revision, old.request(), old.parent(),
                     dependencies, children, state, reason, cancellationOutcome, old.allowance(),
-                    usage, generation, attempts, events,preparation,activity);
+                    usage, generation, attempts, events,preparation,activity,assistance);
         }
     }
 }

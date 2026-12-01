@@ -42,6 +42,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.BiPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -58,6 +59,7 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
     private final ResourceLeaseService leases;
     private final NativeRecipeJournal journal;
     private final AuthorityPolicy authority;
+    private final BiPredicate<Jobs.Job,ContainerRef> assistedWithdrawal;
     private final Clock clock;
     private final Executor writer;
     private final FabricRecipeParticipants participants;
@@ -129,11 +131,13 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
     private record SplitWithdrawal(Captured original,Captured intermediate,ContainerRef remaining) { }
 
     FabricActivityRecipeEffects(FabricGatewayWorld world,JobLifecycleStore jobs,JobHistory history,ResourceLeaseService leases,
-                                NativeRecipeJournal journal,AuthorityPolicy authority,Clock clock,Executor writer) {
+                                NativeRecipeJournal journal,AuthorityPolicy authority,Clock clock,Executor writer,
+                                BiPredicate<Jobs.Job,ContainerRef> assistedWithdrawal) {
         this.world=Objects.requireNonNull(world); this.jobs=Objects.requireNonNull(jobs); this.history=history;
         this.leases=Objects.requireNonNull(leases);
         this.journal=Objects.requireNonNull(journal); this.authority=Objects.requireNonNull(authority);
         this.clock=Objects.requireNonNull(clock); this.writer=Objects.requireNonNull(writer);
+        this.assistedWithdrawal=Objects.requireNonNull(assistedWithdrawal);
         participants=new FabricRecipeParticipants(world);
         blocks=new FabricPlacementParticipant(world.level());
     }
@@ -309,7 +313,9 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
         var intent=pending.intent;
         var current=current(run);
         if(current==null || !LiveAttemptAuthority.unchanged(pending.owner,current) || clock.millis()>pending.actionDeadline
-                || !permits(run,intent.phase())) {
+                || !permits(run,intent.phase())
+                || intent.phase()==Stage.WITHDRAW && current.assistance()!=null
+                    && !run.sources.containers().stream().allMatch(source -> assistedWithdrawal.test(current,source))) {
             noEffect(pending,current==null?Reason.INTERRUPTED:Reason.STALE_OBSERVATION,usage.snapshot());
             return;
         }

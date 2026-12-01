@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "stage": "J03",
+  "case_status": {
+    "J03-U01": "PASS",
+    "J03-GT01": "PASS",
+    "J03-CL01": "PASS"
+  },
+  "unit_class": "dev.aivillages.core.kernel.interaction.AssistanceRuntimeAdapterTest",
+  "junit_tests": [
+    "changedRootWrongPrincipalAndStaleQuestionCannotTriggerARecheck()",
+    "duplicateSignalAndFalseClaimDoNotAdvanceTheOriginalRoot()",
+    "nativeProposalCannotResetSpentBudgetOrChangeOriginalDeadline()",
+    "currentJournalRestoresQuestionWithoutReplayingItsPendingDelivery()"
+  ],
+  "native_case": "cognitivecraft_j03_tests:same_root_assistance_game_tests_missing_materials_continue_only_the_original_root",
+  "native_frames": [
+    "wait-missing-two",
+    "false-claim",
+    "exact-supply",
+    "original-completed"
+  ],
+  "host_vectors": [
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      2,
+      0,
+      2
+    ],
+    [
+      2,
+      2,
+      0,
+      2
+    ],
+    [
+      0,
+      2,
+      4,
+      2
+    ]
+  ],
+  "client_frames": [
+    "waiting",
+    "supplied",
+    "completed"
+  ],
+  "client_vectors": [
+    [
+      0,
+      2,
+      0
+    ],
+    [
+      2,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      4
+    ]
+  ],
+  "seeds": {
+    "host": 20261028,
+    "game_test_engine": 0,
+    "client": 20261029
+  },
+  "production_method": "28562fddad97a722b16e6dea11c348c8aa84f88f53ca1aa31d53f1d271fd1c09",
+  "qualified_method_archive": {
+    "artifact": 15315781746,
+    "run": 46270589469,
+    "attempt": 1,
+    "sha256": "bb3672ec0530f7f4cae9f2b8ae5038cd95173e75b975d8b5a56f27267101a895"
+  },
+  "fixture_ids": [
+    "positive-AssistanceRequest",
+    "positive-ActivityResumeSignal"
+  ],
+  "affected_regressions": [
+    "J01-GT01",
+    "J02-GT01",
+    "J02-CL01",
+    "D03-U01",
+    "D04-U01",
+    "D09 native qualification"
+  ],
+  "performance": {
+    "phases": [
+      "baseline",
+      "candidate"
+    ],
+    "samples_per_phase": 32,
+    "clients": [
+      "PlayerA",
+      "PlayerB"
+    ]
+  },
+  "bounds": {
+    "question_rounds": 8,
+    "hypotheses": 128,
+    "source_slots": 27,
+    "host_tick_deadline": 4200,
+    "client_wait_seconds": 60
+  }
+}

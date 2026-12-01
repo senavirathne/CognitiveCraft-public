@@ -1,6 +1,10 @@
 package dev.aivillages.fabric.storage;
 
 import dev.aivillages.core.kernel.Contracts.TrustedContext;
+import dev.aivillages.core.kernel.Contracts.ContainerRef;
+import dev.aivillages.core.kernel.interaction.AssistanceRuntimeAdapter.Source;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.npc.villager.Villager;
 import dev.aivillages.core.kernel.RetentionFileOwner;
 import dev.aivillages.core.kernel.RetentionRoots;
 import dev.aivillages.core.kernel.WorldRetentionManager;
@@ -384,6 +388,7 @@ public final class StorageRegistration implements AutoCloseable {
         private final StorageAccessPolicy.Scope scope;
         private final Set<UUID> selected;
         private final MinecraftStorageAdapter nativeStorage;
+        private final StorageAccessPolicy policy;
 
         private LogisticsAccess(Actor caller, net.minecraft.world.entity.npc.villager.Villager carrier,
                 UUID citizen, Set<UUID> selected) {
@@ -396,7 +401,7 @@ public final class StorageRegistration implements AutoCloseable {
             scope = new StorageAccessPolicy.Scope(context.scope().worldId(), context.scope().domainId(),
                     context.principal().id(), citizen);
             var identities = StorageRegistration.this.adapter(level);
-            var policy = new StorageAccessPolicy(store::snapshot, memberships,
+            policy = new StorageAccessPolicy(store::snapshot, memberships,
                     (requested, owner) -> new StorageAccessPolicy.Control(scope, owner, store.snapshot().revision(),
                             true, scope.equals(requested) && controls.test(context, owner), SHAREABLE),
                     (requested, target, operation, tick) -> {
@@ -434,6 +439,43 @@ public final class StorageRegistration implements AutoCloseable {
         if (carrier.level() != player.level() || !controls.test(actor.scope(), new Owner(OwnerKind.CITIZEN, citizen)))
             throw new SecurityException("Current controlled carrier required");
         return new LogisticsAccess(actor, carrier, citizen, selected);
+    }
+
+    public record AssistanceSource(Source identity, int capacity, String inventoryRevision) {}
+
+    /** Resolves only the original Job coordinate before checking current effect rights. */
+    public AssistanceSource assistance(ServerPlayer player, Villager carrier, UUID citizen, ContainerRef original, Source expected) {
+        var identities = adapter(player.level());
+        identities.updateMetadata(store.snapshot());
+        var selected = expected == null ? identities.registeredAt(new BlockPos(original.x(),original.y(),original.z())) : expected.storage();
+        if (selected == null) return null;
+        var access = logistics(player,carrier,citizen,Set.of(selected));
+        return access.current(() -> {
+            var identity = assistanceIdentity(identities,original,selected);
+            if (identity == null || expected != null && !expected.equals(identity) || !withdrawal(access,selected)) return null;
+            var observation = access.adapter().depositSpace(access.scope(),selected);
+            return observation == null ? null : new AssistanceSource(identity,observation.emptyCapacity(),observation.inventoryRevision());
+        });
+    }
+
+    public boolean permitsAssistedWithdrawal(ServerPlayer player, Villager carrier, UUID citizen, ContainerRef original, Source expected) {
+        var access = logistics(player,carrier,citizen,Set.of(expected.storage()));
+        return access.current(() -> expected.equals(assistanceIdentity(adapter(player.level()),original,expected.storage()))
+                && withdrawal(access,expected.storage()));
+    }
+
+    private static boolean withdrawal(LogisticsAccess access, UUID storage) {
+        return access.policy.evaluate(access.scope(),storage,Permission.WITHDRAW)
+                .authorizesEffect(access.scope(),storage,Permission.WITHDRAW);
+    }
+
+    private static Source assistanceIdentity(StorageIncarnationAdapter identities, ContainerRef original, UUID storage) {
+        var binding = identities.resolve(storage).orElse(null);
+        if (binding == null || binding.topology().members().size() != 1
+                || !binding.topology().dimension().equals(original.dimension())) return null;
+        var member = binding.topology().members().getFirst();
+        return member.x() == original.x() && member.y() == original.y() && member.z() == original.z()
+                ? new Source(storage,binding.generation(),binding.topology().digest()) : null;
     }
 
     private Actor actor(ServerPlayer player) {

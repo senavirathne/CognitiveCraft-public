@@ -81,7 +81,7 @@ public final class AssistanceFeasibility {
             if (candidate.values().stream().mapToLong(Long::longValue).sum() > target.freeCapacityUnits()) continue;
             if (++hypotheses > MAX_HYPOTHESES) return blocked(e, Code.UNKNOWN_WORLD_STATE, MAX_HYPOTHESES);
             PlanningExplanationAdapter.Evaluated trial;
-            try { trial = PlanningExplanationAdapter.evaluate(PlanningExplanationAdapter.hypothetical(view, target.container(), candidate, target.travelCost()), view.memory()); }
+            try { trial = PlanningExplanationAdapter.evaluateTrial(view, PlanningExplanationAdapter.hypothetical(view, target.container(), candidate, target.travelCost())); }
             catch (IllegalArgumentException | ArithmeticException invalid) { return blocked(e, Code.UNKNOWN_WORLD_STATE, hypotheses); }
             if (budgetFailure(PlanningExplanationAdapter.reason(trial))) { budgetLimited = true; continue; }
             if (PlanningExplanationAdapter.feasibility(trial) == Feasibility.UNKNOWN) return blocked(e, Code.UNKNOWN_WORLD_STATE, hypotheses);
@@ -97,7 +97,7 @@ public final class AssistanceFeasibility {
                     if (smaller.isEmpty()) break; // Current complete snapshot was already proven infeasible.
                     if (hypotheses == MAX_HYPOTHESES) return blocked(e, Code.UNKNOWN_WORLD_STATE, hypotheses);
                     hypotheses++;
-                    PlanningExplanationAdapter.Evaluated reduced = PlanningExplanationAdapter.evaluate(PlanningExplanationAdapter.hypothetical(view, target.container(), smaller, target.travelCost()), view.memory());
+                    PlanningExplanationAdapter.Evaluated reduced = PlanningExplanationAdapter.evaluateTrial(view, PlanningExplanationAdapter.hypothetical(view, target.container(), smaller, target.travelCost()));
                     if (budgetFailure(PlanningExplanationAdapter.reason(reduced))) break;
                     if (PlanningExplanationAdapter.feasibility(reduced) == Feasibility.UNKNOWN) return blocked(e, Code.UNKNOWN_WORLD_STATE, hypotheses);
                     if (PlanningExplanationAdapter.feasibility(reduced) != Feasibility.FEASIBLE) break;
