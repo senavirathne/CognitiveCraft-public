@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 /** The isolated native world owns setup and observation only. A owns each execution and receipt. */
 public final class SameRootAssistanceGameTests {
@@ -58,6 +59,7 @@ public final class SameRootAssistanceGameTests {
         ActorRef actor;
         UUID storage, root, question;
         long revision,lastTick=-1;
+        long nextTickNanos;
         int phase;
         Item material;
         String feedback,failure;
@@ -157,8 +159,11 @@ public final class SameRootAssistanceGameTests {
                         checkReply(row.assistance().dialogue().dialogueRevision());
                     }
                     case 9 -> {
+                        paceProductionTick();
                         var row=job();
-                        if(row==null||!row.state().terminal())return;
+                        if(row==null)return;
+                        require(row.state()!=Jobs.State.INTERRUPTED,"The original attempt stopped "+row);
+                        if(!row.state().terminal())return;
                         require(row.state()==Jobs.State.SUCCEEDED&&row.fulfilled()==4&&row.attempts().size()==1,"Failed original continuation "+row);
                         require(count(box(source),material)==0&&count(box(wrong),material)==2&&count(box(destination),Items.STICK)==4,
                                 "Actual inventory differs");
@@ -171,6 +176,20 @@ public final class SameRootAssistanceGameTests {
                 failure="J03 phase "+phase+" "+error;
                 error.printStackTrace();
             }
+        }
+
+        // Give the native Job and effect writers the same tick interval as the
+        // ordinary dedicated server during the measured continuation.
+        void paceProductionTick() {
+            long remaining=nextTickNanos-System.nanoTime();
+            if(remaining>0) {
+                try { TimeUnit.NANOSECONDS.sleep(remaining); }
+                catch(InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted native tick pacing",interrupted);
+                }
+            }
+            nextTickNanos=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(50);
         }
 
         // The GameTest server advances native ticks as fast as possible. Synchronize

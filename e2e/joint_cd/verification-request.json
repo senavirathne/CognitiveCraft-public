@@ -1,6 +1,6 @@
 {
   "stage": "J03",
-  "purpose": "inspect-retained-j03-game-test",
+  "purpose": "same-root-player-assistance",
   "docs_sha": "11518f010dcf1debccdeca7942f7b18bf21b2e55",
-  "nonce": "j03-retained-native-15520065633"
+  "nonce": "j03-assistance-native-normal-ticks-20261201-5"
 }

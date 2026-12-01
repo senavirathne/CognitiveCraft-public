@@ -56,6 +56,7 @@ def recipe(row,world,path,plan):
     require(step["attempt"]==attempt["id"] and attempt["generation"]==row["generation"]
             and attempt["credited"]==4 and attempt["effects"]>=3 and not attempt["uncertain"]
             and attempt["allowance"]["deadline"]<=row["allowance"]["deadline"]
+            and all(attempt["allowance"]["maxima"].get(k,0)>=amount for k,amount in attempt["usage"].items())
             and [r["stage"] for r in receipts]==PHASES and receipts[-1]["quantity"]==4
             and all(r["run"]==attempt["id"] for r in receipts),"Native attempt or remaining demand differs")
     intents,results = journal(path,world)
