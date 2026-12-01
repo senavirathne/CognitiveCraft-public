@@ -199,6 +199,8 @@ public final class IntegratedLogisticsGameTests {
             Jobs.Job row;
             try { row = kernel.queuedJob(player, job); }
             catch (SecurityException writing) { return null; }
+            if (row.state() == Jobs.State.INTERRUPTED)
+                throw new IllegalStateException(kernel.logisticsStatus(player, job));
             if (!row.state().terminal()) return null;
             check(row.state() == Jobs.State.SUCCEEDED && row.fulfilled() == 0, "A Job ended " + kernel.logisticsStatus(player, job));
             return row;

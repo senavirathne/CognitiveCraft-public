@@ -105,10 +105,10 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         }
         if (admittedPlayers.size() >= MAX_LIVE)
             return new Jobs.Change(Jobs.Code.REJECTED, null, Reason.STORAGE_LIMIT_REACHED, 0);
-        var actor = citizens.query(citizen, origin);
+        var actor = controlledCitizen(citizen, origin);
         var sender = loaded(actor.actor(), actor.lifecycle().generation(), origin, player.level());
         if (sender == null) throw new SecurityException("Current controlled logistics actor required");
-        var target = recipient == null ? null : citizens.query(recipient, origin);
+        var target = recipient == null ? null : controlledCitizen(recipient, origin);
         if (target != null && loaded(target.actor(), target.lifecycle().generation(), origin, player.level()) == null)
             throw new SecurityException("Current controlled handoff recipient required");
         LogisticsInvocation.Endpoint from = null, to = null;
@@ -218,6 +218,11 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
 
     private static boolean applied(NativeRecipeJournal.Entry e) {
         return e.result() != null && e.result().status() == NativeRecipeJournal.Status.APPLIED;
+    }
+
+    private CitizenRegistry.Citizen controlledCitizen(UUID citizen, TrustedContext origin) {
+        try { return citizens.query(citizen, origin); }
+        catch (SecurityException unavailable) { throw new SecurityException("Citizen unavailable in your scope"); }
     }
 
     private Villager loaded(ActorRef ref, long generation, TrustedContext origin, ServerLevel level) {

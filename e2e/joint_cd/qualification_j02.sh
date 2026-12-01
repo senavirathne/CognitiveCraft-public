@@ -1,74 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "$J02_ROOT"
-if grep -Fq '"purpose": "review-failed-j02-artifact"' e2e/joint_cd/verification-request.json; then
-  cc_previous_artifact=$(mktemp)
-  trap 'rm -f "$cc_previous_artifact"' EXIT
-  gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15452182501/zip > "$cc_previous_artifact"
-  python3 - "$cc_previous_artifact" <<'PY' | tee "$J02_ROOT/failed-run-review.log"
-import collections
-import hashlib
-import json
-from pathlib import Path
-import re
-import sys
-from xml.etree import ElementTree as ET
-from zipfile import ZipFile
-path = Path(sys.argv[1])
-with path.open("rb") as handle:
-    assert hashlib.file_digest(handle, "sha256").hexdigest() == "f435110f2cf79f3262af9f130de30cabd0777158974a8ee96a54ef7fa253059f"
-print("Raw failed candidate: 75eef69ac5263ce311e25af09fbf49b6b1629606, workflow run 46573612788, artifact 15452182501")
-prefix = "build/e2e/joint-cd/J02/"
-with ZipFile(path) as archive:
-    members = archive.namelist()
-    assert len(set(members)) == len(members)
-    counts = collections.Counter()
-    for member in members:
-        if member.startswith(prefix + "module-xml/") and member.endswith(".xml"):
-            for case in ET.fromstring(archive.read(member)).iter("testcase"):
-                module = member.removeprefix(prefix).split("/")[1]
-                counts[(module, "fail" if case.find("failure") is not None or case.find("error") is not None else "pass")] += 1
-    print("Module XML counts:", dict(counts))
-    for name in ("identity.json", "release.sha256", "gametest/exit.json", "gametest/native-results.xml",
-                 "gametest/native.jsonl", "gametest/jobs.jsonl", "gametest/phases.jsonl",
-                 "gametest/leases.jsonl", "gametest/stdout.log", "client-candidate.log",
-                 "client-candidate/clients/PlayerB/events.jsonl",
-                 "client-candidate/server/game/world/data/cognitivecraft/jobs/v1/state.jsonl",
-                 "client-candidate/server/game/world/data/cognitivecraft/recipe-evidence/phases.jsonl",
-                 "client-candidate/docker.log", "client-candidate/server/stdout.log",
-                 "client-candidate/server/game/logs/latest.log", "client-candidate/supervisor.jsonl",
-                 "client-candidate/withdrawn.json", "d-regression/exit.json",
-                 "j01-registration-regression/gametest/exit.json"):
-        key = prefix + name
-        if key not in members:
-            continue
-        text = archive.read(key).decode(errors="replace")
-        lines = text.splitlines()
-        if name == "gametest/stdout.log":
-            lines = [line for line in lines if not re.search(r"INFO\]: \[[+_X]+\]", line)]
-        if name.endswith("events.jsonl"):
-            lines = [line for line in lines if 'Logistics' in line or 'Citizen unavailable' in line]
-        if name.endswith(("jobs.jsonl", "state.jsonl", "leases.jsonl")):
-            compact = []
-            for line in lines:
-                row = json.loads(line)
-                compact.append({key: row[key] for key in ("kind","id","world","state","reason","resource","owner","revision","generation","expires","granted","usage","cancellationOutcome") if key in row} |
-                               {"native_attempts": [{k: a.get(k) for k in ("id","worker","effects","uncertain","usage","terminal")}
-                                                     for a in row.get("attempts",[])]})
-            lines = [json.dumps(row,separators=(",",":")) for row in compact]
-        if name.endswith("supervisor.jsonl"):
-            lines = [line for line in lines if any(tag in line for tag in ('"kind": "command"', '"kind": "fixture-setup"', 'status'))]
-        if name.endswith("withdrawn.json"):
-            evidence = json.loads(text)
-            print("Client withdrawal vector:", evidence.get("counts"))
-            continue
-        print("\n -- " + name + " --")
-        for line in lines[-95:]:
-            print(line[:900])
-print("This report is diagnosis of archived evidence from the failed run.")
-PY
-  exit 0
-fi
 python3 - <<'PY' | tee "$J02_ROOT/request.log"
 import json
 from pathlib import Path
@@ -98,7 +30,7 @@ for cc_module in core providers fabric; do
   fi
 done
 if [ "$build_result" -ne 0 ]; then exit "$build_result"; fi
-sha256sum fabric/build/libs/ai-villages-0.1.0.jar > "$J02_ROOT/release.sha256"
+sha256sum fabric/build/libs/ai-villages-0.1.0.jar | tee "$J02_ROOT/release.sha256"
 python3 e2e/runtime.py prepare 2>&1 | tee "$J02_ROOT/sdk-prepare.log"
 python3 e2e/runtime.py compile 2>&1 | tee "$J02_ROOT/driver-compile.log"
 cc_j02_evidence_root=$(realpath "$J02_ROOT")
@@ -123,7 +55,43 @@ python3 e2e/joint_cd/docs_check.py --stage J02 --docs-root "$J00_DOCS" | tee "$J
 python3 e2e/joint_cd/ownership.py --stage J02 --docs-root "$J00_DOCS" \
   --jar fabric/build/libs/ai-villages-0.1.0.jar | tee "$J02_ROOT/post-build-audit.log"
 sha256sum --check "$J02_ROOT/release.sha256"
-if [ "$stage_result" -ne 0 ]; then exit "$stage_result"; fi
+if [ "$stage_result" -ne 0 ]; then
+  python3 - "$J02_ROOT" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+root = Path(sys.argv[1])
+for name in ("gametest/stdout.log", "gametest/native-results.xml", "gametest/phases.jsonl",
+             "client-baseline.log", "client-candidate.log", "client-candidate/clients/PlayerB/events.jsonl",
+             "j01-registration-regression/gametest/stdout.log", "d-regression/stdout.log"):
+    path = root / name
+    if not path.is_file():
+        continue
+    print("\nEvidence " + name, flush=True)
+    lines = path.read_text(errors="replace").splitlines()
+    if name.endswith("stdout.log"):
+        lines = [line for line in lines if not re.search(r"INFO\]: \[[+_X]+\]", line)]
+    if name.endswith("events.jsonl"):
+        lines = [line for line in lines if "Logistics" in line or "unavailable in your" in line]
+    for line in lines[-48:]:
+        print(line[:1200])
+PY
+  exit "$stage_result"
+fi
 python3 e2e/joint_cd/verify.py --stage J02 --root "$J02_ROOT" --source "$GITHUB_SHA" \
   --tree "$(git rev-parse 'HEAD^{tree}')" --jar fabric/build/libs/ai-villages-0.1.0.jar \
   --docs-root "$J00_DOCS" --output "$J02_ROOT/qualified.json"
+
+python3 - "$J02_ROOT/qualified.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+value = json.loads(Path(sys.argv[1]).read_bytes())
+keys = ("source_sha", "tree_sha", "jar_sha256", "docs_sha", "docs_tree", "workflow_run", "attempt",
+        "gate_status", "module_tests", "required_cases", "native", "connected", "performance_ms_per_tick")
+print("J02_RECEIPT " + json.dumps({key: value[key] for key in keys} |
+      {"raw_files": len(value["raw_digests"]), "d_native_processes": value["affected_d_regressions"]["processes"]},
+      sort_keys=True, separators=(",",":")))
+PY
+sha256sum "$J02_ROOT/qualified.json"
