@@ -232,7 +232,8 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             if (!ref.equals(row.actor()) || row.lifecycle().generation() != generation || !citizens.controls(ref, origin)
                     || !citizens.available(ref) || !ref.dimension().equals(level.dimension().identifier().toString())) return null;
             return level.getEntity(ref.entityId()) instanceof Villager villager && villager.isAlive()
-                    && !villager.isRemoved() && !villager.isBaby() && level.hasChunkAt(villager.blockPosition()) ? villager : null;
+                    && !villager.isRemoved() && !villager.isBaby() && level.hasChunkAt(villager.blockPosition())
+                    && level.isPositionEntityTicking(villager.blockPosition()) ? villager : null;
         } catch (SecurityException hidden) { return null; }
     }
 
@@ -344,6 +345,10 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
                     || recipient != null && !GatewayControl.acquire(recipient, attempt))
                 throw new SecurityException("Logistics participant is unavailable");
             if (!authorized()) throw new SecurityException("Current logistics authority required");
+            // The original assignment now exclusively controls both native actors. Clear navigation
+            // left by vanilla before admission. The D route still fences any later unowned path.
+            sender.getNavigation().stop();
+            if (recipient != null) recipient.getNavigation().stop();
             deadline = Math.addExact(level.getGameTime(), invocation.maxTicks());
             lastAccounted = level.getGameTime() - 1;
             feet = currentFeet();

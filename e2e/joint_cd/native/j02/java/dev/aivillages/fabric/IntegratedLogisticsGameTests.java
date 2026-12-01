@@ -33,7 +33,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** Setup and observations live only in the isolated fixture. Native effects use the production Job route. */
 public final class IntegratedLogisticsGameTests {
-    @GameTest(maxTicks = 3600, padding = 44)
+    @GameTest(maxTicks = 3600, padding = 44, structure = "cognitivecraft_j02_tests:logistics")
     public void realJobsForCapturedComeFiniteFollowCourierAndHandoff(GameTestHelper helper) {
         helper.assertTrue("logistics-20261028".equals(System.getProperty("cognitivecraft.j02.world")),
                 "Dedicated J02 GameTest world required");

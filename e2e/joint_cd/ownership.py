@@ -61,6 +61,7 @@ J02_OWNED_FILES = {
     "e2e/joint_cd/native/j02/fixture.init.gradle",
     "e2e/joint_cd/native/j02/java/dev/aivillages/fabric/IntegratedLogisticsGameTests.java",
     "e2e/joint_cd/native/j02/resources/fabric.mod.json",
+    "e2e/joint_cd/native/j02/resources/data/cognitivecraft_j02_tests/gametest/structure/logistics.snbt",
     "e2e/joint_cd/ownership.py",
     "e2e/joint_cd/prerequisites.py",
     "e2e/joint_cd/qualification_j02.sh",
