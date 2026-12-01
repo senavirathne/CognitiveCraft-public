@@ -149,7 +149,9 @@ public final class SameRootAssistanceGameTests {
                     }
                     case 8 -> {
                         var row=job();
-                        if(row==null||System.currentTimeMillis()<row.assistance().dialogue().nextCheckMillis())return;
+
+                        if(row==null)return;
+                        awaitReplyWindow(row.assistance().dialogue().nextCheckMillis());
                         box(source).setItem(1,new ItemStack(material,2));
                         frame("exact-supply",row);
                         checkReply(row.assistance().dialogue().dialogueRevision());
@@ -168,6 +170,19 @@ public final class SameRootAssistanceGameTests {
             } catch (RuntimeException error) {
                 failure="J03 phase "+phase+" "+error;
                 error.printStackTrace();
+            }
+        }
+
+        // The GameTest server advances native ticks as fast as possible. Synchronize
+        // this fixture with the real C backoff before its next native input.
+        void awaitReplyWindow(long eligibleAt) {
+            long millis=eligibleAt-System.currentTimeMillis();
+            require(millis<=2_000,"Unexpected first reply backoff");
+            if(millis<=0)return;
+            try { Thread.sleep(millis); }
+            catch(InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted native test pacing",interrupted);
             }
         }
 
@@ -205,6 +220,8 @@ public final class SameRootAssistanceGameTests {
             frame.put("event",event);
             frame.put("seed",level.getSeed());
             frame.put("tick",level.getGameTime());
+            frame.put("observed_ms",System.currentTimeMillis());
+            frame.put("recheck_due_ms",wait.dialogue().nextCheckMillis());
             frame.put("root",row.id());
             frame.put("owner",row.origin().principal().id());
             frame.put("citizen",actor.citizenId());

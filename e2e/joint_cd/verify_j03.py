@@ -101,6 +101,7 @@ def native(root,identity,plan,image):
     require(all(f["waiting"] and f["credit"]==f["effects"]==0 and f["remaining"]==4 and not f["attempts"]
                 and f["generation"]==rows[0]["generation"] and f["budget"]==final["budget"] and f["usage"]==rows[0]["usage"]
                 for f in rows[:-1]) and rows[1]["revision"]==rows[0]["revision"]+1
+            and rows[2]["observed_ms"]>=rows[1]["recheck_due_ms"]
             and final["credit"]==4 and final["remaining"]==0 and not final["waiting"],"A player claim affected Jobs or credit")
     world,row=job(root/"jobs.jsonl")
     q=row["assistance"]["dialogue"]["question"]["body"]
