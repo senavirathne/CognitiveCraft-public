@@ -3,7 +3,7 @@ package dev.aivillages.core.kernel;
 import dev.aivillages.core.kernel.interaction.AssistanceRuntimeAdapter;
 import dev.aivillages.core.kernel.interaction.DialogueSnapshot;
 import dev.aivillages.core.kernel.interaction.PlanningExplanationAdapter;
-import dev.aivillages.core.kernel.interaction.contract.InteractionCodec;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import dev.aivillages.core.kernel.runtime.activity.*;
 import java.util.regex.Pattern;
@@ -98,14 +98,34 @@ final class JobCodec {
         return Map.of("storage",wait.source().storage().toString(),"bindingGeneration",wait.source().generation(),
                 "topology",wait.source().topology(),"item",wait.item().registryId(),"components",wait.item().componentFingerprint(),
                 "minimumStock",wait.minimumStock(),"inventoryRevision",wait.inventoryRevision(),
-                "dialogue",InteractionCodec.parseJson(wait.dialogue().encode()));
+                "dialogue",assistanceChunks(wait.dialogue().encode()));
     }
     private static AssistanceRuntimeAdapter.Wait assistance(Map<String,Object> row) throws StrictJson.Invalid {
         exact(row,"storage","bindingGeneration","topology","item","components","minimumStock","inventoryRevision","dialogue");
         var source = new AssistanceRuntimeAdapter.Source(id(row,"storage"),number(row,"bindingGeneration","$"),string(row,"topology","$"));
         var item = new PlanningExplanationAdapter.ItemDescriptor(string(row,"item","$"),string(row,"components","$"));
         return new AssistanceRuntimeAdapter.Wait(source,item,number(row,"minimumStock","$"),string(row,"inventoryRevision","$"),
-                DialogueSnapshot.restore(InteractionCodec.canonical(object(row,"dialogue","$"))));
+                DialogueSnapshot.restore(assistanceText(list(row,"dialogue",16))));
+    }
+
+    // The A codec has no null token. Preserve the strict C payload as bounded UTF-8 bytes.
+    private static List<String> assistanceChunks(String text) {
+        String encoded = Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+        var chunks = new ArrayList<String>();
+        for (int i=0;i<encoded.length();i+=768) chunks.add(encoded.substring(i,Math.min(i+768,encoded.length())));
+        if (chunks.size()>16) throw new IllegalArgumentException("Assistance journal row limit");
+        return List.copyOf(chunks);
+    }
+    private static String assistanceText(List<?> values) {
+        var joined = new StringBuilder();
+        for (Object value:values) {
+            if (!(value instanceof String text) || text.isEmpty() || text.length()>768)
+                throw new IllegalArgumentException("Invalid assistance dialogue chunk");
+            joined.append(text);
+        }
+        String decoded = new String(Base64.getDecoder().decode(joined.toString()),StandardCharsets.UTF_8);
+        if (!assistanceChunks(decoded).equals(values)) throw new IllegalArgumentException("Noncanonical assistance dialogue bytes");
+        return decoded;
     }
     static Allocation allocation(Map<String,Object> row) throws StrictJson.Invalid {
         fields(row,Set.of("kind","schema","id","producer","attempt","receipt","demand","quantity"),Set.of("item"));

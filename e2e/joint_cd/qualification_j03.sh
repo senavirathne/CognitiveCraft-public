@@ -30,7 +30,20 @@ for cc_module in core providers fabric; do
     cp -a "$cc_module/build/test-results/test/binary" "$J03_ROOT/module-xml/$cc_module/"
   fi
 done
-if [ "$build_result" -ne 0 ]; then exit "$build_result"; fi
+
+if [ "$build_result" -ne 0 ]; then
+  python3 - "$J03_ROOT" <<'PY'
+from pathlib import Path
+import sys
+from xml.etree import ElementTree as ET
+for path in Path(sys.argv[1]).glob("module-xml/*/TEST-*.xml"):
+    for case in ET.parse(path).getroot().findall("testcase"):
+        for failed in case.findall("failure") + case.findall("error"):
+            print(case.get("classname"), case.get("name"), failed.get("message"))
+            print((failed.text or "")[:5000])
+PY
+  exit "$build_result"
+fi
 sha256sum fabric/build/libs/ai-villages-0.1.0.jar | tee "$J03_ROOT/release.sha256"
 python3 e2e/runtime.py prepare 2>&1 | tee "$J03_ROOT/sdk-prepare.log"
 python3 e2e/runtime.py compile 2>&1 | tee "$J03_ROOT/driver-compile.log"

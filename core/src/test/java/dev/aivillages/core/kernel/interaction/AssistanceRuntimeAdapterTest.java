@@ -66,7 +66,7 @@ final class AssistanceRuntimeAdapterTest {
         assertNotNull(review);
         assertTrue(review.resumes());
         assertTrue(AssistanceRuntimeAdapter.allows(root,review,proposal,f.limits,1100));
-        assertFalse(AssistanceRuntimeAdapter.allows(root,review,proposal,new Budgets.Limits(Map.of(),f.limits.deadlineEpochMillis()),1100));
+        assertFalse(AssistanceRuntimeAdapter.allows(root,review,proposal,new Budgets.Limits(Map.of(Budgets.Kind.TRAVEL_BLOCKS,0L),f.limits.deadlineEpochMillis()),1100));
         var changed=new ActivityRuntime.Proposal(proposal.version(),proposal.id(),proposal.root(),proposal.expected(),proposal.token(),
                 proposal.request(),proposal.artifact(),proposal.choice(),proposal.quantities(),
                 new Budgets.Limits(proposal.allowance().maxima(),proposal.allowance().deadlineEpochMillis()+1),

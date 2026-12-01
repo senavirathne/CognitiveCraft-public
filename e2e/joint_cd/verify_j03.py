@@ -1,4 +1,5 @@
 """Reconcile the independent native, Job journal, saved inventory and connected-client evidence."""
+import base64
 from collections import Counter
 import json
 import os
@@ -24,6 +25,13 @@ def job(file):
             and h["sha256"]==digest(b"".join(lines[1:])),"Invalid original Jobs envelope")
     r = json.loads(lines[1])
     require(r["kind"]=="job" and r["schema"]==5 and r["id"]==r["submission"],"Original Job row differs")
+
+    parts = r["assistance"]["dialogue"]
+    encoded = "".join(parts)
+    data = base64.b64decode(encoded,validate=True)
+    require(parts==[encoded[i:i+768] for i in range(0,len(encoded),768)]
+            and base64.b64encode(data).decode()==encoded and len(parts)<=16,"Invalid preserved C dialogue encoding")
+    r["assistance"]["dialogue"] = json.loads(data)
     return h["world"],r
 
 
