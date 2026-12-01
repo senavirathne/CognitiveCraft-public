@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "$J03_ROOT"
+python3 - <<'PY'
+from pathlib import Path
+for name in ("run_j03.py", "player_assistance_client.py", "verify_j03.py"):
+    path = Path("e2e/joint_cd") / name
+    compile(path.read_bytes(), str(path), "exec")
+PY
 python3 - <<'PY' | tee "$J03_ROOT/request.log"
 import json
 from pathlib import Path

@@ -131,7 +131,7 @@ def connected(root,events,plan):
     players=[json_lines(root/"clients"/name/"events.jsonl") for name in ("PlayerA","PlayerB")]
     require(len({ids[k] for k in ("player","other","citizen","entity","storage")})==5
             and all(any(e["kind"]=="play" and e["data"]["uuid"]==principal for e in raw)
-                    for raw,principal in zip(players,(ids["player"],ids["other"])),"Actual separate client principals required")
+                    for raw,principal in zip(players,(ids["player"],ids["other"]))),"Actual separate client principals required")
     worlds=[job(root/(label+"-jobs.jsonl")) for label in plan["client_frames"]]
     world,waiting=worlds[0]
     final=worlds[-1][1]
