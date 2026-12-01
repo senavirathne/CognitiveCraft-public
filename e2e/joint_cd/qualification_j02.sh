@@ -15,17 +15,21 @@ python3 e2e/joint_cd/prerequisites.py --stage J02 --require-qualified-a10-i00-c0
 python3 e2e/joint_cd/contracts/verify_contract.py --contract e2e/joint_cd/contracts | tee "$J02_ROOT/contracts.log"
 python3 e2e/joint_cd/docs_check.py --stage J02 --docs-root "$J00_DOCS" --materialize | tee "$J02_ROOT/docs-input.log"
 python3 e2e/joint_cd/ownership.py --stage J02 --docs-root "$J00_DOCS" | tee "$J02_ROOT/pre-build-audit.log"
+build_result=0
 bash gradlew --no-daemon --stacktrace --no-build-cache \
   -I e2e/parallel_d/native/fixture.init.gradle \
   -I e2e/joint_cd/native/fixture.init.gradle \
   -I e2e/joint_cd/native/j02/fixture.init.gradle \
   :core:test :providers:test :fabric:test :fabric:build :fabric:gameTestJar :fabric:parallelDNativeJar \
-  :fabric:jointCdNativeJar :fabric:jointCdLogisticsNativeJar 2>&1 | tee "$J02_ROOT/gradle.log"
+  :fabric:jointCdNativeJar :fabric:jointCdLogisticsNativeJar 2>&1 | tee "$J02_ROOT/gradle.log" || build_result=$?
 for cc_module in core providers fabric; do
   mkdir -p "$J02_ROOT/module-xml/$cc_module"
-  cp "$cc_module/build/test-results/test"/TEST-*.xml "$J02_ROOT/module-xml/$cc_module/"
-  cp -a "$cc_module/build/test-results/test/binary" "$J02_ROOT/module-xml/$cc_module/"
+  if compgen -G "$cc_module/build/test-results/test/TEST-*.xml" > /dev/null; then
+    cp "$cc_module/build/test-results/test"/TEST-*.xml "$J02_ROOT/module-xml/$cc_module/"
+    cp -a "$cc_module/build/test-results/test/binary" "$J02_ROOT/module-xml/$cc_module/"
+  fi
 done
+if [ "$build_result" -ne 0 ]; then exit "$build_result"; fi
 sha256sum fabric/build/libs/ai-villages-0.1.0.jar > "$J02_ROOT/release.sha256"
 python3 e2e/runtime.py prepare 2>&1 | tee "$J02_ROOT/sdk-prepare.log"
 python3 e2e/runtime.py compile 2>&1 | tee "$J02_ROOT/driver-compile.log"

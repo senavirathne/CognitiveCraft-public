@@ -82,23 +82,31 @@ public record LogisticsInvocation(Mode mode, long actorGeneration, int maxTicks,
         data.put("mode", mode.name());
         data.put("actorGeneration", actorGeneration);
         data.put("maxTicks", (long) maxTicks);
-        data.put("captured", captured == null ? null : Map.of("x", captured.x, "y", captured.y, "z", captured.z));
-        data.put("source", endpoint(source));
-        data.put("destination", endpoint(destination));
-        data.put("recipient", recipient == null ? null : Map.of("citizen", recipient.citizenId().toString(),
+        if (captured != null) data.put("captured", Map.of("x", captured.x, "y", captured.y, "z", captured.z));
+        if (source != null) data.put("source", endpoint(source));
+        if (destination != null) data.put("destination", endpoint(destination));
+        if (recipient != null) data.put("recipient", Map.of("citizen", recipient.citizenId().toString(),
                 "entity", recipient.entityId().toString(), "dimension", recipient.dimension()));
         data.put("recipientGeneration", recipientGeneration);
-        data.put("item", item);
-        data.put("fingerprint", fingerprint);
+        if (item != null) data.put("item", item);
+        if (fingerprint != null) data.put("fingerprint", fingerprint);
         return data;
     }
     private static Object endpoint(Endpoint ref) {
-        return ref == null ? null : Map.of("storage", ref.storage.toString(), "generation", ref.generation);
+        return Map.of("storage", ref.storage.toString(), "generation", ref.generation);
     }
     static LogisticsInvocation read(Map<String,Object> row) throws StrictJson.Invalid {
-        Outcomes.exact(row, "type", "version", "mode", "actorGeneration", "maxTicks", "captured",
-                "source", "destination", "recipient", "recipientGeneration", "item", "fingerprint");
         if (Outcomes.number(row, "version", "$") != 1) throw new StrictJson.Invalid("$.version", "UNKNOWN_LOGISTICS_VERSION");
+        var mode = Mode.valueOf(Outcomes.string(row, "mode", "$"));
+        var required = new java.util.ArrayList<>(List.of("type", "version", "mode", "actorGeneration", "maxTicks", "recipientGeneration"));
+        if (mode == Mode.COME) required.add("captured");
+        if (!mode.movesOnly()) required.addAll(List.of("item", "fingerprint"));
+        if (mode == Mode.TRANSFER_EXISTING) required.addAll(List.of("source", "destination"));
+        if (mode == Mode.HANDOFF) {
+            required.add("recipient");
+            if (row.containsKey("source")) required.add("source");
+        }
+        Outcomes.exact(row, required.toArray(String[]::new));
         Target target = null;
         if (row.get("captured") != null) {
             var data = Outcomes.object(row, "captured", "$");
@@ -111,7 +119,7 @@ public record LogisticsInvocation(Mode mode, long actorGeneration, int maxTicks,
             Outcomes.exact(data, "citizen", "entity", "dimension");
             recipient = new ActorRef(id(data, "citizen"), id(data, "entity"), Outcomes.string(data, "dimension", "$"));
         }
-        return new LogisticsInvocation(Mode.valueOf(Outcomes.string(row, "mode", "$")),
+        return new LogisticsInvocation(mode,
                 Outcomes.number(row, "actorGeneration", "$"), Math.toIntExact(Outcomes.number(row, "maxTicks", "$")),
                 target, readEndpoint(row, "source"), readEndpoint(row, "destination"), recipient,
                 Outcomes.number(row, "recipientGeneration", "$"),
