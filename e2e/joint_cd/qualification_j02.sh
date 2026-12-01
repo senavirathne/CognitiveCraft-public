@@ -30,7 +30,11 @@ with ZipFile(path) as archive:
                 counts[(module, "fail" if case.find("failure") is not None or case.find("error") is not None else "pass")] += 1
     print("Module XML counts:", dict(counts))
     for name in ("identity.json", "release.sha256", "gametest/exit.json", "gametest/native-results.xml",
-                 "gametest/native.jsonl", "gametest/stdout.log", "client-candidate.log",
+                 "gametest/native.jsonl", "gametest/jobs.jsonl", "gametest/phases.jsonl",
+                 "gametest/leases.jsonl", "gametest/stdout.log", "client-candidate.log",
+                 "client-candidate/clients/PlayerB/events.jsonl",
+                 "client-candidate/server/game/world/data/cognitivecraft/jobs/v1/state.jsonl",
+                 "client-candidate/server/game/world/data/cognitivecraft/recipe-evidence/phases.jsonl",
                  "client-candidate/docker.log", "client-candidate/server/stdout.log",
                  "client-candidate/server/game/logs/latest.log", "client-candidate/supervisor.jsonl",
                  "client-candidate/withdrawn.json", "d-regression/exit.json",
@@ -40,6 +44,18 @@ with ZipFile(path) as archive:
             continue
         text = archive.read(key).decode(errors="replace")
         lines = text.splitlines()
+        if name == "gametest/stdout.log":
+            lines = [line for line in lines if not re.search(r"INFO\]: \[[+_X]+\]", line)]
+        if name.endswith("events.jsonl"):
+            lines = [line for line in lines if 'Logistics' in line or 'Citizen unavailable' in line]
+        if name.endswith(("jobs.jsonl", "state.jsonl", "leases.jsonl")):
+            compact = []
+            for line in lines:
+                row = json.loads(line)
+                compact.append({key: row[key] for key in ("kind","id","world","state","reason","resource","owner","revision","generation","expires","granted","usage","cancellationOutcome") if key in row} |
+                               {"native_attempts": [{k: a.get(k) for k in ("id","worker","effects","uncertain","usage","terminal")}
+                                                     for a in row.get("attempts",[])]})
+            lines = [json.dumps(row,separators=(",",":")) for row in compact]
         if name.endswith("supervisor.jsonl"):
             lines = [line for line in lines if any(tag in line for tag in ('"kind": "command"', '"kind": "fixture-setup"', 'status'))]
         if name.endswith("withdrawn.json"):
