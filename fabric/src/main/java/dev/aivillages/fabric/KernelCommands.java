@@ -63,6 +63,7 @@ final class KernelCommands {
     private void attachCommands(LiteralArgumentBuilder<CommandSourceStack> root) {
         var kernel = literal("kernel");
         kernel.then(storageCommands());
+        if (KernelSession.nativeLogisticsEnabled()) kernel.then(logisticsCommands());
         kernel.then(literal("activities").executes(c -> safe(c, (ctx, session) -> {
             tell(ctx, "activities=" + session.activities(ctx.getSource().getPlayerOrException(), 0, 4)); return 1;
         })).then(argument("offset", IntegerArgumentType.integer(0,JobHistory.JOBS+64)).executes(c -> safe(c, (ctx, session) -> {
@@ -383,6 +384,51 @@ final class KernelCommands {
                             .whenComplete((v,f)->tell(ctx,f==null?"blueprint-job="+v.job().id()+" state="+v.job().state()+" allocated="+v.allocated()+" currentlyAllocated="+v.currentlyAllocated()+" report="+v.report():"Denied or unavailable blueprint status"));return 1;
                 }))));
         root.then(kernel);
+    }
+
+    private LiteralArgumentBuilder<CommandSourceStack> logisticsCommands() {
+        var root = literal("logistics");
+        root.then(literal("status").then(argument("job-id", StringArgumentType.word())
+                .executes(c -> safe(c, (ctx, session) -> {
+                    tell(ctx, session.logisticsStatus(ctx.getSource().getPlayerOrException(), uuid(ctx, "job-id")));
+                    return 1;
+                }))));
+        for (var mode : dev.aivillages.core.kernel.LogisticsInvocation.Mode.values()) {
+            var actor = argument("actor-id", StringArgumentType.word()).suggests(this::suggestCitizenIds);
+            switch (mode) {
+                case COME -> actor.executes(c -> logistics(c, mode, 600, null, null, null));
+                case FOLLOW -> actor.then(argument("ticks", IntegerArgumentType.integer(1,1200))
+                        .executes(c -> logistics(c, mode, IntegerArgumentType.getInteger(c,"ticks"), null, null, null)));
+                case TRANSFER_EXISTING -> actor.then(argument("source-id", StringArgumentType.word())
+                        .then(argument("destination-id", StringArgumentType.word()).then(logisticsItem(mode, true, true, false))));
+                case HANDOFF -> actor.then(argument("recipient-id", StringArgumentType.word())
+                        .then(logisticsItem(mode, false, false, true)).then(literal("from")
+                                .then(argument("source-id", StringArgumentType.word()).then(logisticsItem(mode, true, false, true)))));
+            }
+            root.then(literal(mode.name().toLowerCase(Locale.ROOT).replace('_','-'))
+                    .then(argument("proposal-id", StringArgumentType.word()).then(actor)));
+        }
+        return root;
+    }
+
+    private ArgumentBuilder<CommandSourceStack, ?> logisticsItem(dev.aivillages.core.kernel.LogisticsInvocation.Mode mode,
+            boolean source, boolean destination, boolean recipient) {
+        return argument("item", StringArgumentType.string()).then(argument("quantity", IntegerArgumentType.integer(1,64))
+                .executes(c -> logistics(c, mode, 1200, source ? uuid(c,"source-id") : null,
+                        destination ? uuid(c,"destination-id") : null, recipient ? uuid(c,"recipient-id") : null)));
+    }
+
+    private int logistics(CommandContext<CommandSourceStack> context, dev.aivillages.core.kernel.LogisticsInvocation.Mode mode,
+            int ticks, UUID source, UUID destination, UUID recipient) throws CommandSyntaxException {
+        return safe(context, (c, session) -> {
+            var change = session.submitLogistics(c.getSource().getPlayerOrException(), uuid(c,"proposal-id"), mode,
+                    uuid(c,"actor-id"), ticks, source, destination, recipient,
+                    mode.movesOnly() ? null : StringArgumentType.getString(c,"item"),
+                    mode.movesOnly() ? 1 : IntegerArgumentType.getInteger(c,"quantity"));
+            tell(c, "Logistics admitted=" + change.accepted() + " job=" + (change.job() == null ? "-" : change.job().id())
+                    + " reason=" + change.reason());
+            return change.accepted() ? 1 : 0;
+        });
     }
 
     private LiteralArgumentBuilder<CommandSourceStack> storageCommands() {

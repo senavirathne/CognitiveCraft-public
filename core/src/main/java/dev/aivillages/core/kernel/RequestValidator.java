@@ -99,6 +99,14 @@ public final class RequestValidator {
                     || !environment.loaded(((AreaValue)values.get("acquisition")).value(),observation)
                     || !environment.available(((ContainerValue)values.get("destination")).value(),observation))return invalid("$.arguments");
         }
+        if (spec.completion() == Completion.NATIVE_LOGISTICS_SERVICE) {
+            if (!LogisticsInvocation.spec(input.capability()).filter(spec::equals).isPresent() || !LogisticsInvocation.valid(input))
+                return invalid("$.arguments");
+            var actor = ((ActorValue) values.get("actor")).value();
+            var log = LogisticsInvocation.of(input);
+            if (!actor.dimension().equals(observation.dimension()) || !environment.enrolled(actor, context)
+                    || log.recipient() != null && !environment.enrolled(log.recipient(), context)) return invalid("$.arguments.actor");
+        }
         return new Accepted(new ValidatedRequest(input, context, observation));
     }
 

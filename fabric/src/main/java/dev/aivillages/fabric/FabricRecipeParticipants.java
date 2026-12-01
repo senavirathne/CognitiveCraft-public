@@ -62,6 +62,22 @@ final class FabricRecipeParticipants {
         }
         return List.copyOf(result);
     }
+    List<Capture> logistics(ActorRef carrier, ActorRef recipient, List<ContainerRef> storage) {
+        List<Capture> result = new ArrayList<>();
+        for (var actor : recipient == null ? List.of(carrier) : List.of(carrier, recipient)) {
+            var villager = world.recipeActor(actor);
+            if (villager == null) throw new IllegalStateException("Logistics participant unavailable");
+            result.add(capture(actorAddress(actor), null, (DepositParticipant) villager, villager.getInventory(), true));
+        }
+        for (var ref : storage) {
+            var current = container(ref, true);
+            if (!(current instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity nativeStorage)
+                    || nativeStorage.isLocked() || nativeStorage.getLootTable() != null || nativeStorage.isRemoved())
+                throw new IllegalStateException("Current native storage participant required");
+            result.add(capture(chestAddress(ref), ref, (DepositParticipant) current, current, true));
+        }
+        return List.copyOf(result);
+    }
     /** Read the original delivery address and persist its incarnation with the native chunk on save. */
     Capture deliveryTarget(ContainerRef ref, boolean track) {
         var current = container(ref);
@@ -70,7 +86,8 @@ final class FabricRecipeParticipants {
         if (track) level.getChunkSource().getChunkNow(ref.x() >> 4, ref.z() >> 4).markUnsaved();
         return snapshot;
     }
-    private BaseContainerBlockEntity container(ContainerRef ref) {
+    private BaseContainerBlockEntity container(ContainerRef ref) { return container(ref, false); }
+    private BaseContainerBlockEntity container(ContainerRef ref, boolean registeredTopology) {
         if(!level.dimension().identifier().toString().equals(ref.dimension()))return null;
         var pos=new BlockPos(ref.x(),ref.y(),ref.z());
         var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
@@ -78,7 +95,7 @@ final class FabricRecipeParticipants {
         var state=chunk.getBlockState(pos);
         var entity=chunk.getBlockEntities().get(pos);
         if(state.is(Blocks.BARREL) && entity instanceof BarrelBlockEntity barrel)return barrel;
-        return state.is(Blocks.CHEST) && state.getValue(ChestBlock.TYPE)==ChestType.SINGLE
+        return state.is(Blocks.CHEST) && (registeredTopology || state.getValue(ChestBlock.TYPE)==ChestType.SINGLE)
                 && entity instanceof ChestBlockEntity chest?chest:null;
     }
     private Capture capture(String address,ContainerRef ref,DepositParticipant participant,Container inventory,boolean track) {

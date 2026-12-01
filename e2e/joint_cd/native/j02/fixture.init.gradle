@@ -1,0 +1,20 @@
+gradle.projectsEvaluated {
+    def fabric = gradle.rootProject.project(':fabric')
+    def root = gradle.rootProject.projectDir
+    def compiled = fabric.tasks.register('compileJointCdLogisticsNative', JavaCompile) {
+        source = fileTree(new File(root, 'e2e/joint_cd/native/j02/java')) { include '**/*.java' }
+        classpath = fabric.sourceSets.gameTest.compileClasspath
+        destinationDirectory = new File(root, 'build/joint-cd-logistics-native/classes')
+        options.release = 25
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-proc:none']
+        dependsOn fabric.tasks.named('classes')
+    }
+    fabric.tasks.register('jointCdLogisticsNativeJar', Jar) {
+        dependsOn compiled
+        archiveFileName = 'joint-cd-logistics-fixtures.jar'
+        destinationDirectory = new File(root, 'build/joint-cd-logistics-native')
+        from compiled.flatMap { it.destinationDirectory }
+        from new File(root, 'e2e/joint_cd/native/j02/resources')
+    }
+}

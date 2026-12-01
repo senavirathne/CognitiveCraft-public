@@ -119,6 +119,11 @@ public final class KernelSession implements AutoCloseable {
     private JobLifecycleStore jobs;
     private OrganizationRegistry organizations;
     private StorageRegistration storageRegistration;
+    private FabricLogisticsRuntime logistics;
+    private final boolean logisticsEnabled = nativeLogisticsEnabled();
+    static boolean nativeLogisticsEnabled() {
+        return "true".equalsIgnoreCase(System.getenv().getOrDefault("COGNITIVECRAFT_NATIVE_LOGISTICS", "false"));
+    }
     private final boolean storageRegistrationEnabled = "true".equalsIgnoreCase(
             System.getenv().getOrDefault("COGNITIVECRAFT_STORAGE_REGISTRATION", "false"));
     private MandateRegistry mandates;
@@ -258,9 +263,9 @@ public final class KernelSession implements AutoCloseable {
                     throw new IllegalStateException("Bootstrap compatibility migration: " + migration.status());
                 jobs = JobJournal.open(world, journal.state().worldId());
                 leases = ResourceLeaseJournal.open(world, journal.state().worldId());
-                if(depositEvidenceEnabled || DepositJournal.exists(world) || NativeRecipeJournal.exists(world))
+                if(depositEvidenceEnabled || logisticsEnabled || DepositJournal.exists(world) || NativeRecipeJournal.exists(world))
                     deposits=DepositJournal.open(world,journal.state().worldId());
-                if(exactProductionEnabled || NativeRecipeJournal.exists(world))
+                if(exactProductionEnabled || logisticsEnabled || NativeRecipeJournal.exists(world))
                     exactRecipes=NativeRecipeJournal.open(world,journal.state().worldId());
                 if(harvestEvidenceEnabled || pickupEvidenceEnabled || PickupJournal.exists(world) || HarvestJournal.exists(world))
                     harvests=HarvestJournal.open(world,journal.state().worldId());
@@ -493,6 +498,7 @@ public final class KernelSession implements AutoCloseable {
         prerequisites.tick();
         dispatchGateway.tick();
         stagingTransfers.tick();
+        if (executionClockRunning && !server.tickRateManager().isFrozen()) dispatcher.stepNativeLogistics();
         recoveredOwners.step();
         if(activityCheckpoints!=null)activityCheckpoints.step();
         if(productionActivities!=null)productionActivities.step(this::activitySettled);
@@ -525,6 +531,7 @@ public final class KernelSession implements AutoCloseable {
                     catch (Exception failed) { throw new IllegalStateException(failed); }
                 }, worker), CitizenRegistry.privateAddresses(), clock, loaded.identityReadOnly());
         CapabilityCatalog capabilities = PlanningGoals.catalog();
+        CapabilityCatalog executionCapabilities = logisticsEnabled ? LogisticsInvocation.catalog(capabilities) : capabilities;
         var primitives = diagnosticPrimitives();
         var repository = loaded.repository();
         var staging = new ResearchAdmissionController.TrialArtifacts(repository);
@@ -567,6 +574,7 @@ public final class KernelSession implements AutoCloseable {
                 new SurvivalGateway.Limits(8, 512, 64, 16, 256, 1, 200, 32), clock);
         observationSource = gateway.observationSource();
         gateway.observationSink(loaded.knowledgeService()::offer);
+        var leaseWorld = new FabricResourceLeaseWorld(server);
         leases = new ResourceLeaseService(loaded.initialLeases(), (expected, next) ->
                 CompletableFuture.supplyAsync(() -> {
                     try { return loaded.leases().replace(expected, next); }
@@ -579,7 +587,10 @@ public final class KernelSession implements AutoCloseable {
                         return new JobLeaseOwners(jobs,clock).stopPending(owner,caller);
                     }
                 },
-                new FabricResourceLeaseWorld(server), ResourceLeases.Settings.production(),
+                (resource, owner) -> {
+                    var observed = logistics == null ? null : logistics.leaseObservation(resource, owner);
+                    return observed == null ? leaseWorld.observe(resource, owner) : observed;
+                }, ResourceLeases.Settings.production(),
                 () -> server.overworld().getGameTime(), clock, loaded.leasesReadOnly());
         if(loaded.history()!=null) {
             leaseArchive=new LeaseArchive(leases,loaded.history(),historyService,
@@ -657,7 +668,7 @@ public final class KernelSession implements AutoCloseable {
                     try { return loaded.jobs().replace(expected, next); }
                     catch (Exception failure) { throw new IllegalStateException(failure); }
                 }, worker), JobLifecycleStore.privateJobs(control::controls),
-                cancellation -> controller.observeJobCancellation(cancellation), capabilities, environment,
+                cancellation -> controller.observeJobCancellation(cancellation), executionCapabilities, environment,
                 clock, Jobs.Settings.defaults(), loaded.jobsReadOnly());
         jobs.requireExplicitReassignment();
         if(loaded.deposits()!=null) {
@@ -854,6 +865,11 @@ public final class KernelSession implements AutoCloseable {
                 WorkerDispatcher.leasedClaims(dispatchGateway),
                 job->ResourceDelivery.isDelivery(job.request().request().capability()) && dispatchableSubmission(job),clock,()->server.overworld().getGameTime(),
                 WorkerDispatcher.Settings.production());
+        if (logisticsEnabled && loaded.exactRecipes() != null) {
+            logistics = new FabricLogisticsRuntime(server, jobs, citizens, leases, loaded.exactRecipes(),
+                    this::storageRegistration, worker, clock);
+            dispatcher.nativeLogistics(logistics);
+        }
         dispatcher.jobResolver((job,request,observation)->{
             var scoped=resolver.withEligibility(access.policyForJob(job.id()));
             if(productionActivities!=null && job.activity()!=null && job.activity().current().exactChoice())
@@ -1152,6 +1168,34 @@ public final class KernelSession implements AutoCloseable {
     public GoalPlanner.View reusePlanningTemplate(UUID parent,UUID template,TrustedContext caller){ready();return planner.reuse(parent,template,caller);}
     private boolean controls(ActorRef actor, TrustedContext context) {
         return citizens != null && citizens.controls(actor, context);
+    }
+
+    private FabricLogisticsRuntime nativeLogistics() {
+        ready();
+        if (logistics == null) throw new IllegalStateException("Native logistics is unavailable for this world");
+        return logistics;
+    }
+
+    Jobs.Change submitLogistics(ServerPlayer player, UUID proposal, LogisticsInvocation.Mode mode,
+            UUID actor, int ticks, UUID source, UUID destination, UUID recipient, String item, int quantity) {
+        return nativeLogistics().submit(player, caller(player), proposal, mode, actor, ticks, source, destination,
+                recipient, item, quantity);
+    }
+
+    String logisticsStatus(ServerPlayer player, UUID root) {
+        return nativeLogistics().status(jobs.query(root, caller(player)));
+    }
+
+    /** Respect the original durable reservation after an interrupted attempt or process change. */
+    boolean logisticsCustodyHeld(UUID entity, UUID run) {
+        if (jobs == null) return false;
+        return jobs.snapshot().jobs().stream().anyMatch(job -> {
+            var invocation = LogisticsInvocation.of(job.request().request());
+            var attempt = job.current();
+            return invocation != null && attempt != null && attempt.open() && !attempt.id().equals(run)
+                    && (job.responsible().entityId().equals(entity)
+                        || invocation.recipient() != null && invocation.recipient().entityId().equals(entity));
+        });
     }
 
     StorageRegistration storageRegistration() {
@@ -1992,6 +2036,7 @@ public final class KernelSession implements AutoCloseable {
         return true;
     }
     private boolean dispatchableSubmission(Jobs.Job job) {
+        if (LogisticsInvocation.registered(job.request().request().capability())) return false;
         if(job.activity()!=null && !activityRuntimeEnabled)return false;
         if(job.activity()!=null && job.activity().production()!=null && productionActivities==null)return false;
         if(stagingSubmissions.containsKey(job.submissionId()))return false;

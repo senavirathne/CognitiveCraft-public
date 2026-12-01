@@ -160,6 +160,17 @@ public final class GatewayPrimitives implements PrimitiveCatalog {
         return Arrays.stream(Operation.values()).map(Operation::signature)
                 .filter(signature -> signature.id().equals(id) && signature.version() == version).findFirst();
     }
+    static PrimitiveSignature logistics(LogisticsInvocation.Mode mode) {
+        var spec = mode.spec();
+        String id = "cognitivecraft:native_" + spec.id().name().substring("cognitivecraft:".length());
+        return new PrimitiveSignature(id, spec.id().version(), sha256(id + ":1:actor,amount,logistics:bool"),
+                spec.parameters(), spec.resultType(), spec.effects());
+    }
+    static PrimitiveCatalog logisticsCatalog() {
+        return (id, version) -> Arrays.stream(LogisticsInvocation.Mode.values()).map(GatewayPrimitives::logistics)
+                .filter(signature -> signature.id().equals(id) && signature.version() == version).findFirst()
+                .or(() -> instance().find(id, version));
+    }
     public List<PrimitiveSignature> all() { return List.copyOf(signatures.values()); }
     private static Parameter actor() { return new Parameter("actor", Type.ACTOR, 0, 0); }
     private static Parameter coordinate(String name) {

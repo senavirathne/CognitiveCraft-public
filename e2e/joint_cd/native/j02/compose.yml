@@ -1,0 +1,4 @@
+services:
+  minecraft:
+    environment:
+      COGNITIVECRAFT_NATIVE_LOGISTICS: ${CC_J02_NATIVE_LOGISTICS:?Set the isolated J02 mode}

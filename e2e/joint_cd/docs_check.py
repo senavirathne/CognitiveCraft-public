@@ -8,7 +8,7 @@ import posixpath
 import re
 import shutil
 
-from prerequisites import HERE, ROOT, read, require, text, validate_j01
+from prerequisites import HERE, ROOT, read, require, text, validate_j01, validate_j02
 
 PREFIX = "docs/implementation"
 OWNED = PREFIX + "/joint-cd"
@@ -54,13 +54,16 @@ def resolve(snapshot, path):
 
 
 def validated_snapshot(stage="J00"):
-    path = HERE / "j01-docs-snapshot.json" if stage == "J01" else SNAPSHOT
+    path = HERE / (stage.lower() + "-docs-snapshot.json") if stage != "J00" else SNAPSHOT
     snapshot = read(path)
     require(path.stat().st_size <= 512_000, "Documentation proof exceeds its bound.")
     commit_object(snapshot["commit"])
     if stage == "J01":
         require(snapshot["commit"]["parents"] == [validate_j01()["docs_sha"]],
                 "J01 documentation did not start at the exact qualified J00 handoff.")
+    if stage == "J02":
+        require(snapshot["commit"]["parents"] == [validate_j02()["docs_sha"]],
+                "J02 documentation did not start at the exact qualified J01 handoff.")
     for sha, entries in snapshot["trees"].items():
         require(git_object("tree", tree_object(entries)) == sha, "Documentation tree identity mismatch: " + sha)
     for name, content in snapshot["files"].items():
@@ -109,7 +112,7 @@ def audit(root, materialize=False, stage="J00"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs-root", type=Path, required=True)
-    parser.add_argument("--stage", choices=("J00", "J01"), required=True)
+    parser.add_argument("--stage", choices=("J00", "J01", "J02"), required=True)
     parser.add_argument("--owned-prefix", choices=(OWNED,), default=OWNED)
     parser.add_argument("--materialize", action="store_true")
     args = parser.parse_args()

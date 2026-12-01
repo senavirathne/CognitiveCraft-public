@@ -88,7 +88,7 @@ public final class StorageRegistration implements AutoCloseable {
 
     public enum Type { CHEST, BARREL, ANY }
     private record Actor(ServerPlayer player, TrustedContext scope, Caller caller) { }
-    private record NativeAccess(ServerPlayer player, UUID storage) { }
+    private record NativeAccess(ServerPlayer player, Set<UUID> storage) { }
 
     private final MinecraftServer server;
     private final StorageMetadataStore store;
@@ -363,15 +363,77 @@ public final class StorageRegistration implements AutoCloseable {
     private StorageIncarnationAdapter adapter(ServerLevel level) {
         return adapters.computeIfAbsent(level, key -> new StorageIncarnationAdapter(key, store.snapshot().world(),
                 (action, world, storage, pos) -> nativeAccess != null && world.equals(store.snapshot().world())
-                        && nativeAccess.storage().equals(storage) && StorageSelection.permits(nativeAccess.player(), key, pos)));
+                        && nativeAccess.storage().contains(storage) && StorageSelection.permits(nativeAccess.player(), key, pos)));
     }
 
     private <T> T nativeCall(Actor actor, UUID storage, Supplier<T> action) {
+        return nativeCall(actor, Set.of(storage), action);
+    }
+    private <T> T nativeCall(Actor actor, Set<UUID> storage, Supplier<T> action) {
         if (nativeAccess != null || !server.isSameThread() || !current(actor))
             throw new SecurityException("No current native storage authority");
         nativeAccess = new NativeAccess(actor.player(), storage);
         try { return action.get(); }
         finally { nativeAccess = null; }
+    }
+
+    /** Server-side read and transfer port limited to the original Job's explicit endpoints. */
+    public final class LogisticsAccess {
+        private final Actor caller;
+        private final net.minecraft.world.entity.npc.villager.Villager carrier;
+        private final StorageAccessPolicy.Scope scope;
+        private final Set<UUID> selected;
+        private final MinecraftStorageAdapter nativeStorage;
+
+        private LogisticsAccess(Actor caller, net.minecraft.world.entity.npc.villager.Villager carrier,
+                UUID citizen, Set<UUID> selected) {
+            this.caller = caller;
+            this.carrier = carrier;
+            this.selected = Set.copyOf(selected);
+            if (selected.size() > 2) throw new IllegalArgumentException("Two explicit storage endpoints maximum");
+            var context = caller.scope();
+            var level = caller.player().level();
+            scope = new StorageAccessPolicy.Scope(context.scope().worldId(), context.scope().domainId(),
+                    context.principal().id(), citizen);
+            var identities = StorageRegistration.this.adapter(level);
+            var policy = new StorageAccessPolicy(store::snapshot, memberships,
+                    (requested, owner) -> new StorageAccessPolicy.Control(scope, owner, store.snapshot().revision(),
+                            true, scope.equals(requested) && controls.test(context, owner), SHAREABLE),
+                    (requested, target, operation, tick) -> {
+                        var snapshot = store.snapshot();
+                        boolean eligible = scope.equals(requested) && this.selected.contains(target.id())
+                                && StorageRegistration.this.current(caller) && !store.readOnly()
+                                && snapshot.records().get(target.id()) == target
+                                && identities.resolve(target.id()).filter(binding -> binding.generation() == target.generation()
+                                    && binding.topology().members().stream().allMatch(member ->
+                                        permitted(level, new net.minecraft.core.BlockPos(member.x(), member.y(), member.z())))).isPresent();
+                        return new StorageAccessPolicy.Protection(scope, target.id(), operation, snapshot.revision(),
+                                tick, target.generation(), eligible ? StorageAccessPolicy.Result.ALLOW : StorageAccessPolicy.Result.DENY);
+                    }, level::getGameTime);
+            nativeStorage = new MinecraftStorageAdapter(level, identities, store::snapshot, policy,
+                    (requested, storage, operation, member) -> scope.equals(requested) && this.selected.contains(storage)
+                            && permitted(level, member));
+        }
+
+        private boolean permitted(ServerLevel level, net.minecraft.core.BlockPos pos) {
+            return carrier.isAlive() && !carrier.isRemoved() && carrier.level() == level
+                    && StorageSelection.permits(caller.player(), level, pos) && level.mayInteract(carrier, pos);
+        }
+        public StorageAccessPolicy.Scope scope() { return scope; }
+        public MinecraftStorageAdapter adapter() { return nativeStorage; }
+        public <T> T current(Supplier<T> action) {
+            if (store.readOnly()) throw new SecurityException("Storage unavailable");
+            StorageRegistration.this.adapter(caller.player().level()).updateMetadata(store.snapshot());
+            return nativeCall(caller, selected, action);
+        }
+    }
+
+    public LogisticsAccess logistics(ServerPlayer player, net.minecraft.world.entity.npc.villager.Villager carrier,
+            UUID citizen, Set<UUID> selected) {
+        var actor = actor(player);
+        if (carrier.level() != player.level() || !controls.test(actor.scope(), new Owner(OwnerKind.CITIZEN, citizen)))
+            throw new SecurityException("Current controlled carrier required");
+        return new LogisticsAccess(actor, carrier, citizen, selected);
     }
 
     private Actor actor(ServerPlayer player) {

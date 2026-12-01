@@ -24,6 +24,13 @@ public final class MinecraftNavigationAdapter {
         thread();Control control=admit(identity);if(!player.getUUID().equals(identity.principal()) || player.level()!=level || !player.isAlive())throw new SecurityException("authenticated same-level principal required");
         var goal=MobilityPolicy.come(identity,point(player.getX(),player.getY(),player.getZ()),level.getGameTime(),control.deadline(),control.remaining());return new Route(goal,null,null,null);
     }
+    /** A captured the authenticated principal's position when it admitted the durable Job. */
+    public Route comeCaptured(Actor identity, Point captured) {
+        thread();
+        Control control = admit(identity);
+        return new Route(MobilityPolicy.come(identity, captured, level.getGameTime(), control.deadline(),
+                control.remaining()), null, null, null);
+    }
     /** One enrolled recipient and one captured position; no automatic name lookup or target following. */
     public Route recipient(Actor identity,StorageAccessPolicy.Scope scope,RecipientResolver.Bound endpoint){
         thread();Control control=admit(identity);
@@ -39,7 +46,17 @@ public final class MinecraftNavigationAdapter {
     public Route storage(Actor identity,StorageAccessPolicy.Scope scope,StorageResolver.Bound endpoint,StorageRegistry.Permission operation,MinecraftStorageAdapter storage){
         thread();Control control=admit(identity);Objects.requireNonNull(storage);
         if(!scope.world().equals(identity.world()) || !scope.principal().equals(identity.principal()) || !Objects.equals(scope.actorCitizen(),identity.citizen()) || !endpoint.current(scope))throw new SecurityException("current authorized bound storage required");
-        var binding=endpoint.binding();var check=storage.check(scope,endpoint.storageId(),operation,new ItemStack(Items.STONE));
+        return registeredStorage(identity, scope, endpoint.binding(), operation, storage);
+    }
+    /** Use an original explicit registry binding with the same native eligibility rechecks. */
+    public Route registeredStorage(Actor identity, StorageAccessPolicy.Scope scope, StorageBindingRules.Binding binding,
+            StorageRegistry.Permission operation, MinecraftStorageAdapter storage) {
+        thread();
+        Control control = admit(identity);
+        if (!scope.world().equals(identity.world()) || !scope.principal().equals(identity.principal())
+                || !Objects.equals(scope.actorCitizen(), identity.citizen()))
+            throw new SecurityException("Current registered storage authority required");
+        var check=storage.check(scope,binding.storage(),operation,new ItemStack(Items.STONE));
         if(!check.eligible() || !StorageBindingRules.currentEndpoint(binding,check.binding()))throw new SecurityException("current native eligibility required");
         var candidates=new ArrayList<Point>();for(var m:binding.topology().members())for(int[] d:List.of(new int[]{1,0},new int[]{-1,0},new int[]{0,1},new int[]{0,-1})){var p=point(m.x()+.5+d[0],m.y(),m.z()+.5+d[1]);if(!candidates.contains(p) && candidates.size()<control.remaining.maxCandidates())candidates.add(p);}
         Point safe=candidates.stream().filter(this::safe).findFirst().orElse(candidates.getFirst());
@@ -54,7 +71,8 @@ public final class MinecraftNavigationAdapter {
         public Goal goal(){return session.goal();}public MobilityObservation observation(){return session.observation();}
         public String diagnostic(){return diagnostic;}public int checkedChunks(){return checkedChunks;}public int pathNodes(){return pathNodes;}public double pathLength(){return pathLength;}
         /** Must be called by the exclusive native movement owner every tick. Repeated same-tick calls are inert. */
-        public MobilityObservation step(){thread();long now=level.getGameTime();if(session.observation().terminal())return session.observation();if(now==lastStep)return session.observation();if(lastStep>=0 && now-lastStep>1)return stop(Blocker.CLOCK_INVALID);lastStep=now;
+        public MobilityObservation step(){return step(java.util.function.BooleanSupplier::getAsBoolean);}
+        public MobilityObservation step(java.util.function.Predicate<java.util.function.BooleanSupplier> execute){thread();long now=level.getGameTime();if(session.observation().terminal())return session.observation();if(now==lastStep)return session.observation();if(lastStep>=0 && now-lastStep>1)return stop(Blocker.CLOCK_INVALID);lastStep=now;
             try{Actor identity=goal().actor();Control c=authority.observe(identity,now);
                 if(c==null || !nativeIdentity(identity))return stop(Blocker.IDENTITY_CHANGED);
                 if(!c.identity.equals(identity))return stop(Blocker.IDENTITY_CHANGED);
@@ -73,7 +91,7 @@ public final class MinecraftNavigationAdapter {
                 if(pathLength>session.remainingTravel())return stop(Blocker.TRAVEL_LIMIT);
                 // Revalidate authority, current feet and endpoint immediately at the native call boundary.
                 Control fresh=authority.observe(identity,now);if(fresh==null || !fresh.authorized || !fresh.identity.equals(identity) || !fresh.equals(c) || !nativeIdentity(identity) || !feet().equals(result.feet()) || !safe(goal().endpoint()) || storageCurrent!=null && !storageCurrent.getAsBoolean())return stop(Blocker.UNAUTHORIZED);
-                if(!actor.getNavigation().moveTo(path,.3))return stop(Blocker.UNREACHABLE);ownedPath=path;return result;
+                if(!execute.test(()->actor.getNavigation().moveTo(path,.3)))return stop(Blocker.UNREACHABLE);ownedPath=path;return result;
             }catch(RuntimeException unavailable){diagnostic=unavailable.toString();return stop(Blocker.UNREACHABLE);}
         }
         public MobilityObservation cancel(){thread();return stop(Blocker.CANCELLED);}

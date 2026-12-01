@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "stage": "J02",
+  "case_status": {
+    "J02-U01": "PASS",
+    "J02-GT01": "PASS",
+    "J02-CL01": "PASS"
+  },
+  "unit_class": "dev.aivillages.core.kernel.LogisticsRuntimeAdapterTest",
+  "junit_tests": [
+    "duplicateMapsOnceAndOnePermitCanReachNative()",
+    "staleOwnerExpiredAllowanceAndDeniedGrantNeverReachASecondNativeEffect()",
+    "onlyExplicitStoredVersionAndPrivateNativeCompilerCanUseTheBinding()"
+  ],
+  "native_case": "cognitivecraft_j02_tests:integrated_logistics_game_tests_real_jobs_for_captured_come_finite_follow_courier_and_handoff",
+  "native_frames": [
+    "come-start",
+    "come-end",
+    "follow-start",
+    "follow-end",
+    "courier-start",
+    "courier-end",
+    "handoff-start",
+    "handoff-end"
+  ],
+  "native_regression_phases": [
+    "baseline",
+    "incarnation",
+    "topology",
+    "reload-write",
+    "reload-read",
+    "performance",
+    "adapters",
+    "come",
+    "follow",
+    "courier",
+    "courier-crash-write",
+    "courier-crash-read",
+    "handoff"
+  ],
+  "client_regression": {
+    "phases": [
+      "baseline",
+      "candidate"
+    ],
+    "samples_per_phase": 32,
+    "clients": [
+      "PlayerA",
+      "PlayerB"
+    ]
+  },
+  "seeds": {
+    "regression": 20261027,
+    "host": 20261028,
+    "client": 20261029,
+    "game_test_engine": 0
+  },
+  "client_vectors": {
+    "before": [
+      10,
+      3,
+      2,
+      0
+    ],
+    "withdrawn": [
+      6,
+      7,
+      2,
+      0
+    ],
+    "cancelled": [
+      6,
+      7,
+      2,
+      0
+    ],
+    "after": [
+      6,
+      7,
+      2,
+      0
+    ]
+  },
+  "host_vectors": {
+    "courier-start": [
+      10,
+      3,
+      2,
+      1
+    ],
+    "courier-end": [
+      6,
+      3,
+      6,
+      1
+    ],
+    "handoff-start": [
+      6,
+      3,
+      6,
+      1
+    ],
+    "handoff-end": [
+      6,
+      1,
+      6,
+      3
+    ]
+  },
+  "bounds": {
+    "live_roots": 4,
+    "courier_ticks": 1200,
+    "travel_blocks": 64,
+    "max_batches": 8,
+    "max_container_members": 4,
+    "follow_ticks": 160
+  }
+}

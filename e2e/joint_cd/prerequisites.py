@@ -95,14 +95,27 @@ def validate_j01(root=ROOT):
     return pin
 
 
+def validate_j02(root=ROOT):
+    pin = read(HERE / "j02-predecessor.json")
+    require(pin["stage"] == "J01" and pin["gate_status"] == "OWNED_GATES_PASS"
+            and pin["source_sha"] == "13e9cf253729127926598c1de9be7d6860b21fd0"
+            and pin["docs_sha"] == "e8b3cf6e0a21eb9da48784ed9e50f0f3eeefa13d"
+            and pin["jar_sha256"] == "47035779cbda5a236ba130634972b50129ec77b6bdf609ea2103115b5cacf015"
+            and text("rev-parse", pin["source_sha"] + "^{tree}", root=root) == pin["tree_sha"]
+            and is_ancestor(pin["source_sha"], "HEAD", root), "The exact qualified J01 handoff is required.")
+    return pin
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lock", type=Path, default=LOCK)
-    parser.add_argument("--stage", required=True, choices=("J00", "J01"))
+    parser.add_argument("--stage", required=True, choices=("J00", "J01", "J02"))
     parser.add_argument("--require-qualified-a10-i00-c08-d11", action="store_true")
     args = parser.parse_args()
     lock_path = LOCK if args.lock == Path("integration-lock.json") else args.lock
     validate(lock_path)
+    if args.stage == "J02":
+        print("Verified the qualified J01 handoff", validate_j02()["source_sha"])
     if args.stage == "J01":
         print("Verified the qualified J00 handoff", validate_j01()["source_sha"])
     print("Verified frozen A10, B08, I00, C08 and D11 pins for " + args.stage + ".")

@@ -16,9 +16,9 @@ public final class Contracts {
     private static final java.util.regex.Pattern SHA256=java.util.regex.Pattern.compile("[0-9a-f]{64}");
     private Contracts() { }
 
-    public enum Type { INT, BOOL, ACTOR, AREA, CONTAINER, UNIT, FACILITY, BLUEPRINT }
+    public enum Type { INT, BOOL, ACTOR, AREA, CONTAINER, UNIT, FACILITY, BLUEPRINT, LOGISTICS }
     public enum Effect { OBSERVE, MOVE, HARVEST, PICKUP, TRANSFER, WITHDRAW, CRAFT, PLACE }
-    public enum Completion { ATTRIBUTABLE_CROP_DELIVERY, ALL_CHILDREN, ATTRIBUTABLE_RESOURCE_DELIVERY, ATTRIBUTABLE_TRANSFORMATION_DELIVERY, ATTRIBUTABLE_PLACEMENT, CURRENT_STAGED_MATERIALS }
+    public enum Completion { ATTRIBUTABLE_CROP_DELIVERY, ALL_CHILDREN, ATTRIBUTABLE_RESOURCE_DELIVERY, ATTRIBUTABLE_TRANSFORMATION_DELIVERY, ATTRIBUTABLE_PLACEMENT, CURRENT_STAGED_MATERIALS, NATIVE_LOGISTICS_SERVICE }
 
     public record CapabilityId(String name, int version) {
         public CapabilityId {
@@ -38,7 +38,7 @@ public final class Contracts {
         }
     }
 
-    public sealed interface Value permits IntValue, BoolValue, ActorValue, AreaValue, ContainerValue, FacilityValue, BlueprintValue {
+    public sealed interface Value permits IntValue, BoolValue, ActorValue, AreaValue, ContainerValue, FacilityValue, BlueprintValue, LogisticsInvocation {
         Type type();
     }
     /** Immutable structural reference only; never an executable or an authority grant. */

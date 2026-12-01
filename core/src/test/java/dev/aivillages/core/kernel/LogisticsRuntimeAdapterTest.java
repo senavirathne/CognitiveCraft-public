@@ -1,0 +1,113 @@
+package dev.aivillages.core.kernel;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import static dev.aivillages.core.kernel.Contracts.*;
+import static dev.aivillages.core.kernel.Jobs.*;
+import static dev.aivillages.core.kernel.Outcomes.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class LogisticsRuntimeAdapterTest {
+    private static final Clock CLOCK = Clock.fixed(Instant.ofEpochMilli(1000), ZoneOffset.UTC);
+    private static final Budgets.Limits ONE_EFFECT = new Budgets.Limits(Map.of(
+            Budgets.Kind.ATTEMPTED_EFFECTS, 1L, Budgets.Kind.COMMITTED_EFFECTS, 1L), 10_000);
+
+    private static final class Owner {
+        final TrustedContext origin = JobLifecycleStoreTest.owner(UUID.randomUUID());
+        final ActorRef actor = JobLifecycleStoreTest.actor();
+        final ObservationRef seen = JobLifecycleStoreTest.observation();
+        final CapabilityRequest request = new LogisticsInvocation(LogisticsInvocation.Mode.FOLLOW, 1, 90,
+                null, null, null, null, 0, null, null).request(actor, 1);
+        boolean controls = true;
+        final JobLifecycleStore jobs = new JobLifecycleStore(new Snapshot(origin.scope().worldId(), 0, List.of(), List.of()),
+                (expected, next) -> CompletableFuture.completedFuture(next),
+                JobLifecycleStore.privateJobs((actor, caller) -> controls && origin.equals(caller)), stop -> {},
+                LogisticsInvocation.catalog(PlanningGoals.catalog()), JobLifecycleStoreTest.environment(), CLOCK, Settings.defaults(), false);
+        final LogisticsRuntimeAdapter runtime = new LogisticsRuntimeAdapter(jobs, CLOCK);
+
+        LogisticsRuntimeAdapter.AttemptOwner assign() {
+            var accepted = runtime.submit(UUID.randomUUID(), request, origin, seen, ONE_EFFECT);
+            assertTrue(accepted.accepted(), accepted.toString());
+            jobs.tick();
+            assertTrue(runtime.assign(jobs.query(accepted.job().id(), origin)).accepted());
+            jobs.tick();
+            return runtime.open(jobs.query(accepted.job().id(), origin));
+        }
+    }
+
+    @Test void duplicateMapsOnceAndOnePermitCanReachNative() {
+        var f = new Owner();
+        var proposal = UUID.randomUUID();
+        var first = f.runtime.submit(proposal, f.request, f.origin, f.seen, ONE_EFFECT);
+        var duplicatePending = f.runtime.submit(proposal, f.request, f.origin, f.seen, ONE_EFFECT);
+        assertTrue(first.accepted(), first.toString());
+        assertEquals(first.job().id(), duplicatePending.job().id());
+        f.jobs.tick();
+        var duplicate = f.runtime.submit(proposal, f.request, f.origin, f.seen, ONE_EFFECT);
+        assertEquals(Code.DUPLICATE, duplicate.code());
+        assertEquals(first.job().id(), duplicate.job().id());
+        assertEquals(1, f.jobs.snapshot().jobs().size());
+
+        assertTrue(f.runtime.assign(duplicate.job()).accepted());
+        f.jobs.tick();
+        var original = f.jobs.query(first.job().id(), f.origin);
+        var owner = f.runtime.open(original);
+        assertSame(owner, f.runtime.open(original));
+        var operation = owner.operation();
+        var calls = new AtomicInteger();
+        var permit = owner.begin(operation, () -> { calls.incrementAndGet(); return true; });
+        assertNotNull(permit);
+        permit.settle(true);
+        assertNull(owner.begin(operation, () -> { calls.incrementAndGet(); return true; }));
+        assertEquals(1, calls.get());
+        assertTrue(owner.publish(ExecutionStatus.SUCCEEDED, null, "observed-finite-follow").accepted());
+        f.jobs.tick();
+        var complete = f.jobs.query(first.job().id(), f.origin);
+        assertEquals(State.SUCCEEDED, complete.state());
+        assertEquals(0, complete.fulfilled());
+        assertEquals(1, complete.current().effects());
+    }
+
+    @Test void staleOwnerExpiredAllowanceAndDeniedGrantNeverReachASecondNativeEffect() {
+        var f = new Owner();
+        var owner = f.assign();
+        var operation = owner.operation();
+        assertNull(owner.begin(UUID.randomUUID(), () -> fail("Stale operation reached the native grant")));
+        assertNull(owner.begin(operation, () -> false));
+        assertEquals(operation, owner.operation());
+        f.controls = false;
+        assertNull(owner.begin(operation, () -> fail("Revoked owner reached the native grant")));
+        f.controls = true;
+        owner.begin(operation, () -> true).settle(true);
+        assertThrows(Budgets.Exhausted.class, () -> owner.begin(owner.operation(), () -> fail("Exhausted budget reached the grant")));
+        var job = f.jobs.query(owner.original().id(), f.origin);
+        assertTrue(f.jobs.cancel(job.id(), job.guard(), f.origin).accepted());
+        assertNull(owner.begin(owner.operation(), () -> fail("Pending cancellation reached the native grant")));
+        assertEquals(1L, owner.usage().snapshot().get(Budgets.Kind.COMMITTED_EFFECTS));
+        f.jobs.tick();
+        assertFalse(owner.current());
+    }
+
+    @Test void onlyExplicitStoredVersionAndPrivateNativeCompilerCanUseTheBinding() {
+        var f = new Owner();
+        var encoded = RequestCodec.encode(f.request);
+        assertInstanceOf(RequestCodec.Invalid.class, RequestCodec.decode(encoded));
+        assertEquals(f.request, assertInstanceOf(RequestCodec.Valid.class, RequestCodec.decodeStored(encoded)).request());
+        var unknown = encoded.replace("\"version\":1", "\"version\":2");
+        assertInstanceOf(RequestCodec.Invalid.class, RequestCodec.decodeStored(unknown));
+        var methods = LogisticsRuntimeAdapter.compileMethods();
+        assertEquals(4, methods.size());
+        for (var entry : methods.entrySet()) {
+            var signature = GatewayPrimitives.logistics(entry.getKey());
+            assertTrue(GatewayPrimitives.instance().find(signature.id(), signature.version()).isEmpty());
+            assertEquals(entry.getKey().spec().id(), entry.getValue().capability());
+        }
+    }
+}

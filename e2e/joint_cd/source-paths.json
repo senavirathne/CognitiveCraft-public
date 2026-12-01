@@ -82,5 +82,40 @@
       "e2e/parallel_d/native_runner.py",
       "e2e/parallel_d/native/fixture.init.gradle"
     ]
+  },
+  "J02": {
+    "A Job, budget and original native effect owners": [
+      "core/src/main/java/dev/aivillages/core/kernel/Contracts.java",
+      "core/src/main/java/dev/aivillages/core/kernel/JobJournal.java",
+      "core/src/main/java/dev/aivillages/core/kernel/JobLeaseOwners.java",
+      "core/src/main/java/dev/aivillages/core/kernel/JobLifecycleStore.java",
+      "core/src/main/java/dev/aivillages/core/kernel/RequestCodec.java",
+      "core/src/main/java/dev/aivillages/core/kernel/RequestValidator.java",
+      "core/src/main/java/dev/aivillages/core/kernel/GatewayPrimitives.java",
+      "core/src/main/java/dev/aivillages/core/kernel/WorkerDispatcher.java",
+      "core/src/main/java/dev/aivillages/core/kernel/LogisticsInvocation.java",
+      "core/src/main/java/dev/aivillages/core/kernel/LogisticsRuntimeAdapter.java",
+      "core/src/main/java/dev/aivillages/core/kernel/runtime/evidence/NativeRecipeJournal.java",
+      "core/src/main/java/dev/aivillages/core/kernel/ResourceLeaseService.java"
+    ],
+    "Production composition and existing D native ports": [
+      "fabric/src/main/java/dev/aivillages/fabric/KernelSession.java",
+      "fabric/src/main/java/dev/aivillages/fabric/KernelCommands.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricRecipeParticipants.java",
+      "fabric/src/main/java/dev/aivillages/fabric/GatewayControl.java",
+      "fabric/src/main/java/dev/aivillages/fabric/logistics/FollowObservationAdapter.java",
+      "fabric/src/main/java/dev/aivillages/fabric/logistics/MinecraftNavigationAdapter.java",
+      "fabric/src/main/java/dev/aivillages/fabric/storage/StorageRegistration.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java",
+      "fabric/src/main/java/dev/aivillages/fabric/logistics/MinecraftTransferAdapter.java",
+      "fabric/src/main/java/dev/aivillages/fabric/logistics/VillagerTransferAdapter.java"
+    ],
+    "Existing Docker, native and connected owner verification": [
+      "core/src/test/java/dev/aivillages/core/kernel/LogisticsRuntimeAdapterTest.java",
+      "e2e/runtime.py",
+      "e2e/suite.py",
+      "e2e/joint_cd/native/j02/java/dev/aivillages/fabric/IntegratedLogisticsGameTests.java",
+      "e2e/joint_cd/logistics_owner_client.py"
+    ]
   }
 }

@@ -33,6 +33,22 @@ public final class WorkerDispatcher {
     public record Start(Handle handle, Reason rejected) {
         public Start { if ((handle == null) == (rejected == null)) throw new IllegalArgumentException("Dispatch start"); }
     }
+    /** Registered services share the existing dispatcher lifecycle. */
+    public interface NativeLogistics {
+        void step(long tick);
+        boolean owns(UUID job, UUID attempt, long generation);
+        void close();
+    }
+    private NativeLogistics logistics;
+    public void nativeLogistics(NativeLogistics port) {
+        checkThread();
+        if (logistics != null) throw new IllegalStateException("Native logistics already attached");
+        logistics = Objects.requireNonNull(port);
+    }
+    public void stepNativeLogistics() {
+        checkThread();
+        if (!closing && logistics != null) logistics.step(ticks.getAsLong());
+    }
     public interface ExecutionPort {
         List<ArtifactRef> pinned(ArtifactRef artifact);
         Start start(ValidatedRequest bound, ArtifactRef artifact, UUID run,
@@ -245,7 +261,8 @@ public final class WorkerDispatcher {
     public boolean ownsAttempt(UUID job, UUID attempt, long generation) {
         checkThread();
         Live holder = live.get(job);
-        return holder != null && holder.generation == generation && holder.run.equals(attempt);
+        return holder != null && holder.generation == generation && holder.run.equals(attempt)
+                || logistics != null && logistics.owns(job, attempt, generation);
     }
     /** Same read-only check when the caller already has the authoritative immutable row. */
     public boolean ownsAttempt(Jobs.Job job) {
@@ -280,6 +297,7 @@ public final class WorkerDispatcher {
     public void close() {
         checkThread();
         closing=true;
+        if (logistics != null) logistics.close();
         for(Live l:live.values()) {
             if(l.handle!=null)l.handle.interrupt(l.origin);
             if(l.handle==null||l.handle.stopped(l.origin))claims.release(l.run);

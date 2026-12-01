@@ -212,7 +212,7 @@ def verify(root, source, tree, jar, docs_root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=("J00", "J01"), required=True)
+    parser.add_argument("--stage", choices=("J00", "J01", "J02"), required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--tree", required=True)
@@ -220,7 +220,10 @@ def main():
     parser.add_argument("--docs-root", type=Path, default=ROOT.parent / "CognitiveCraft-Documentation-J")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.stage == "J01":
+    if args.stage == "J02":
+        from verify_j02 import verify as verify_j02
+        report = verify_j02(args.root.resolve(), args.source, args.tree, args.jar, args.docs_root)
+    elif args.stage == "J01":
         from verify_j01 import verify as verify_j01
         report = verify_j01(args.root.resolve(), args.source, args.tree, args.jar, args.docs_root)
     else:

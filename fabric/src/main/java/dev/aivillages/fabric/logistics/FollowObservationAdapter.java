@@ -23,7 +23,8 @@ public final class FollowObservationAdapter {
         private final FollowPolicy.Session session;private Path owned;private long lastStep=-1,lastTargetTick=-1;private Point observedTarget;private int pathNodes;private double pathLength;private String diagnostic="";
         private Route(FollowPolicy.Session session){this.session=session;}
         public FollowState state(){return session.state();}public FollowPolicy.Goal goal(){return session.goal();}public int pathNodes(){return pathNodes;}public double pathLength(){return pathLength;}public String diagnostic(){return diagnostic;}
-        public FollowState step(){thread();if(state().terminal())return state();long tick=level.getGameTime();if(lastStep==tick)return state();lastStep=tick;
+        public FollowState step(){return step(java.util.function.BooleanSupplier::getAsBoolean);}
+        public FollowState step(java.util.function.Predicate<java.util.function.BooleanSupplier> execute){thread();if(state().terminal())return state();long tick=level.getGameTime();if(lastStep==tick)return state();lastStep=tick;
             try{Actor key=goal().actor();Control c=authority.observe(key,tick);ServerPlayer player=authenticatedPlayers.apply(key.principal());
                 if(c==null || !nativeIdentity(key))return stop(Reason.IDENTITY_CHANGED);
                 if(c.reserved() || !actor.getNavigation().isDone() && actor.getNavigation().getPath()!=owned)return stop(Reason.RESOURCE_RESERVED);
@@ -48,7 +49,7 @@ public final class FollowObservationAdapter {
                 // would reject ordinary progress before the inherited cap.
                 if(keep==0)return stop(limitedByOwner?Reason.TRAVEL_LIMIT:Reason.UNREACHABLE);path.truncateNodes(keep);pathLength=length;pathNodes=keep;
                 Control fresh=authority.observe(key,tick);if(!c.equals(fresh) || !fresh.authorized() || fresh.reserved() || !nativeIdentity(key))return stop(Reason.UNAUTHORIZED);
-                if(!actor.getNavigation().moveTo(path,.3))return stop(session.remainingTravel()<1?Reason.TRAVEL_LIMIT:Reason.UNREACHABLE);owned=actor.getNavigation().getPath();return result;
+                var accepted=path; if(!execute.test(()->actor.getNavigation().moveTo(accepted,.3)))return stop(session.remainingTravel()<1?Reason.TRAVEL_LIMIT:Reason.UNREACHABLE);owned=actor.getNavigation().getPath();return result;
             }catch(RuntimeException unavailable){diagnostic=unavailable.toString();return stop(Reason.UNREACHABLE);}
         }
         public FollowState cancel(){thread();return stop(Reason.CANCELLED);}

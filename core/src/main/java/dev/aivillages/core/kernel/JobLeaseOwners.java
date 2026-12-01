@@ -20,7 +20,8 @@ public final class JobLeaseOwners implements ResourceLeaseService.Owners {
         if(!jobs.mayControl(owner.job(),owner.generation(),caller))return null;
         Jobs.Job job=jobs.query(owner.job(),caller);
         Jobs.Attempt attempt=job.current();ActorRef actor=attempt==null?job.responsible():attempt.worker();
-        UUID run=attempt==null || attempt.executions().isEmpty()?null:attempt.executions().getLast().runId();
+        UUID run=attempt==null ? null : LogisticsInvocation.of(attempt.bound().request())!=null
+                ? attempt.id() : attempt.executions().isEmpty() ? null : attempt.executions().getLast().runId();
         Reason reason=switch(job.state()) {
             case READY,WAITING,ACTIVE -> null;
             case CANCELLING,CANCELLED -> Reason.CANCELLED;

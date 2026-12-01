@@ -87,6 +87,13 @@ public final class JobLifecycleStore {
         reassignments.put(id,new Reassignment(old.id(),old.generation(),old.worker(),successor,job.origin()));
         return true;
     }
+    private java.util.function.BiPredicate<Job,Report> logisticsCompletion;
+    void logisticsCompletion(java.util.function.BiPredicate<Job,Report> verifier) {
+        thread();
+        if (logisticsCompletion != null) throw new IllegalStateException("Logistics owner already attached");
+        logisticsCompletion = Objects.requireNonNull(verifier);
+    }
+
     private boolean assignmentPolicy(Job job,ActorRef worker) {
         if(!explicitReassignment || job.current()==null)return true;
         var old=job.current();var grant=reassignments.get(job.id());
@@ -246,7 +253,12 @@ public final class JobLifecycleStore {
     public boolean workerAvailable(ActorRef worker, TrustedContext origin) {
         thread();
         return policy.controls(worker, origin) && state.jobs().stream().flatMap(j -> j.attempts().stream())
-                .noneMatch(a -> a.open() && a.worker().entityId().equals(worker.entityId()));
+                .noneMatch(a -> a.open() && usesActor(a, worker.entityId()));
+    }
+    private static boolean usesActor(Attempt attempt, UUID entity) {
+        if (attempt.worker().entityId().equals(entity)) return true;
+        var invocation = LogisticsInvocation.of(attempt.bound().request());
+        return invocation != null && invocation.recipient() != null && invocation.recipient().entityId().equals(entity);
     }
 
     public Job query(UUID id, TrustedContext caller) {
@@ -289,6 +301,17 @@ public final class JobLifecycleStore {
         return job.state()==State.CANCELLING || job.state()==State.INTERRUPTED
                 || !policy.controls(job.current().worker(),job.origin())
                 || clock.millis()>=job.current().allowance().deadlineEpochMillis();
+    }
+    /** Fence cancellation as soon as Jobs accepts the write. */
+    boolean logisticsMayAct(Job original) {
+        thread();
+        if (readOnly || fenced || !mayControl(original.id(), original.generation(), original.origin())
+                || stopPending(original.id(), original.generation(), original.origin())) return false;
+        Job live = find(original.id());
+        if (live.state() != State.ACTIVE || live.current() == null || !live.current().open()
+                || original.current() == null || !live.current().id().equals(original.current().id())) return false;
+        return pending == null || pending.jobs().stream().noneMatch(row -> row.id().equals(live.id())
+                && (row.state() == State.CANCELLING || row.state().terminal() || row.generation() != live.generation()));
     }
     public Optional<Job> bySubmission(UUID submission, TrustedContext caller) {
         thread();
@@ -445,6 +468,8 @@ public final class JobLifecycleStore {
                           Budgets.Limits allowance,List<UUID> dependencies,boolean staged,int initialInstructions,int initialObservations,ActivityPayload activity) {
         thread(); var work = new Work();
         if (!sameWorld(caller)) return reject(Reason.AUTHORITY_DENIED, work);
+        if (request != null && LogisticsInvocation.registered(request.capability()) && logisticsCompletion == null)
+            return reject(Reason.UNSUPPORTED_PRIMITIVE, work);
         if (!ready()) return reject(unavailableReason(), work);
         try {
             if (id == null || submission == null || historicalFind(id) != null
@@ -978,7 +1003,11 @@ public final class JobLifecycleStore {
         Change denied = guard(job, guard, work); if (denied != null) return denied;
         if(history!=null && history.attemptOwner(attemptId)!=null)return reject(Reason.REQUEST_INVALID,work);
         try {
-            if (!materialReady(job) || !ResourceDelivery.isDelivery(job.request().request().capability())
+            var invocation = LogisticsInvocation.of(job.request().request());
+            if (invocation != null && (artifact != null || !job.attempts().isEmpty() || !worker.equals(job.responsible())
+                    || invocation.recipient() != null && !policy.controls(invocation.recipient(), job.origin())))
+                return reject(Reason.AUTHORITY_DENIED, work);
+            if (!materialReady(job) || !ResourceDelivery.isDelivery(job.request().request().capability()) && invocation == null
                     || (job.state() != State.READY && !(job.state() == State.WAITING && artifact == null))
                     || job.current() != null && job.current().open()
                     || !dependenciesSucceeded(job, rows(), work))
@@ -988,7 +1017,8 @@ public final class JobLifecycleStore {
                 return reject(Reason.AUTHORITY_DENIED, work);
             if (job.attempts().size() == settings.attempts()) return reject(Reason.STORAGE_LIMIT_REACHED, work);
             for (Job other : state.jobs()) for (Attempt a : other.attempts())
-                if (a.id().equals(attemptId) || a.open() && a.worker().entityId().equals(worker.entityId()))
+                if (a.id().equals(attemptId) || a.open() && (usesActor(a, worker.entityId())
+                        || invocation != null && invocation.recipient() != null && usesActor(a, invocation.recipient().entityId())))
                     return reject(Reason.ACTOR_UNAVAILABLE, work);
             envelope(allowance, job.allowance());
             if (clock.millis() > allowance.deadlineEpochMillis()) return reject(Reason.BUDGET_EXHAUSTED, work);
@@ -1253,7 +1283,8 @@ public final class JobLifecycleStore {
                     ((IntValue)old.bound().request().arguments().get("amount")).value());
             Execution terminal = obsolete ? old.terminal() : report.terminal();
             if (!obsolete && terminal != null && terminal.status() == ExecutionStatus.SUCCEEDED
-                    && !completed(job,old,merged,mergedResources))
+                    && !(LogisticsInvocation.registered(job.request().request().capability())
+                        ? logisticsCompletion != null && logisticsCompletion.test(job, report) : completed(job,old,merged,mergedResources)))
                 return reject(Reason.ACTION_FAILED, work);
             boolean uncertain = reconciliation ? false : old.uncertain()
                     || !obsolete && terminal != null && terminal.status() == ExecutionStatus.INTERRUPTED;
@@ -1837,17 +1868,21 @@ public final class JobLifecycleStore {
             if(job.activity()!=null)job.activity().validate(job);
             boolean goal=job.request().request().capability().equals(PlanningGoals.ID);
             boolean staging=job.request().request().capability().equals(BlueprintMaterials.ID);
-            if ((!ResourceDelivery.isDelivery(job.request().request().capability()) && !goal && !staging)
+            boolean logistics = LogisticsInvocation.registered(job.request().request().capability());
+            if ((!ResourceDelivery.isDelivery(job.request().request().capability()) && !goal && !staging && !logistics)
+                    || logistics && (!LogisticsInvocation.valid(job.request().request()) || job.parent()!=null
+                        || job.activity()!=null || job.preparation()!=null || !job.dependencies().isEmpty()
+                        || !job.children().isEmpty() || job.attempts().size()>1)
                     || goal && (!PlanningGoals.valid(job.request().request()) || !job.attempts().isEmpty())
                     || staging && (!BlueprintMaterials.valid(job.request().request()) || !job.attempts().isEmpty()
                             || job.preparation()==null || job.preparation().method()!=null)
                     || !(job.request().request().arguments().get("amount") instanceof IntValue quantity)
                     || quantity.value() < (staging?0:1) || quantity.value() > 64
                     || !(job.request().request().arguments().get("actor") instanceof ActorValue)
-                    || (staging || RecipeProduction.is(job.request().request().capability()) || CraftingTablePlacement.is(job.request().request().capability())
+                    || !logistics && (staging || RecipeProduction.is(job.request().request().capability()) || CraftingTablePlacement.is(job.request().request().capability())
                         ? !(job.request().request().arguments().get("source") instanceof ContainerValue)
                         : !(job.request().request().arguments().get("source") instanceof AreaValue))
-                    || (CraftingTablePlacement.is(job.request().request().capability()) ? !CraftingTablePlacement.valid(job.request().request()) : !(job.request().request().arguments().get("destination") instanceof ContainerValue)))
+                    || !logistics && (CraftingTablePlacement.is(job.request().request().capability()) ? !CraftingTablePlacement.valid(job.request().request()) : !(job.request().request().arguments().get("destination") instanceof ContainerValue)))
                 throw new IllegalArgumentException("Bound job request");
             if(job.preparation()!=null) {
                 var p=job.preparation();
@@ -1855,7 +1890,7 @@ public final class JobLifecycleStore {
                 for(var m:p.materials())if(!job.dependencies().contains(m.producer()) || m.quantity()>ResourceComposition.inputQuantity(job.request().request(),m.item()))throw new IllegalArgumentException("Prepared material");
             }
             var syntax = RequestValidator.validate(job.request().request(), job.origin(), job.request().observation(),
-                    PlanningGoals.catalog(),
+                    LogisticsInvocation.catalog(PlanningGoals.catalog()),
                     new RequestEnvironment() {
                         public boolean enrolled(ActorRef actor, TrustedContext caller) { return true; }
                         public boolean loaded(Cuboid source, ObservationRef observation) { return true; }
@@ -1880,6 +1915,12 @@ public final class JobLifecycleStore {
                 if (!attempts.add(attempt.id()) || attempt.open() && !openWorkers.add(attempt.worker().entityId()))
                     throw new IllegalArgumentException("Duplicate assignment");
                 envelope(attempt.allowance(), job.allowance());
+                if (logistics) {
+                    var invocation = LogisticsInvocation.of(job.request().request());
+                    if (!attempt.worker().equals(job.responsible()) || !attempt.executions().isEmpty()
+                            || attempt.open() && invocation.recipient() != null && !openWorkers.add(invocation.recipient().entityId()))
+                        throw new IllegalArgumentException("Changed logistics assignment");
+                }
                 var step=job.activity()==null?null:job.activity().forAttempt(attempt.id());
                 var original=job.request().request();
                 var expected=step!=null && step.integrated()?step.invocation():new CapabilityRequest(original.capability(),
@@ -1920,7 +1961,11 @@ public final class JobLifecycleStore {
                 throw new IllegalArgumentException("Job state evidence");
             long allocated = snapshot.allocations().stream().filter(a -> a.demand().equals(job.id()) && !a.material())
                     .mapToLong(Allocation::quantity).reduce(0,Math::addExact);
-            if (job.state() == State.SUCCEEDED && (staging
+            if (job.state() == State.SUCCEEDED && (logistics
+                    ? job.current() == null || job.current().terminal() == null
+                        || job.current().terminal().status() != ExecutionStatus.SUCCEEDED
+                        || !LogisticsInvocation.of(job.request().request()).mode().movesOnly() && job.current().effects() == 0
+                    : staging
                     ? !job.children().stream().allMatch(childId->rows.get(childId).state()==State.SUCCEEDED)
                     : goal
                     ? !PlanningGoals.covers(job.request().request(),job.children().stream().map(childId->rows.get(childId).request().request()).toList())
