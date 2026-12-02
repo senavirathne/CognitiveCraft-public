@@ -211,13 +211,14 @@ def load_checks() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--repo", type=Path, default=REPO, help="checkout whose build/ holds the pass")
     parser.add_argument("--pass-id", required=True)
     parser.add_argument("--catalog", type=Path, default=CATALOG)
-    parser.add_argument("--out", type=Path, default=REPO / "build/skillcheck/skill-verification.json")
+    parser.add_argument("--out", type=Path)
     options = parser.parse_args(argv)
-    sys.path.insert(0, str(HERE))
+    options.out = options.out or options.repo / "build/skillcheck/skill-verification.json"
     load_checks()
-    view = Pass.load(REPO, options.pass_id)
+    view = Pass.load(options.repo, options.pass_id)
     report = verify(json.loads(options.catalog.read_text()), view)
     metadata = next((json.loads(p.read_text()) for root in view.roots()
                      for p in [root / "metadata.json"] if p.exists()), {})
@@ -232,4 +233,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Run as the importable module `evidence`, so that the check modules register into the same registry.
+    sys.path.insert(0, str(HERE))
+    import evidence
+    sys.exit(evidence.main())

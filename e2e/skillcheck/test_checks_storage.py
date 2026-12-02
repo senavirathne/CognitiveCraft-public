@@ -73,6 +73,16 @@ class World(unittest.TestCase):
     def outcome(self, route: str) -> str:
         return self.run_check(route).outcome
 
+    def test_script_run_uses_the_registered_checks(self):
+        import subprocess
+        catalog = self.repo / "catalog.json"
+        catalog.write_text(json.dumps({"units": [{"unit": "durable-store", "checks": [
+            {"id": "RG-001", "verifies": ["R-021"], "route": "evidence store-dirs"}]}]}))
+        out = self.repo / "verification.json"
+        subprocess.run([sys.executable, str(Path(evidence.__file__)), "--repo", str(self.repo), "--pass-id", "p",
+                        "--catalog", str(catalog), "--out", str(out)], check=True, capture_output=True)
+        self.assertEqual("PASS", json.loads(out.read_text())["checks"][0]["outcome"])
+
     def test_registered_directories_only(self):
         self.assertEqual("PASS", self.outcome("evidence store-dirs"))
         self.put("surprise/v1/x.json", b"{}")
