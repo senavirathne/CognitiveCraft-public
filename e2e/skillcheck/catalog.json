@@ -1,0 +1,1197 @@
+{
+ "schema": 1,
+ "generated_by": "tools/validate.py --write",
+ "units": [
+  {
+   "unit": "strict-json",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Every stored JSON document is canonical text",
+     "verifies": [
+      "R-002",
+      "R-030"
+     ],
+     "route": "evidence canonical-stores",
+     "oracle": "each live, backup and body JSON file of every store, and each line of every JSON-lines store, parses under the value model and equals its canonical text byte for byte",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Checksums are SHA-256 of canonical text",
+     "verifies": [
+      "R-034"
+     ],
+     "route": "evidence checksum-envelope evidence/v1/state.json *",
+     "oracle": "the evidence store's `checksum` equals the SHA-256 of the canonical text of the object without `checksum`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "durable-store",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Only registered store directories exist",
+     "verifies": [
+      "R-021"
+     ],
+     "route": "evidence store-dirs",
+     "oracle": "every directory under `data/cognitivecraft/` is a directory of contracts/storage.md section 1, a parent of one, a `skills/v1` subdirectory or the primitive-diagnostics path",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The staging layout creates its three directories",
+     "verifies": [
+      "R-021"
+     ],
+     "route": "evidence staging-dirs skills/v1",
+     "oracle": "`skills/v1` holds the directories `bodies`, `staging` and `quarantine`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Store files, locks and byte limits follow the registry",
+     "verifies": [
+      "R-021",
+      "R-022"
+     ],
+     "route": "evidence store-files all",
+     "oracle": "each registered directory holds only its live, backup, stage, lock and extra files; the lock exists and has 0 bytes; no file exceeds the row's byte limit; an exclusive directory has at most 8 entries; nothing is a symbolic link",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "The backup is the previous live snapshot",
+     "verifies": [
+      "R-032"
+     ],
+     "route": "evidence backup-earlier jobs/v1/state.jsonl:header.revision,leases/v1/state.jsonl:header.revision,bootstrap/v1/state.json:revision,accomplishments/v1/state.jsonl:header.revision",
+     "oracle": "wherever a live file and its backup exist, both decode and the backup's revision is lower than the live revision",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "Immutable bodies are complete before the manifest names them",
+     "verifies": [
+      "R-033"
+     ],
+     "route": "evidence skill-bodies",
+     "oracle": "every manifest entry names an existing `bodies/<identity sha256>.json` whose bytes hash to the entry's `bodySha256` and whose size is `bodyBytes`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "A migration keeps its archive",
+     "verifies": [
+      "R-034"
+     ],
+     "route": "evidence archive bootstrap/v1/state.legacy-v1.json",
+     "oracle": "after the bootstrap migration of a legacy fixture, `bootstrap/v1/state.legacy-v1.json` exists and decodes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "The disposable retrieval cache has no lock and no backup",
+     "verifies": [
+      "R-039"
+     ],
+     "route": "evidence store-files cache/retrieval/v1",
+     "oracle": "`cache/retrieval/v1` holds only `metadata.bin` and possibly `metadata.pending.bin`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-008",
+     "title": "A graceful restart loads the live snapshot of every store",
+     "verifies": [
+      "R-026",
+      "R-052"
+     ],
+     "route": "family E2E-RECOVERY-001",
+     "oracle": "after a normal server stop and start, the stores load their live files writable: the interrupted job, citizens, ownership and admitted knowledge are all present and the next work completes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-009",
+     "title": "A process kill leaves the old or the new snapshot",
+     "verifies": [
+      "R-051"
+     ],
+     "route": "family E2E-RECOVERY-002",
+     "oracle": "after a SIGKILL during active work the restarted server loads complete stores: no acknowledged deposit is lost and nothing is replayed",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-023",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a store file larger than its limit."
+    },
+    {
+     "requirement": "R-024",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a foreign or non-regular entry in an exclusive directory."
+    },
+    {
+     "requirement": "R-027",
+     "reason": "FAULT_INJECTION",
+     "why": "needs an unreadable backup next to a readable live file."
+    },
+    {
+     "requirement": "R-028",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a stage left at load; normal play publishes completely."
+    },
+    {
+     "requirement": "R-029",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a corrupt live manifest."
+    },
+    {
+     "requirement": "R-031",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a file changed outside the owner."
+    },
+    {
+     "requirement": "R-038",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a failed or cancelled publication."
+    },
+    {
+     "requirement": "R-040",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a stale removal request."
+    },
+    {
+     "requirement": "R-050",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a stop at each chosen fault point."
+    },
+    {
+     "requirement": "R-053",
+     "reason": "FAULT_INJECTION",
+     "why": "needs future, corrupt or oversize files."
+    },
+    {
+     "requirement": "R-054",
+     "reason": "FAULT_INJECTION",
+     "why": "needs an evidence directory without a live file."
+    }
+   ]
+  },
+  {
+   "unit": "save-compatibility",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "A supported migration keeps the exact original bytes",
+     "verifies": [
+      "R-061"
+     ],
+     "route": "family E2E-RECOVERY-001 variants.GP-E2E-15.status",
+     "oracle": "after the schema-1 intake migrates, `bootstrap/v1/state.legacy-v1.json` has the SHA-256 of the planted original, before and after a warm reload",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-062",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a migration that fails part way."
+    },
+    {
+     "requirement": "R-063",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a stop between the companion and the primary commit."
+    },
+    {
+     "requirement": "R-064",
+     "reason": "FAULT_INJECTION",
+     "why": "needs future, unknown or corrupt participant files."
+    }
+   ]
+  },
+  {
+   "unit": "world-retention",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The evidence store follows its registry row and size bounds",
+     "verifies": [
+      "R-081",
+      "R-087"
+     ],
+     "route": "evidence store-files evidence/v1",
+     "oracle": "`evidence/v1` holds only `state.json`, `state.prev.json`, `state.next.json` and an empty `writer.lock`, each at most 65,536 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The evidence file is the seven-member checksum envelope",
+     "verifies": [
+      "R-081",
+      "R-083"
+     ],
+     "route": "evidence checksum-envelope evidence/v1/state.json aggregates,checksum,omitted,recent,revision,schema=1,world",
+     "oracle": "exactly `schema` (1), `world`, `revision`, `omitted`, `aggregates`, `recent` and a valid `checksum`, as canonical text",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Recent traces have exactly the trace members",
+     "verifies": [
+      "R-074"
+     ],
+     "route": "evidence item-members evidence/v1/state.json recent at,context,effects,id,modelCalls,source,success",
+     "oracle": "every `recent` item has exactly `id`, `source`, `at`, `effects`, `modelCalls`, `context` and `success`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Aggregates have exactly the aggregate members",
+     "verifies": [
+      "R-073"
+     ],
+     "route": "evidence item-members evidence/v1/state.json aggregates count,first,key,last,premiseUntil,retainUntil,samples",
+     "oracle": "every aggregate has exactly `key`, `count`, `first`, `last`, `premiseUntil`, `retainUntil` and `samples`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "Twenty equivalent shortages make one private aggregate",
+     "verifies": [
+      "R-090"
+     ],
+     "route": "live SKILL-RETENTION",
+     "oracle": "twenty equivalent resource shortages of one player leave one aggregate with `count` 20 and 3 samples, invisible to the other player, and no container changes",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-082",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a future or corrupt evidence file."
+    },
+    {
+     "requirement": "R-084",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a stop at a chosen fault point of a compaction."
+    }
+   ]
+  },
+  {
+   "unit": "citizen-registry",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The registry store follows row citizens/v1",
+     "verifies": [
+      "R-060"
+     ],
+     "route": "evidence store-files citizens/v1",
+     "oracle": "`citizens/v1` holds only its live, backup, stage, archive and empty lock files, each at most 65,536 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The registry is canonical schema 2 with its root members",
+     "verifies": [
+      "R-061"
+     ],
+     "route": "evidence canonical-object citizens/v1/state.json bootstrapMigration?,citizens,revision,schema=2,worldId",
+     "oracle": "one canonical object with exactly `schema` (2), `worldId`, `revision`, `citizens` and, after an import, `bootstrapMigration`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Citizen rows have exactly the row members",
+     "verifies": [
+      "R-061"
+     ],
+     "route": "evidence item-members citizens/v1/state.json citizens availability,citizenId,dimension,entityId,lifecycle,name?,principal,scopeDomain,scopeWorld",
+     "oracle": "every row has `citizenId`, `entityId`, `dimension`, `principal`, `scopeWorld`, `scopeDomain`, `availability`, `lifecycle`, and `name` when named",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Each publication raises the revision by one",
+     "verifies": [
+      "R-066"
+     ],
+     "route": "evidence backup-earlier citizens/v1/state.json revision",
+     "oracle": "where a backup exists, its `revision` is lower than the live one",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "Names are values and a rename keeps identity",
+     "verifies": [
+      "R-022"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "two citizens of different players can both be named `Ada`; after a rename the citizen keeps its id and `citizens` lists only the new name",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "Availability is a reported fact, never inferred",
+     "verifies": [
+      "R-040"
+     ],
+     "route": "family E2E-CLIENT-LOSS-001",
+     "oracle": "when the only player leaves, the citizen is reported `UNLOADED` rather than removed or unknown",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "A normal reopen loads the live registry",
+     "verifies": [
+      "R-064"
+     ],
+     "route": "family E2E-RECOVERY-001",
+     "oracle": "after a normal stop and start, citizens, names and control are unchanged",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-008",
+     "title": "A schema-1 intake migrates with identity kept",
+     "verifies": [
+      "R-067",
+      "R-068"
+     ],
+     "route": "family E2E-RECOVERY-001 variants.GP-E2E-15.status",
+     "oracle": "after the schema-1 intake, the citizen keeps id, entity, name and principal; the registry records the import receipt",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "skill-repository",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The repository store follows row skills/v1",
+     "verifies": [
+      "R-060"
+     ],
+     "route": "evidence store-files skills/v1",
+     "oracle": "`skills/v1` holds `manifest.json`, `manifest.previous.json`, an empty `.writer.lock` and the directories `bodies`, `staging` and `quarantine` with entries of their name patterns, each at most 65,536 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The staging layout directories exist",
+     "verifies": [
+      "R-060"
+     ],
+     "route": "evidence staging-dirs skills/v1",
+     "oracle": "`bodies`, `staging` and `quarantine` exist in `skills/v1`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "The manifest is the four-member checksum envelope",
+     "verifies": [
+      "R-061"
+     ],
+     "route": "evidence checksum-envelope skills/v1/manifest.json checksum,entries,revision,schema=1",
+     "oracle": "exactly `schema` (1), `revision`, `entries` and a valid `checksum`, as canonical text",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Manifest entries have exactly eleven members",
+     "verifies": [
+      "R-061"
+     ],
+     "route": "evidence item-members skills/v1/manifest.json entries admission,bodyBytes,bodySha256,evidence,gameTarget,origins,pinned,quarantines,reason,ref,revision",
+     "oracle": "every entry has exactly `ref`, `bodySha256`, `bodyBytes`, `gameTarget`, `admission`, `evidence`, `reason`, `revision`, `pinned`, `origins` and `quarantines`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A body is complete before the manifest names it",
+     "verifies": [
+      "R-028"
+     ],
+     "route": "evidence skill-bodies",
+     "oracle": "every entry names an existing `bodies/<identity sha256>.json` whose bytes hash to `bodySha256` and whose size is `bodyBytes`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "Bodies are canonical schema-1 text with four members",
+     "verifies": [
+      "R-062"
+     ],
+     "route": "evidence body-files skills/v1/bodies descriptor,ir,schema=1,spec",
+     "oracle": "every body file is canonical JSON with exactly `schema` (1), `spec`, `descriptor` and `ir`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "A normal reopen serves the admitted records",
+     "verifies": [
+      "R-063"
+     ],
+     "route": "family E2E-RECOVERY-001",
+     "oracle": "after a normal stop and start the admitted method is reused without a model call",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-008",
+     "title": "Stale part files are swept at a writable opening",
+     "verifies": [
+      "R-067"
+     ],
+     "route": "live SKILL-STORAGE",
+     "oracle": "a `staging/<uuid>.part` file planted in the stopped world is gone after the server starts and the catalog is unchanged",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-009",
+     "title": "Deleting caches changes nothing the repository serves",
+     "verifies": [
+      "R-066"
+     ],
+     "route": "live SKILL-STORAGE",
+     "oracle": "after `cache/retrieval/v1` is deleted from the stopped world, the catalog is unchanged and the known method completes a delivery with no model call",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-029",
+     "reason": "FAULT_INJECTION",
+     "why": "the ordering against durability needs a stop between the replace and the acknowledgement."
+    },
+    {
+     "requirement": "R-052",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a corrupt body on disk."
+    },
+    {
+     "requirement": "R-055",
+     "reason": "FAULT_INJECTION",
+     "why": "needs corrupt, unknown or future repository files."
+    },
+    {
+     "requirement": "R-064",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a stop at each fault point of each operation."
+    },
+    {
+     "requirement": "R-065",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a second writer on the same world."
+    }
+   ]
+  },
+  {
+   "unit": "job-lifecycle",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The job journal follows row jobs/v1",
+     "verifies": [
+      "R-070"
+     ],
+     "route": "evidence store-files jobs/v1",
+     "oracle": "`jobs/v1` holds only its live, backup, stage, schema-0 archive and empty lock files, each at most 2,097,152 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The journal is the JSON-lines envelope with five header members",
+     "verifies": [
+      "R-071"
+     ],
+     "route": "evidence jsonl-envelope jobs/v1 records,revision,schema,sha256,world",
+     "oracle": "the header has exactly `records`, `revision`, `schema`, `sha256`, `world`; `sha256` is the digest of the payload; every line is canonical",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Job records have exactly the record members",
+     "verifies": [
+      "R-071"
+     ],
+     "route": "evidence record-members jobs/v1 allowance,attempts,cancellationOutcome?,children,dependencies,events,generation,id,kind=\"job\",parent?,preparation?,reason?,request,revision,schema,state,submission,usage job",
+     "oracle": "every job record has the members of section 4, the optional ones only when present",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Attempts have exactly the attempt members",
+     "verifies": [
+      "R-074"
+     ],
+     "route": "evidence record-items jobs/v1 attempts allowance,cancellationDeliveries,credited,effects,executions,generation,id,receipts,request,resourceReceipts?,terminal?,uncertain,usage,worker",
+     "oracle": "every stored attempt has the members of section 5",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "Each publication raises the revision by one",
+     "verifies": [
+      "R-076"
+     ],
+     "route": "evidence backup-earlier jobs/v1/state.jsonl header.revision",
+     "oracle": "where a backup exists, its header `revision` is lower than the live one",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "A reload interrupts and never replays",
+     "verifies": [
+      "R-053"
+     ],
+     "route": "family E2E-RECOVERY-001",
+     "oracle": "after a normal stop during an active job, the job is `INTERRUPTED` with its attempt marked uncertain and no effect is replayed",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "A schema-0 file is archived before import",
+     "verifies": [
+      "R-075"
+     ],
+     "route": "evidence archive jobs/v1/state.schema0.original.jsonl",
+     "oracle": "a world that held a schema-0 journal keeps `state.schema0.original.jsonl`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-072",
+     "reason": "FAULT_INJECTION",
+     "why": "needs future or corrupt journal files."
+    }
+   ]
+  },
+  {
+   "unit": "bootstrap-controller",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The journal store follows row bootstrap/v1",
+     "verifies": [
+      "R-100"
+     ],
+     "route": "evidence store-files bootstrap/v1",
+     "oracle": "`bootstrap/v1` holds only `state.json`, `state.prev.json`, `state.next.json`, the archive and an empty `writer.lock`, each at most 16,384 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The journal is canonical schema 2",
+     "verifies": [
+      "R-101"
+     ],
+     "route": "evidence canonical-object bootstrap/v1/state.json enrollment?,revision,runs,schema=2,worldId",
+     "oracle": "one canonical object with exactly `schema` (2), `worldId`, `revision`, `runs` and no enrollment",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Run rows have exactly the row members",
+     "verifies": [
+      "R-101"
+     ],
+     "route": "evidence item-members bootstrap/v1/state.json runs artifactSha256?,citizenId,effects,id,modelCalls,outcome?,phase,reason?",
+     "oracle": "every row has `id`, `citizenId`, `phase`, `effects`, `modelCalls`, and `outcome`, `reason` and `artifactSha256` only where the phase allows",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Each publication raises the revision",
+     "verifies": [
+      "R-104"
+     ],
+     "route": "evidence backup-earlier bootstrap/v1/state.json revision",
+     "oracle": "where a backup exists, its `revision` is lower than the live one",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "The archive keeps the exact original",
+     "verifies": [
+      "R-122",
+      "R-123"
+     ],
+     "route": "family E2E-RECOVERY-001 variants.GP-E2E-15.status",
+     "oracle": "the archive `state.legacy-v1.json` hashes to the planted schema-1 original and is unchanged after a warm reload; the enrolled citizen is imported with actor and owner unchanged",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "A killed run is interrupted at the next start",
+     "verifies": [
+      "R-082",
+      "R-105"
+     ],
+     "route": "family E2E-RECOVERY-002",
+     "oracle": "after a SIGKILL during an active run, the restarted server reports the run `INTERRUPTED`, never `SUCCEEDED`, and replays nothing",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "A delivered cancellation ends the run",
+     "verifies": [
+      "R-071"
+     ],
+     "route": "family E2E-CANCEL-001",
+     "oracle": "a cancellation during execution stops further effects and the run ends cancelled with its effects counted",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-008",
+     "title": "A lost actor stops its run",
+     "verifies": [
+      "R-080"
+     ],
+     "route": "family E2E-CLIENT-LOSS-001",
+     "oracle": "when the actor's chunk unloads, the run commits no further effects and its outcome counts only real deposits",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-009",
+     "title": "Research starts after assignment",
+     "verifies": [
+      "R-056"
+     ],
+     "route": "family E2E-AI-001",
+     "oracle": "a missing implementation leads to research with a real model call and ends `ADMITTED`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-091",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a fenced controller."
+    },
+    {
+     "requirement": "R-103",
+     "reason": "FAULT_INJECTION",
+     "why": "needs unknown, future or corrupt journal files."
+    },
+    {
+     "requirement": "R-120",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "a registration record is read only by the format registry."
+    },
+    {
+     "requirement": "R-121",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the adapter's participants are visible only to the migration service."
+    }
+   ]
+  },
+  {
+   "unit": "resource-leases",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The lease journal follows row leases/v1",
+     "verifies": [
+      "R-080"
+     ],
+     "route": "evidence store-files leases/v1",
+     "oracle": "`leases/v1` holds only `state.jsonl`, `state.prev.jsonl`, `state.next.jsonl` and an empty `writer.lock`, each at most 1,048,576 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The journal has the seven-member header",
+     "verifies": [
+      "R-081"
+     ],
+     "route": "evidence jsonl-envelope leases/v1 epoch,generation,records,revision,schema=1,sha256,world",
+     "oracle": "the header has exactly `epoch`, `generation`, `records`, `revision`, `schema` (1), `sha256`, `world`; every line is canonical",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Lease records have exactly 21 members",
+     "verifies": [
+      "R-081"
+     ],
+     "route": "evidence record-members leases/v1 consumed,domain,epoch,expires,generation,granted,group,id,identity,job,jobGeneration,principal,quantity,reason,remaining,renewals,renewed,resource,schema,state,world",
+     "oracle": "every record has exactly the 21 members of section 3",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Each publication raises the revision",
+     "verifies": [
+      "R-083"
+     ],
+     "route": "evidence backup-earlier leases/v1/state.jsonl header.revision",
+     "oracle": "where a backup exists, its header `revision` is lower than the live one",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A restart never revives a lease",
+     "verifies": [
+      "R-085"
+     ],
+     "route": "evidence lease-epochs",
+     "oracle": "after a restart, no lease of an earlier epoch is `ACTIVE`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "A lease coordinates a shared pool without duplication",
+     "verifies": [
+      "R-037",
+      "R-052"
+     ],
+     "route": "family E2E-LEASE-001",
+     "oracle": "two queued jobs of two players over one five-wheat pool deliver at most five in all, never six, and recruit no foreign worker",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "Observed cells and containers count real items only",
+     "verifies": [
+      "R-070",
+      "R-072"
+     ],
+     "route": "family E2E-MUTATION-001",
+     "oracle": "a player's own action on the arena is never credited to the villager and no fictitious delivery is counted",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-082",
+     "reason": "FAULT_INJECTION",
+     "why": "needs future or corrupt lease journals."
+    }
+   ]
+  },
+  {
+   "unit": "accomplishment-ledger",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The ledger store follows row accomplishments/v1",
+     "verifies": [
+      "R-060"
+     ],
+     "route": "evidence store-files accomplishments/v1",
+     "oracle": "`accomplishments/v1` is an exclusive directory of at most 8 entries holding only its live, backup, stage and empty lock files",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The journal has the five-member header",
+     "verifies": [
+      "R-064"
+     ],
+     "route": "evidence jsonl-envelope accomplishments/v1 records,revision,schema,sha256,world",
+     "oracle": "the header has exactly `records`, `revision`, `schema`, `sha256`, `world`; every line is canonical",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Aggregate records have exactly their members",
+     "verifies": [
+      "R-064"
+     ],
+     "route": "evidence kind-values accomplishments/v1 aggregate completedJobs,contributionSamples,key,outcomes,quantity,samples",
+     "oracle": "every `aggregate` value has exactly `completedJobs`, `contributionSamples`, `key`, `outcomes`, `quantity`, `samples`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Progress records have exactly their members",
+     "verifies": [
+      "R-064"
+     ],
+     "route": "evidence kind-values accomplishments/v1 progress attempts,completed,job,origin,requestSha256,revision",
+     "oracle": "every `progress` value has exactly `attempts`, `completed`, `job`, `origin`, `requestSha256`, `revision`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-063",
+     "reason": "FAULT_INJECTION",
+     "why": "needs unknown, future or corrupt ledger files."
+    },
+    {
+     "requirement": "R-066",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no player action delivers the same completion twice."
+    },
+    {
+     "requirement": "R-070",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the retention-owner registration is read only by world retention."
+    },
+    {
+     "requirement": "R-072",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the roots offered at open are read only by world retention."
+    }
+   ]
+  },
+  {
+   "unit": "delegation-mandates",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The mandate journal follows row mandates/v1",
+     "verifies": [
+      "R-070"
+     ],
+     "route": "evidence store-files mandates/v1",
+     "oracle": "`mandates/v1` exists with an empty `writer.lock` and only its live, backup and stage files",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The journal has the five-member header",
+     "verifies": [
+      "R-071"
+     ],
+     "route": "evidence jsonl-envelope mandates/v1 records,revision,schema,sha256,world",
+     "oracle": "the header has exactly `records`, `revision`, `schema`, `sha256`, `world`; every line is canonical",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-036",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no command grants a mandate."
+    },
+    {
+     "requirement": "R-040",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no command revokes a mandate."
+    },
+    {
+     "requirement": "R-044",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no command stops delegated work."
+    },
+    {
+     "requirement": "R-072",
+     "reason": "FAULT_INJECTION",
+     "why": "needs unknown, future or corrupt journal files."
+    },
+    {
+     "requirement": "R-073",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no player action extends a mandate."
+    },
+    {
+     "requirement": "R-074",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a stop at a chosen fault point."
+    }
+   ]
+  },
+  {
+   "unit": "knowledge-access",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The access journal follows row knowledge-access/v1",
+     "verifies": [
+      "R-060"
+     ],
+     "route": "evidence store-files knowledge-access/v1",
+     "oracle": "`knowledge-access/v1` is an exclusive directory of at most 8 entries holding only its live, backup, stage and empty lock files",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The journal has the five-member header",
+     "verifies": [
+      "R-064"
+     ],
+     "route": "evidence jsonl-envelope knowledge-access/v1 records,revision,schema,sha256,world",
+     "oracle": "the header has exactly `records`, `revision`, `schema`, `sha256`, `world`; every line is canonical",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "The migration record has its one member",
+     "verifies": [
+      "R-064"
+     ],
+     "route": "evidence kind-values knowledge-access/v1 migration migrated",
+     "oracle": "the `migration` value has exactly `migrated`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Grant records have exactly their members",
+     "verifies": [
+      "R-064"
+     ],
+     "route": "evidence kind-values knowledge-access/v1 grant attempt,generation,job,jobRevision,learner,method,origin,run,teacher",
+     "oracle": "every `grant` value has exactly the nine members of section 3.4",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-047",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no command starts a practice."
+    },
+    {
+     "requirement": "R-048",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no command starts a practice."
+    },
+    {
+     "requirement": "R-063",
+     "reason": "FAULT_INJECTION",
+     "why": "needs unknown, future or corrupt journal files."
+    },
+    {
+     "requirement": "R-066",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no player action repeats a grant."
+    },
+    {
+     "requirement": "R-070",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the retention-owner registration is read only by world retention."
+    },
+    {
+     "requirement": "R-072",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the roots offered at open are read only by world retention."
+    }
+   ]
+  },
+  {
+   "unit": "observed-knowledge",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The observation store follows row observations",
+     "verifies": [
+      "R-070"
+     ],
+     "route": "evidence store-files observations",
+     "oracle": "`observations` holds only its live, backup, stage, archive and empty lock files, each at most 65,536 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The file is the five-member checksum envelope, schema 2",
+     "verifies": [
+      "R-071"
+     ],
+     "route": "evidence checksum-envelope observations/state.json checksum,records,revision,schema=2,world",
+     "oracle": "exactly `schema` (2), `world`, `revision`, `records` and a valid `checksum`, as canonical text",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Records have exactly eleven members",
+     "verifies": [
+      "R-071"
+     ],
+     "route": "evidence item-members observations/state.json records count,expires,first,id,invalidatedAt,invalidation,latest,owner,retain,shared,target",
+     "oracle": "every record has exactly `id`, `owner`, `target`, `first`, `latest`, `count`, `expires`, `retain`, `invalidation`, `invalidatedAt` and `shared`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Each publication raises the revision",
+     "verifies": [
+      "R-074"
+     ],
+     "route": "evidence backup-earlier observations/state.json revision",
+     "oracle": "where a backup exists, its `revision` is lower than the live one",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A normal reopen loads the live observations",
+     "verifies": [
+      "R-073"
+     ],
+     "route": "family E2E-RECOVERY-001",
+     "oracle": "after a normal stop and start, the server serves the earlier observed facts and the work continues",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "Observed facts are private and never grant authority",
+     "verifies": [
+      "R-091"
+     ],
+     "route": "family E2E-MUTATION-001",
+     "oracle": "another player's observer query discloses none of the first player's facts, and a retained fact never lets a later request succeed",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-072",
+     "reason": "FAULT_INJECTION",
+     "why": "needs corrupt observation files."
+    },
+    {
+     "requirement": "R-075",
+     "reason": "FAULT_INJECTION",
+     "why": "needs cancelled or faulted publications."
+    },
+    {
+     "requirement": "R-076",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a second writer or an external change."
+    },
+    {
+     "requirement": "R-077",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a planted schema-1 observation file."
+    },
+    {
+     "requirement": "R-078",
+     "reason": "FAULT_INJECTION",
+     "why": "needs future or corrupt files."
+    }
+   ]
+  },
+  {
+   "unit": "organization-scopes",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The organization store follows row organizations/v1",
+     "verifies": [
+      "R-060",
+      "R-065"
+     ],
+     "route": "evidence store-files organizations/v1",
+     "oracle": "`organizations/v1` exists after open with an empty `writer.lock` and only its live, backup and stage files",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The journal has the five-member header",
+     "verifies": [
+      "R-061"
+     ],
+     "route": "evidence jsonl-envelope organizations/v1 records,revision,schema,sha256,world",
+     "oracle": "the header has exactly `records`, `revision`, `schema`, `sha256`, `world`; every line is canonical",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-062",
+     "reason": "FAULT_INJECTION",
+     "why": "needs unknown, future or corrupt files."
+    },
+    {
+     "requirement": "R-064",
+     "reason": "FAULT_INJECTION",
+     "why": "capacity and crash states need a full journal or a chosen fault point."
+    }
+   ]
+  }
+ ]
+}
