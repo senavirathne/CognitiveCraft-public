@@ -1,6 +1,6 @@
 {
   "stage": "J04",
-  "purpose": "conversation-courier-review",
-  "docs_sha": "18d1a4567b58543d1a783513579aad17e9bc526b",
-  "nonce": "j04-native-conversation-courier-20261202-4"
+  "purpose": "full-conversation",
+  "docs_sha": "c400ed90cf429b513e2179cec87f51db871bd68e",
+  "nonce": "j04-frozen-client-stories-20261202-1"
 }

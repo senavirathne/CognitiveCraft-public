@@ -7,12 +7,22 @@ import shutil
 import subprocess
 
 from logistics_owner_client import A, B, CHEST, BARREL, HERE, ROOT_COMMAND, LogisticsOwnerClient, suite
+from no_coordinate_registration import write_properties
 
 ITEM = "minecraft:oak_log"
 CASES = ("original-saved", "same-count-edited")
 
 
 class SavedCourierClient(LogisticsOwnerClient):
+    fixture_seed = None
+
+    def start(self, component):
+        properties = self.root / "server/game/server.properties"
+        if component == "server" and self.fixture_seed is not None and not properties.exists():
+            write_properties(self)
+            properties.write_text(re.sub(r"(?m)^level-seed=.*$", f"level-seed={self.fixture_seed}", properties.read_text()))
+        super().start(component)
+
     def compose(self, *args):
         if args[0] == "up":
             args = ("up", "--no-build", *args[1:])
@@ -166,9 +176,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--conversation", action="store_true")
+    parser.add_argument("--seed", type=int)
     args = parser.parse_args()
     for case in CASES:
         h = SavedCourierClient(args.root / case, "compose", None)
+        h.fixture_seed = args.seed
         h.project = f"cc-j-{os.getenv('GITHUB_RUN_ID','local')}-{os.getenv('GITHUB_RUN_ATTEMPT','1')}"
         h.env.update(CC_J01_STORAGE_REGISTRATION="true", CC_J02_NATIVE_LOGISTICS="true",
                      CC_J04_CONVERSATION="true" if args.conversation else "false")

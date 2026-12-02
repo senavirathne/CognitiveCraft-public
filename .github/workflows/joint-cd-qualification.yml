@@ -153,13 +153,14 @@ jobs:
             fabric/build/libs/ai-villages-0.1.0.jar
             fabric/build/libs/ai-villages-0.1.0-gametest.jar
 
-      - name: Verify J04 original courier settlement against native participant saves
+      - name: Verify J04 production conversation and original native Jobs
         if: steps.stage.outputs.stage == 'J04'
         env:
+          GH_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: '1'
         run: bash e2e/joint_cd/qualification_j04.sh
 
-      - name: Retain the exact J04 candidate and raw courier evidence
+      - name: Retain the exact J04 candidate and raw qualification evidence
         if: always() && steps.stage.outputs.stage == 'J04'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -172,6 +173,13 @@ jobs:
             build/e2e-sdk/integrity.json
             build/e2e-driver/client.jar
             build/e2e-driver/observer.jar
+            build/joint-cd-conversation-native/joint-cd-conversation-fixtures.jar
+            build/parallel-d-native/parallel-d-fixtures.jar
+            build/joint-cd-native/joint-cd-fixtures.jar
+            build/joint-cd-logistics-native/joint-cd-logistics-fixtures.jar
+            build/joint-cd-assistance-native/joint-cd-assistance-fixtures.jar
+            core/build/classes/java/main/
+            fabric/build/resources/main/fabric.mod.json
             fabric/build/libs/ai-villages-0.1.0.jar
             fabric/build/libs/ai-villages-0.1.0-gametest.jar
 
