@@ -39,6 +39,18 @@ def launch(root, name, *command, env=None, cwd=ROOT, timeout=900):
             return name
     if result.returncode:
         print(f"{name}: " + (root / (name + ".log")).read_text(errors="replace")[-2800:], flush=True)
+        case = root / "clients" / name
+        for player in ("PlayerA", "PlayerB"):
+            log_path = case / "clients" / player / "events.jsonl"
+            if log_path.is_file():
+                rows = [json.loads(line) for line in log_path.read_text().splitlines() if line.strip()]
+                feedback = [r["data"]["text"] for r in rows if r["kind"] == "feedback"]
+                for line in feedback[-5:]:
+                    print(player, line[:380], flush=True)
+        server = case / "server/stdout.log"
+        if server.is_file():
+            for line in server.read_text(errors="replace").splitlines()[-14:]:
+                print(line[:450], flush=True)
         return name
     print(f"{name}: native collection complete", flush=True)
     return None

@@ -9,7 +9,7 @@ from pathlib import Path
 from docs_check import audit as docs_audit
 from full_conversation_client import A, B, BARREL, CHAT, CHEST, DONATION, DONOR, HOSTILE, LOGS, PAIR, PLANKS, STICKS, WRONG
 from ownership import audit as ownership_audit
-from prerequisites import CONTRACT, HERE, ROOT, digest, read, require, text, validate_j02, validate_j03, validate_j04
+from prerequisites import CONTRACT, HERE, digest, read, require, text, validate_j04
 from review_courier_saves import entity_id, get_marker, profile as courier_profile
 from verify import MODULES, gradle_identities, invocation_label, json_lines, path_hash, percentiles, python_cases, xml_cases
 from verify_j01 import binding_members, metadata, native as registration, phase as client_phase
@@ -54,9 +54,16 @@ class ClientEvidence:
                     "Missing independent connected Minecraft client " + client)
         services = self.by_kind("container-runtime")
         require({r["component"] for r in services} == {"server", A, B}
-                and all(row["imageId"] == image for row in services)
-                and path_hash(root / "server/game/mods/ai-villages-0.1.0.jar") == expected["jar_sha256"],
+                and all(row["imageId"] == image and row["hostPid"] > 0
+                        and row["memoryLimit"] == 2 * 1024**3 for row in services)
+                and all(path_hash(root / path / "game/mods/ai-villages-0.1.0.jar") == expected["jar_sha256"]
+                        for path in ("server", "clients/" + A, "clients/" + B)),
                 "Wrong native runtime or installed release")
+        properties = (root / "server/game/server.properties").read_text()
+        require(f"level-seed={seed}\n" in properties, "Frozen native world seed differs")
+        self.resource_frames = json_lines(root / "resources.jsonl")
+        require(self.resource_frames and any(r.get("containers") for r in self.resource_frames),
+                "No native process resource samples")
         self.commands = self.by_kind("command")
         self.chat = [row for row in self.commands if row["text"].startswith(CHAT)]
         require(all(any(e["kind"] == "feedback" and e["data"]["text"] == row["feedback"] for e in self.wire(row["player"]))
@@ -95,7 +102,7 @@ def assistance(e, plan):
         row = e.frame(story, label)
         require(all(not data["jobs"] for data in row["players"].values()), "Text-only response admitted a Job")
     unconfirmed = e.story("S06", "unconfirmed", "storage.json")
-    wid, rows, bindings = metadata(e.story("S06", "confirmed", "storage.json"))
+    _, rows, bindings = metadata(e.story("S06", "confirmed", "storage.json"))
     source, dest = independent["storage"]
     require(not unconfirmed.is_file() or source not in metadata(unconfirmed)[1], "Unconfirmed storage mutation")
     require(rows[source]["acl"] == [] and rows[source]["owner"]["id"] == e.participants["citizens"][A]
@@ -118,8 +125,9 @@ def assistance(e, plan):
     _, old = production_job(e.story("S18", "before-restart", "jobs.jsonl"))
     _, ready = production_job(e.story("S18", "recovered", "jobs.jsonl"))
     q, newq = (r["assistance"]["dialogue"]["question"]["body"] for r in (old, ready))
-    require(newq["question_id"] == q["question_id"] == question
-            and newq["activity"]["generation"] > q["activity"]["generation"]
+    require(newq["question_id"] == q["question_id"] == question and newq["activity"] == q["activity"]
+            and newq["dialogue_revision"] > q["dialogue_revision"]
+            and ready["assistance"]["dialogue"]["response_generation"] > old["assistance"]["dialogue"]["response_generation"]
             and all(old[k] == ready[k] for k in ("id","request","allowance"))
             and all(ready["usage"].get(k,0) >= v for k,v in old["usage"].items())
             and old["attempts"] == ready["attempts"] == [], "Wait recovery changed original identity or budget")
@@ -136,12 +144,13 @@ def assistance(e, plan):
     effects = recipe(end, world, path, plan)
     require(len([c for c in e.by_kind("resolved-dialogue") if c["input"] == "Make four sticks using oak planks."]) == 1,
             "A second original production submission was used")
-    return {k: "PASS" for k in ("S01","S02","S03","S04","S05","S06","S18")}, effects
+    return {k: "REFUSED_EXPECTED" if k == "S05" else "PASS"
+            for k in ("S01","S02","S03","S04","S05","S06","S18")}, effects
 
 
 def storage(e):
     ids = e.single("storage-identities")
-    roles, rows, binds_storage = metadata(e.story("S07", "resolved", "storage.json"))
+    roles, rows, _ = metadata(e.story("S07", "resolved", "storage.json"))
     require({ids["original"], ids["food"]} <= {row["storage_id"] for row in roles["assignments"]}
             and rows[ids["original"]]["owner"]["id"] == e.participants["citizens"][A]
             and rows[ids["food"]]["owner"]["id"] == e.participants["citizens"]["Bob"], "Wrong durable role owner or binding")
@@ -159,7 +168,7 @@ def storage(e):
     require(any(entry["subject"]["kind"] == "PUBLIC" and entry["permissions"] == ["DEPOSIT"]
                 for entry in shared[ids["donation"]]["acl"]) and shared[ids["private"]]["acl"] == [],
             "Public operation widened ACL or exposed private warehouse")
-    _, first, first_bind = metadata(e.story("S09","before","storage.json"))
+    _, _, first_bind = metadata(e.story("S09","before","storage.json"))
     _, ren, new_bind = metadata(e.story("S09","renamed","storage.json"))
     require(ren[ids["original"]]["label"] == "Village Supply Chest"
             and first_bind[ids["original"]] == new_bind[ids["original"]], "Rename replaced the native binding")
@@ -167,8 +176,11 @@ def storage(e):
     require(sum(c["input"] == "Go to Village Supply Chest." and "unavailable" in c["feedback"] for c in resolutions) == 1,
             "Replacement inherited the old storage identity")
     _, chosen = activity(e.story("S13","named","jobs.jsonl"), ids["named"])
+    native_position = actor(e.frame("S13","named"), e.entities[A])["pos"]
     require(chosen["request"]["request"]["arguments"]["logistics"]["destination"]["storage"] == ids["original"]
-            and chosen["state"] == "SUCCEEDED", "Named native movement didn't reach the registered target")
+            and chosen["state"] == "SUCCEEDED"
+            and math.dist(native_position, (CHEST[0]+.5, CHEST[1]+.5, CHEST[2]+.5)) <= 3.5,
+            "Named native movement didn't reach the registered target")
     require(e.story("S10","single","storage.json").read_bytes() == e.story("S10","opened","storage.json").read_bytes(),
             "Only opening a lid changed metadata")
     pair = ",".join(map(str, PAIR))
@@ -181,7 +193,7 @@ def storage(e):
             and sum("Unsupported Inventory" in c["text"] for c in e.chat) == 4
             and count(e.frame("S20","before"),DONOR,LOGS) == count(e.frame("S20","refused"),DONOR,LOGS) == 4
             and "J04 protected fixture inventory" in (e.root / "server/stdout.log").read_text(), "Unsupported storage caused a write")
-    return {k:"PASS" for k in ("S07","S08","S09","S10","S13","S20")}
+    return {k:"REFUSED_EXPECTED" if k == "S20" else "PASS" for k in ("S07","S08","S09","S10","S13","S20")}
 
 
 def measured_motion(trace, entity):
@@ -238,15 +250,16 @@ def mobility(e):
     binds(intents[token], live, old)
     require(effect["status"] == "APPLIED" and len(effect["after"]) == 2, "Two native handoff participants required")
     observation = e.frame("S15","live")
-    for participant, id in zip(effect["after"], (entity,recipient)):
-        point = actor(observation,id)["pos"]
+    for participant, identity, units in zip(effect["after"], (entity,recipient), (5,5)):
+        point = actor(observation,identity)["pos"]
         cx, cz = int(point[0]//16), int(point[2]//16)
-        entities = saved_chunk(cut/f"entities/r.{cx//32}.{cz//32}.mca", cx, cz, cut/f"{id}.json")["Entities"]
-        native = next(r for r in entities if str(entity_id(r)) == id)
+        entities = saved_chunk(cut/f"entities/r.{cx//32}.{cz//32}.mca", cx, cz, cut/f"{identity}.json")["Entities"]
+        native = next(r for r in entities if str(entity_id(r)) == identity)
         state, marker = get_marker(native)
-        require(participant["address"].endswith(id) and state["incarnation"] == participant["incarnation"]
+        require(participant["address"].endswith(identity) and state["incarnation"] == participant["incarnation"]
                 and state["revision"] == participant["revision"] and marker["effect"] == digest(token.encode())
-                and marker["result"] == digest(canonical(effect)), "Handoff participant save differs")
+                and marker["result"] == digest(canonical(effect))
+                and sum(s["count"] for s in native["Inventory"] if s["id"] == LOGS) == units, "Handoff participant save differs")
     return {k:"PASS" for k in ("S11","S12","S15")}
 
 
@@ -268,7 +281,8 @@ def interruption(e, story, label):
     if story == "S16":
         _, other = activity(e.story(story,label,"jobs.jsonl"), ids["competitor"])
         require(other["state"] == "FAILED" and other["request"]["principal"] == e.players[B]
-                and not any(r["root"] == other["id"] for _,r in native), "Contender debited the last reserved stack")
+                and not any(r["root"] == other["id"] and token in results and results[token]["status"] == "APPLIED"
+                            for token,r in intents.items()), "Contender debited the last reserved stack")
     else:
         require(any(row["component"] == "server" and row["hard"] for row in e.by_kind("process-stop-witness")),
                 "Missing actual dedicated server interruption")
@@ -319,6 +333,11 @@ def verify(root, source, tree, jar, docs_root):
     counts = gradle_identities(root/"module-xml",root,suites)
     current = read(root/"j03-receipt.json")["module_tests"]
     require(counts == {m:current[m]+(3 if m=="core" else 0) for m in MODULES},"Inherited module inventory differs")
+    additions = {plan["unit_class"], old["unit_class"], j02["unit_class"], read(HERE/"j01-plan.json")["unit_class"],
+                 "dev.aivillages.fabric.joint.CombinedCompilationTest"}
+    inherited = sorted((m,c,invocation_label(n)) for m,rows in suites.items() for c,n in rows if c not in additions)
+    require(digest(json.dumps(inherited,separators=(",",":")).encode()) == j00["inherited_xml_inventory_sha256"],
+            "Frozen earlier Java test identities changed")
     ptests = python_cases(root/"python.log",j00)
     image = read(root/"runtime-image.json")[0]["Id"]
     require(any(j00["frozen_native_image"].split("@")[1] in v for v in read(root/"base-image.json")[0]["RepoDigests"]),
@@ -337,7 +356,8 @@ def verify(root, source, tree, jar, docs_root):
     courier = {k:courier_profile(root/"courier"/k,k) for k in ("original-saved","same-count-edited")}
     require(all(row["ingress"]=="conversation" for row in courier.values()),"Typed input replaced production conversation")
     stories["S14"] = courier["original-saved"]["result"]
-    require(set(stories)=={s["id"] for s in plan["stories"]} and set(stories.values())=={"PASS"},"Mandatory J04 story absent or failed")
+    expected_stories = {s["id"]: "REFUSED_EXPECTED" if s["id"] in {"S05","S20"} else "PASS" for s in plan["stories"]}
+    require(stories == expected_stories,"Mandatory J04 story absent or failed")
     reg = root/"regressions"
     older = reg/"j02-regression"
     require((older/"d-storage-policy-regressions.log").read_text().count(" ... ok\n")==8,"D policy regressions missing")
@@ -358,4 +378,6 @@ def verify(root, source, tree, jar, docs_root):
             "predecessor":pin["source_sha"],"contract_sha256":CONTRACT,"ownership":ownership,"runtime_image":image,
             "required_cases":plan["case_status"],"module_tests":counts,"python_tests":ptests,
             "stories":dict(sorted(stories.items())),"courier_controls":courier,"assisted_original":original,
+            "story_totals":{"planned":20,"executed":len(stories),"passed":sum(v=="PASS" for v in stories.values()),
+                            "refused_expected":sum(v=="REFUSED_EXPECTED" for v in stories.values()),"failed":0,"inconclusive":0},
             "performance_ms_per_tick":{"baseline":previous,"candidate":runtime},"regressions":checks,"raw_digests":raw}

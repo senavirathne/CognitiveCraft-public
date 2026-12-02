@@ -100,9 +100,18 @@ class FullConversationClient(PlayerAssistanceClient):
 
     def wait_job(self, player, root, state="SUCCEEDED", credit=None):
         def matches():
-            row = self.status_job(player, root)
-            return row if row["state"] == state and (credit is None or str(credit) == row["settled"]) else None
-        return self.wait(matches, f"Original logistics Job {root} became {state}", 75)
+            durable = self.job(root)
+            current = self.snapshot()["players"].get(player, {}).get("jobs", {}).get(root)
+            if not durable or not current or durable["state"] != state or current["state"] != state:
+                return None
+            if credit is not None and (not durable["attempts"] or durable["attempts"][-1]["credited"] != credit):
+                return None
+            return durable
+        self.wait(matches, f"Original logistics Job {root} became {state}", 75)
+        status = self.status_job(player, root)
+        suite.require(status["state"] == state and (credit is None or status["settled"] == str(credit)),
+                      "Connected status disagreed with the original durable Job")
+        return status
 
     def frame(self, story, name):
         path = self.root / story
@@ -160,8 +169,12 @@ class FullConversationClient(PlayerAssistanceClient):
         return next((a for a in self.snapshot()["actors"] if a["uuid"] == self.entities[key]), {})
 
 
+def assistance_dialogue(row):
+    return json.loads(base64.b64decode("".join(row["assistance"]["dialogue"]), validate=True))
+
+
 def assistance_body(row):
-    return json.loads(base64.b64decode("".join(row["assistance"]["dialogue"]), validate=True))["question"]["body"]
+    return assistance_dialogue(row)["question"]["body"]
 
 
 def display_question(h, root, missing):
@@ -220,10 +233,16 @@ def assistance(h):
         h.frame("S03", label)
 
     previous, revision = display_question(h, root, 1)
+    generation = assistance_dialogue(h.job(root))["response_generation"]
     h.frame("S18", "before-restart")
+    offset = len(h.events(A))
     h.restart()
     h.say(A, "done", r"^Ask status to display the current question\.$")
-    h.wait(lambda: assistance_body(h.job(root))["activity"]["generation"] > 1, "Same original question recovered")
+    h.wait(lambda: (state := assistance_dialogue(h.job(root)))["response_generation"] > generation
+           and state["phase"] == "AWAITING_REPLY" and state["question"]["body"]["dialogue_revision"] > revision,
+           "Original question restored with a fresh reply generation")
+    suite.require(not any(e["kind"] == "feedback" and e["data"]["text"].startswith("Assistance WAITING_FOR_PLAYER")
+                          for e in h.events(A)[offset:]), "Restart replayed the previous assistance prompt")
     recovered, _ = display_question(h, root, 1)
     suite.require(previous == recovered == question, "Original question survived")
     typed = f"/aivillage kernel assistance {root} {question} {revision} done"
