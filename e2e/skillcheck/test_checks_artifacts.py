@@ -123,6 +123,19 @@ class Evidence(unittest.TestCase):
         self.assertEqual("PASS", self.outcome("evidence job-allowance small=CALLS:2 large=CALLS:9"))
         self.assertEqual("FAIL", self.outcome("evidence job-allowance large=CALLS:9"))
 
+    def test_allowances_can_be_limited_to_one_capability(self):
+        jobs = self.world / "data/cognitivecraft/jobs/v1"
+        jobs.mkdir(parents=True)
+        records = [{"allowance": {"maxima": {"CALLS": calls}}, "id": ident, "kind": "job",
+                    "request": {"request": {"capability": capability}}}
+                   for ident, capability, calls in (("a", "c:wheat", 2), ("b", "c:logs", 5))]
+        payload = "".join(canonical(r) + "\n" for r in records)
+        header = {"records": 2, "revision": 1, "schema": 1, "sha256": evidence.sha256(payload.encode()), "world": "w"}
+        (jobs / "state.jsonl").write_text(canonical(header) + "\n" + payload)
+        self.assertEqual("PASS", self.outcome("evidence job-allowance capability=c:wheat default=CALLS:2"))
+        self.assertEqual("FAIL", self.outcome("evidence job-allowance default=CALLS:2"))
+        self.assertEqual("NOT_RUN", self.outcome("evidence job-allowance capability=c:none default=CALLS:2"))
+
 
 if __name__ == "__main__":
     unittest.main()

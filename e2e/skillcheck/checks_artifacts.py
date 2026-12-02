@@ -353,16 +353,22 @@ def reason_constants(view: Pass, constants: str) -> Result:
 
 
 @check("job-allowance")
-def job_allowance(view: Pass, *profiles: str) -> Result:
-    """Every stored job's allowance maxima equal the maxima of one named budget profile (kinds not listed are 0)."""
-    table = {}
-    for profile in profiles:
-        name, _, pairs = profile.partition("=")
-        table[name] = {k: int(v) for k, v in (pair.split(":") for pair in pairs.split(","))}
+def job_allowance(view: Pass, *args: str) -> Result:
+    """Every stored job (of `capability=<name>` when given) has the allowance maxima of one named budget profile
+    (kinds not listed are 0)."""
+    capability, table = None, {}
+    for arg in args:
+        name, _, value = arg.partition("=")
+        if name == "capability":
+            capability = value
+        else:
+            table[name] = {k: int(v) for k, v in (pair.split(":") for pair in value.split(","))}
     checked, problems, used = [], [], set()
     for path, document in store_json(view):
         maxima = member(document, "allowance.maxima")
         if document.get("kind") != "job" or not isinstance(maxima, dict):
+            continue
+        if capability is not None and member(document, "request.request.capability") != capability:
             continue
         if path not in checked:
             checked.append(path)

@@ -222,13 +222,12 @@
    "checks": [
     {
      "id": "RG-001",
-     "title": "Stored job allowances are the declared profiles",
+     "title": "A capability without its own profile stores the default profile",
      "verifies": [
-      "R-004",
-      "R-005"
+      "R-075"
      ],
-     "route": "evidence job-allowance execution.total=CALLS:256,INSTRUCTIONS:768,OBSERVATIONS:256,TRAVEL_BLOCKS:32,ATTEMPTED_EFFECTS:64,COMMITTED_EFFECTS:64,ELAPSED_TICKS:600 research.total=CALLS:512,REPAIRS:1,INPUT_BYTES:40000,OUTPUT_BYTES:20000,CANDIDATES:2,TRIALS:1,INSTRUCTIONS:3000,OBSERVATIONS:700,TRAVEL_BLOCKS:100,ATTEMPTED_EFFECTS:300,COMMITTED_EFFECTS:300,ELAPSED_TICKS:1000",
-     "oracle": "every stored job's non-zero maxima equal exactly the `execution.total` or the `research.total` row",
+     "route": "evidence job-allowance capability=cognitivecraft:deliver_wheat execution.total=CALLS:256,INSTRUCTIONS:768,OBSERVATIONS:256,TRAVEL_BLOCKS:32,ATTEMPTED_EFFECTS:64,COMMITTED_EFFECTS:64,ELAPSED_TICKS:600 research.total=CALLS:512,REPAIRS:1,INPUT_BYTES:40000,OUTPUT_BYTES:20000,CANDIDATES:2,TRIALS:1,INSTRUCTIONS:3000,OBSERVATIONS:700,TRAVEL_BLOCKS:100,ATTEMPTED_EFFECTS:300,COMMITTED_EFFECTS:300,ELAPSED_TICKS:1000",
+     "oracle": "every stored `cognitivecraft:deliver_wheat` job's non-zero maxima equal exactly the `execution.total` or the `research.total` row of R-075",
      "outcome": "PENDING"
     }
    ],
