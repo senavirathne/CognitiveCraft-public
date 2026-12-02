@@ -170,6 +170,55 @@ class World(unittest.TestCase):
         self.put("citizens/v1/state.json", b'{"schema": 1}')
         self.assertEqual("FAIL", self.outcome("evidence canonical-stores"))
 
+    def test_retrieval_cache_format(self):
+        import struct, uuid as uuidlib
+        world = uuidlib.UUID("2cd115d6-b349-49b1-bfff-e2722f285c88")
+        body = b"CCRI" + struct.pack(">i", 1) + world.bytes + b"rest"
+        self.put("cache/retrieval/v1/metadata.bin", body + hashlib.sha256(body).digest())
+        self.put("jobs/v1/state.jsonl", jsonl({"records": 0, "revision": 1, "schema": 1, "world": str(world)}, []))
+        self.assertEqual("PASS", self.outcome("evidence retrieval-cache"))
+        self.put("cache/retrieval/v1/metadata.bin", body + b"\0" * 32)
+        self.assertEqual("FAIL", self.outcome("evidence retrieval-cache"))
+
+    def test_private_diagnostics_directory(self):
+        self.assertEqual("NOT_RUN", self.outcome("evidence diagnostics-dir"))
+        base = self.data / "diagnostics/primitive/v1"
+        base.mkdir(parents=True)
+        for path in (self.data / "diagnostics", self.data / "diagnostics/primitive", base):
+            path.chmod(0o700)
+        (base / "writer.lock").write_bytes(b""); (base / "salt.bin").write_bytes(b"s" * 32)
+        for f in base.iterdir():
+            f.chmod(0o600)
+        self.assertEqual("PASS", self.outcome("evidence diagnostics-dir"))
+        (base / "salt.bin").write_bytes(b"s" * 31)
+        self.assertEqual("FAIL", self.outcome("evidence diagnostics-dir"))
+        (base / "salt.bin").write_bytes(b"s" * 32); base.chmod(0o755)
+        self.assertEqual("FAIL", self.outcome("evidence diagnostics-dir"))
+
+    def test_blueprint_bodies_hash_to_their_names(self):
+        body = canonical({"schema": 1}).encode()
+        name = hashlib.sha256(body).hexdigest()
+        self.put("blueprints/v1/writer.lock", b"")
+        self.put(f"blueprints/v1/{name}.body.json", body)
+        self.put("blueprints/v1/manifest.jsonl", jsonl({"records": 1, "revision": 1, "schema": 1, "world": "w"},
+                                                       [{"ref": name}]))
+        self.assertEqual("PASS", self.outcome("evidence blueprint-bodies"))
+        self.put(f"blueprints/v1/{name}.body.json", b'{"schema":2}')
+        self.assertEqual("FAIL", self.outcome("evidence blueprint-bodies"))
+
+    def test_legacy_state_file(self):
+        self.assertEqual("NOT_RUN", self.outcome("evidence legacy-state"))
+        legacy = self.world / "data/ai-villages"
+        legacy.mkdir(parents=True)
+        value = {"schemaVersion": 1, "agents": {}, "skills": {}, "usage": {}, "villageMemory": []}
+        (legacy / "state.json").write_text(json.dumps(value, indent=2))
+        self.assertEqual("PASS", self.outcome("evidence legacy-state"))
+        (legacy / "state.json.tmp").write_text("{}")
+        self.assertEqual("FAIL", self.outcome("evidence legacy-state"))
+        (legacy / "state.json.tmp").unlink()
+        (legacy / "state.json").write_text(json.dumps(value, separators=(",", ":")))
+        self.assertEqual("FAIL", self.outcome("evidence legacy-state"))
+
     def test_checksum_envelope(self):
         self.assertEqual("PASS", self.outcome("evidence checksum-envelope evidence/v1/state.json checksum,recent,schema"))
         self.put("evidence/v1/state.json", canonical({"checksum": "0" * 64, "recent": [], "schema": 1}).encode())

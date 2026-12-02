@@ -478,3 +478,110 @@ def canonical_stores(view: Pass) -> Result:
     result = verdict(view, checked, problems, "a store file")
     return Result(result.outcome, f"{len(checked)} file(s); " + result.observed, result.evidence) \
         if result.outcome == "PASS" else result
+
+
+@check("retrieval-cache")
+def retrieval_cache(view: Pass) -> Result:
+    """metadata.bin starts with magic CCRI and schema 1, names the world of the save and ends with the
+    SHA-256 of every byte before the checksum."""
+    import struct
+    import uuid as uuidlib
+    checked, problems = [], []
+    for folder in data_dirs(view, "cache/retrieval/v1"):
+        path = folder / "metadata.bin"
+        if not path.is_file():
+            continue
+        checked.append(path)
+        data, label = path.read_bytes(), where(view, path)
+        if len(data) < 24 + 32 or data[:4] != b"CCRI" or struct.unpack(">i", data[4:8])[0] != 1:
+            problems.append(f"{label} does not start with magic CCRI and schema 1")
+            continue
+        if sha256(data[:-32]) != data[-32:].hex():
+            problems.append(f"{label} checksum does not match")
+        journal = folder.parents[2] / "jobs/v1/state.jsonl"
+        if journal.is_file():
+            world = strict(journal.read_text().partition("\n")[0]).get("world")
+            if str(uuidlib.UUID(bytes=data[8:24])) != world:
+                problems.append(f"{label} world differs from the save's world {world}")
+    return verdict(view, checked, problems, "cache/retrieval/v1/metadata.bin")
+
+
+DIAGNOSTIC_FILES = re.compile(r"writer\.lock|salt\.bin|segment-[0-7]\.jsonl|report\.json|report\.json\.tmp")
+
+
+@check("diagnostics-dir")
+def diagnostics_dir(view: Pass) -> Result:
+    """diagnostics/primitive/v1 is private (0700 directories, 0600 files), holds only its own names, an empty
+    lock and a 32-byte salt."""
+    checked, problems = [], []
+    for world in view.worlds():
+        base = world / "data/cognitivecraft"
+        folder = base / "diagnostics/primitive/v1"
+        if not folder.is_dir():
+            continue
+        checked.append(folder)
+        for directory in (base / "diagnostics", base / "diagnostics/primitive", folder):
+            if directory.is_symlink() or directory.stat().st_mode & 0o777 != 0o700:
+                problems.append(f"{where(view, directory)} mode {oct(directory.stat().st_mode & 0o777)}")
+        for entry in folder.iterdir():
+            if not entry.is_file() or entry.is_symlink() or not DIAGNOSTIC_FILES.fullmatch(entry.name):
+                problems.append(f"unexpected entry {where(view, entry)}")
+            elif entry.stat().st_mode & 0o777 != 0o600:
+                problems.append(f"{where(view, entry)} mode {oct(entry.stat().st_mode & 0o777)}")
+        salt, lock = folder / "salt.bin", folder / "writer.lock"
+        if not salt.is_file() or salt.stat().st_size != 32:
+            problems.append(f"{where(view, salt)} is not 32 bytes")
+        if not lock.is_file() or lock.stat().st_size:
+            problems.append(f"{where(view, lock)} missing or not empty")
+    return verdict(view, checked, problems, "diagnostics/primitive/v1")
+
+
+@check("blueprint-bodies")
+def blueprint_bodies(view: Pass) -> Result:
+    """Each <sha256>.body.json is canonical text whose SHA-256 is its name; every manifest record has its body."""
+    checked, problems = [], []
+    for folder in data_dirs(view, "blueprints/v1"):
+        for body in sorted(folder.glob("*.body.json")):
+            checked.append(body)
+            data = body.read_bytes()
+            if sha256(data) != body.name.split(".")[0]:
+                problems.append(f"{where(view, body)} bytes do not hash to its name")
+            elif json_object(body)[1]:
+                problems.append(f"{where(view, body)} is not canonical text")
+        manifest = folder / "manifest.jsonl"
+        if manifest.is_file():
+            for line in manifest.read_text().split("\n")[1:-1]:
+                ref = strict(line).get("ref")
+                if not (folder / f"{ref}.body.json").is_file():
+                    problems.append(f"{where(view, manifest)} names missing body {ref}")
+    return verdict(view, checked, problems, "a blueprint body")
+
+
+LEGACY_MEMBERS = ["schemaVersion", "agents", "skills", "usage", "villageMemory"]
+
+
+@check("legacy-state")
+def legacy_state(view: Pass) -> Result:
+    """data/ai-villages/state.json holds its five members in declaration order, printed with two-space
+    indentation and no trailing line feed; the write protocol leaves no state.json.tmp behind."""
+    checked, problems = [], []
+    for world in view.worlds():
+        path = world / "data/ai-villages/state.json"
+        if not path.is_file():
+            continue
+        checked.append(path)
+        text, label = path.read_text(encoding="utf-8"), where(view, path)
+        value = json.loads(text)
+        if list(value) != LEGACY_MEMBERS:
+            problems.append(f"{label} members {list(value)}")
+        if json.dumps(value, indent=2, ensure_ascii=False) != text:
+            problems.append(f"{label} is not printed with two-space indentation and no trailing line feed")
+        if path.with_name("state.json.tmp").exists():
+            problems.append(f"{label}: state.json.tmp left behind")
+        backup = path.with_name("state.json.bak")
+        if backup.exists():
+            try:
+                json.loads(backup.read_text(encoding="utf-8"))
+            except ValueError:
+                problems.append(f"{where(view, backup)} is not JSON")
+    return verdict(view, checked, problems, "data/ai-villages/state.json")

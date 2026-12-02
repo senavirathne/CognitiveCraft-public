@@ -530,6 +530,76 @@
    ]
   },
   {
+   "unit": "capability-retrieval",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The cache is one file without lock or backup",
+     "verifies": [
+      "R-050"
+     ],
+     "route": "evidence store-files cache/retrieval/v1",
+     "oracle": "`cache/retrieval/v1` holds only `metadata.bin` and possibly `metadata.pending.bin`, at most 4,194,304 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "metadata.bin follows the binary format",
+     "verifies": [
+      "R-045",
+      "R-051"
+     ],
+     "route": "evidence retrieval-cache",
+     "oracle": "the file starts with magic `43 43 52 49` and int32 schema 1, carries the save's world UUID at offset 8 and ends with the SHA-256 of every byte before it",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "A normal reopen restores the index",
+     "verifies": [
+      "R-043"
+     ],
+     "route": "family E2E-RECOVERY-001",
+     "oracle": "after a normal stop and start the known method is found and reused without a model call",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "A deleted cache is rebuilt and changes nothing",
+     "verifies": [
+      "R-061",
+      "R-062"
+     ],
+     "route": "live SKILL-STORAGE",
+     "oracle": "after `cache/retrieval/v1` is deleted from the stopped world, the server starts, the catalog is unchanged, the known method completes with no model call and a valid `metadata.bin` is written again",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-052",
+     "reason": "FAULT_INJECTION",
+     "why": "needs corrupt, truncated or foreign-context cache files."
+    },
+    {
+     "requirement": "R-053",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a stop during the cache publication."
+    },
+    {
+     "requirement": "R-055",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a future-format cache file."
+    }
+   ]
+  },
+  {
    "unit": "job-lifecycle",
    "header": {
     "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
@@ -743,6 +813,81 @@
    ]
   },
   {
+   "unit": "primitive-diagnostics",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The diagnostics directory is private, single-writer and salted",
+     "verifies": [
+      "R-100",
+      "R-101",
+      "R-102"
+     ],
+     "route": "evidence diagnostics-dir",
+     "oracle": "`diagnostics`, `primitive` and `v1` are mode 0700, every file is mode 0600 and named `writer.lock`, `salt.bin`, `segment-0.jsonl` … `segment-7.jsonl`, `report.json` or `report.json.tmp`; the lock is empty and `salt.bin` has 32 bytes",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-046",
+     "reason": "FAULT_INJECTION",
+     "why": "needs primitive failures while diagnostics are on."
+    },
+    {
+     "requirement": "R-049",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "cycle cadence and replay are internal timing."
+    },
+    {
+     "requirement": "R-052",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the retention window needs days to pass."
+    },
+    {
+     "requirement": "R-103",
+     "reason": "FAULT_INJECTION",
+     "why": "records exist only after primitive failures while diagnostics are on."
+    },
+    {
+     "requirement": "R-104",
+     "reason": "FAULT_INJECTION",
+     "why": "needs bad diagnostic data."
+    },
+    {
+     "requirement": "R-105",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a future-schema segment."
+    },
+    {
+     "requirement": "R-106",
+     "reason": "FAULT_INJECTION",
+     "why": "needs the quota filled."
+    },
+    {
+     "requirement": "R-107",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a crash during a diagnostic write."
+    },
+    {
+     "requirement": "R-108",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "retention deletes need days to pass."
+    },
+    {
+     "requirement": "R-109",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the report is written by tooling outside the live service."
+    }
+   ]
+  },
+  {
    "unit": "resource-leases",
    "header": {
     "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
@@ -902,6 +1047,201 @@
      "requirement": "R-072",
      "reason": "NO_PLAYER_SURFACE",
      "why": "the roots offered at open are read only by world retention."
+    }
+   ]
+  },
+  {
+   "unit": "blueprint-store",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The blueprint store follows row blueprints/v1",
+     "verifies": [
+      "R-040"
+     ],
+     "route": "evidence store-files blueprints/v1",
+     "oracle": "`blueprints/v1` holds only `manifest.jsonl`, `manifest.prev.jsonl`, `manifest.next.jsonl`, an empty `writer.lock` and `<sha256>.body.json` files, each at most 65,536 bytes",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The manifest has the five-member header",
+     "verifies": [
+      "R-041"
+     ],
+     "route": "evidence jsonl-envelope blueprints/v1 records,revision,schema=1,sha256,world",
+     "oracle": "the header has exactly `schema` (1), `world`, `revision`, `records`, `sha256`; every line is canonical",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Manifest records have exactly six members",
+     "verifies": [
+      "R-041"
+     ],
+     "route": "evidence record-members blueprints/v1 evidence,materials,provenance,ref,requirements,target",
+     "oracle": "every record has exactly `ref`, `materials`, `requirements`, `target`, `provenance`, `evidence`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "A body is canonical text named by the SHA-256 of its bytes",
+     "verifies": [
+      "R-042"
+     ],
+     "route": "evidence blueprint-bodies",
+     "oracle": "every `<sha256>.body.json` is canonical text whose SHA-256 equals its name, and every record has its body",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A supported blueprint is stored with its identity",
+     "verifies": [
+      "R-050",
+      "R-055",
+      "R-084"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "a supported text answers `blueprint=<64 hex> status=STORED`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "Another player storing the same text gets the same identity",
+     "verifies": [
+      "R-051",
+      "R-084"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "the second player's submission of the same text answers the same identity with `STORED`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "An equivalent representation gets the same identity",
+     "verifies": [
+      "R-051"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "the same blueprint with reordered members and whitespace answers the same identity",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-008",
+     "title": "An invalid text is refused without an identity",
+     "verifies": [
+      "R-084"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "a text that is not strict JSON answers `blueprint=none status=INVALID_DATA`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-009",
+     "title": "The supported blocks are exactly those of the captured registry",
+     "verifies": [
+      "R-080",
+      "R-083"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "blueprints of `minecraft:oak_slab` and `minecraft:torch` are `STORED`; a blueprint of `minecraft:stone` answers `blueprint=none status=UNSUPPORTED_BLOCK`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-010",
+     "title": "After a real restart the same text resolves to the same record",
+     "verifies": [
+      "R-043",
+      "R-045",
+      "R-083"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "after a server stop and start, storing the first text again answers the same identity with `STORED`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-011",
+     "title": "Storing blueprints changes nothing in the world",
+     "verifies": [
+      "R-082"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "after all submissions the arena container is unchanged and neither player owns a job",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-012",
+     "title": "Staging reads a stored blueprint only for its owner",
+     "verifies": [
+      "R-060",
+      "R-062"
+     ],
+     "route": "family GP-RB-08",
+     "oracle": "the stored blueprint resolves for the staging preflight of its owner, and a second player's status request for that job is denied without disclosing it",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-044",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a read-only store."
+    },
+    {
+     "requirement": "R-046",
+     "reason": "FAULT_INJECTION",
+     "why": "needs unknown, future or corrupt files."
+    },
+    {
+     "requirement": "R-052",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a cancelled or faulted publication."
+    },
+    {
+     "requirement": "R-053",
+     "reason": "FAULT_INJECTION",
+     "why": "needs the directory filled to its byte or file quota."
+    },
+    {
+     "requirement": "R-054",
+     "reason": "FAULT_INJECTION",
+     "why": "needs exhausted world capacity."
+    },
+    {
+     "requirement": "R-061",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "compatibility assessments are recorded only by the staging owner's internal calls."
+    },
+    {
+     "requirement": "R-063",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a second writer."
+    },
+    {
+     "requirement": "R-071",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the retention-owner registration is read only by world retention."
+    },
+    {
+     "requirement": "R-072",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the retention roots are read only by world retention."
+    },
+    {
+     "requirement": "R-073",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "collection runs only inside world retention."
+    },
+    {
+     "requirement": "R-081",
+     "reason": "NATIVE_ONLY",
+     "why": "the runtime class names hashed into the fingerprint exist only inside the game."
     }
    ]
   },
@@ -1192,6 +1532,488 @@
      "why": "capacity and crash states need a full journal or a chosen fault point."
     }
    ]
+  },
+  {
+   "unit": "goal-planner",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The plan store follows row plans/v1",
+     "verifies": [
+      "R-070"
+     ],
+     "route": "evidence store-files plans/v1",
+     "oracle": "`plans/v1` exists after open with an empty `writer.lock` and only its live, backup and stage files",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The plan journal has the five-member header",
+     "verifies": [
+      "R-071"
+     ],
+     "route": "evidence jsonl-envelope plans/v1 records,revision,schema=1,sha256,world",
+     "oracle": "the header has exactly `schema` (1), `world`, `revision`, `records`, `sha256`; every line is canonical",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-033",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "goal planning is not reachable from a client."
+    },
+    {
+     "requirement": "R-072",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "no client path publishes plans."
+    },
+    {
+     "requirement": "R-073",
+     "reason": "FAULT_INJECTION",
+     "why": "needs unreadable plan files."
+    },
+    {
+     "requirement": "R-100",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "goal planning is not reachable from a client."
+    },
+    {
+     "requirement": "R-101",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "goal planning is not reachable from a client."
+    },
+    {
+     "requirement": "R-111",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "goal planning is not reachable from a client."
+    },
+    {
+     "requirement": "R-112",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "planning quality is measured by the live planning probe, outside gameplay."
+    }
+   ]
+  },
+  {
+   "unit": "legacy-village-runtime",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "An owner enrols, controls and plans with a legacy villager",
+     "verifies": [
+      "R-080",
+      "R-081",
+      "R-082",
+      "R-083"
+     ],
+     "route": "family E2E-LEGACY-001",
+     "oracle": "`/aivillage enroll Baker` answers `Enrolled Baker`, `home` answers `Work area set`, a non-owner gets `Only the owner or an operator` and no suggestion of the name",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "A food request farms, crafts and stores bread",
+     "verifies": [
+      "R-085",
+      "R-086",
+      "R-110",
+      "R-111",
+      "R-112",
+      "R-113",
+      "R-114",
+      "R-117"
+     ],
+     "route": "family E2E-LEGACY-001",
+     "oracle": "the villager walks, harvests and replants mature wheat, crafts bread and stores at least 8 bread in the container, with no kernel model call",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Stop and owner-only commands and suggestions",
+     "verifies": [
+      "R-091",
+      "R-120",
+      "R-121",
+      "R-122"
+     ],
+     "route": "family E2E-LEGACY-001",
+     "oracle": "`stop` answers `stop: Baker`; legacy suggestions list the owner's villager and not to a non-owner",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Speech reaches only nearby players",
+     "verifies": [
+      "R-088",
+      "R-092"
+     ],
+     "route": "family E2E-LEGACY-001",
+     "oracle": "`say` answers `[Baker] I'm available`; a player within 32 blocks receives the speech and a player beyond does not",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "The legacy file keeps its format and write protocol",
+     "verifies": [
+      "R-100",
+      "R-102",
+      "R-104"
+     ],
+     "route": "evidence legacy-state",
+     "oracle": "`data/ai-villages/state.json` holds `schemaVersion`, `agents`, `skills`, `usage`, `villageMemory` in that order, printed with two-space indentation and no trailing line feed; no `state.json.tmp` remains",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-010",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the harness launcher writes the configuration file before every start, so creation never runs."
+    },
+    {
+     "requirement": "R-013",
+     "reason": "FAULT_INJECTION",
+     "why": "needs an unreadable state file."
+    },
+    {
+     "requirement": "R-087",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "autonomy needs the auto-food configuration and long idle periods."
+    },
+    {
+     "requirement": "R-089",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a villager death or conversion."
+    },
+    {
+     "requirement": "R-101",
+     "reason": "FAULT_INJECTION",
+     "why": "needs an invalid state file."
+    },
+    {
+     "requirement": "R-103",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "save scheduling is internal timing."
+    },
+    {
+     "requirement": "R-115",
+     "reason": "FAULT_INJECTION",
+     "why": "needs an unsafe villager or disabled mob griefing."
+    },
+    {
+     "requirement": "R-116",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "crop reservations are internal to the legacy planner."
+    }
+   ]
+  },
+  {
+   "unit": "kernel-runtime",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "A new world serves both subtrees without a model call",
+     "verifies": [
+      "R-090"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "on a new world the client's `/aivillage` tree holds `kernel` and the legacy literals, and no model was called",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "A saved world composes with the same citizens",
+     "verifies": [
+      "R-044",
+      "R-091"
+     ],
+     "route": "live SKILL-RESTART",
+     "oracle": "after a clean stop and a new server process, both players' rosters hold the same citizen ids and names",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "A restart replays nothing and calls no model",
+     "verifies": [
+      "R-045",
+      "R-092"
+     ],
+     "route": "live SKILL-RESTART",
+     "oracle": "the bootstrap journal, its migration archive and the job journal are byte-identical before the restart and after 40 quiet ticks, and the model counters do not move",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Shutdown leaves every store writable for the next process",
+     "verifies": [
+      "R-032",
+      "R-093"
+     ],
+     "route": "live SKILL-RESTART",
+     "oracle": "after a second restart a rename is accepted, so every writer lock was released",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "Entity unload reaches the citizen lifecycle",
+     "verifies": [
+      "R-014"
+     ],
+     "route": "family E2E-CLIENT-LOSS-001",
+     "oracle": "when the only player leaves, the citizen is reported `UNLOADED`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-016",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the order of closes inside one shutdown is not observable."
+    },
+    {
+     "requirement": "R-070",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the order of the steps inside one tick is not observable."
+    }
+   ]
+  },
+  {
+   "unit": "kernel-commands",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The kernel tree has exactly the registered literals",
+     "verifies": [
+      "R-014"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "the synchronized `kernel` subtree of an operator holds exactly the 27 literals of commands.md section 3",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Without operator permission enroll and inference disappear",
+     "verifies": [
+      "R-013"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "after `deop`, the player's tree holds the same literals minus `enroll` and `inference`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "An argument outside its bound is a syntax error before any executor",
+     "verifies": [
+      "R-014",
+      "R-022"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "`gather-oak` amount 9, `make-axes` amount 5, `make-planks` amount 65 and `harvest` amount 2147483648 are refused with the platform's integer messages and no run is created",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Replaying enroll fails with its text",
+     "verifies": [
+      "R-020"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "`enroll` with no unclaimed adult villager in reach answers `Stand within 6 blocks of an unclaimed adult villager`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "Delivery commands refuse unknown, foreign and oversize requests",
+     "verifies": [
+      "R-021"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "an unknown actor answers `run=<id> accepted=false reason=REQUEST_INVALID`, another player's citizen answers `This kernel run belongs to another principal`, and a 17 × 1 × 17 source answers `REQUEST_INVALID`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "Recipe and placement commands refuse unknown citizens",
+     "verifies": [
+      "R-022",
+      "R-024"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "`make-planks` with an unknown actor answers the `REQUEST_INVALID` refusal line; `make-axes` and `place-table` answer `Citizen unavailable in your control scope`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "Composition commands refuse an inverted area",
+     "verifies": [
+      "R-023"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "`compose-birch-planks` whose log area has its minimum above its maximum answers `Inverted area`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-008",
+     "title": "queue, job-status and job-cancel report their lines",
+     "verifies": [
+      "R-030",
+      "R-031"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "`queue` answers `job=<id> accepted=true`, `job-status` answers `job=<id> state=<STATE> delivered=<n> reason=<reason|null>` and `job-cancel` answers `job=<id> cancellation=<bool> reason=<reason|null>`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-009",
+     "title": "status and cancel describe the caller's run",
+     "verifies": [
+      "R-040"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "`status` and `cancel` of the caller's run answer lines starting `run=<id> `; an unknown id answers `Unknown run`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-010",
+     "title": "ask without an interpreter answers UNAVAILABLE without a model call",
+     "verifies": [
+      "R-041"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "with no interpreter configured, `ask` answers a view carrying `UNAVAILABLE` and the model counters do not move",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-011",
+     "title": "inference without a backend fails with its text",
+     "verifies": [
+      "R-043"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "`inference true` with neither model nor interpreter configured answers `Set COGNITIVECRAFT_OLLAMA_MODEL or COGNITIVECRAFT_NEEDLE_DIR for local inference`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-012",
+     "title": "catalog lists the nine capability pages in order",
+     "verifies": [
+      "R-044"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "the line is `catalog=[…] birchCatalog=[…] birchPlankCatalog=[…] oakCatalog=[…] plankCatalog=[…] stickCatalog=[…] axeCatalog=[…] tableItemCatalog=[…] placementCatalog=[…] revision=<n> recentModelCalls=<n> inference=<bool>` with entries `<sha256>/<admission>/<compatibility>`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-013",
+     "title": "name and citizens report their lines",
+     "verifies": [
+      "R-045"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "a rename answers `citizen=<id> name=<name>` (with ` (saving name)` while pending) and `citizens` lists `[<name> id=<id> availability=<AVAILABILITY>] more=false`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-014",
+     "title": "blueprint-store answers exactly once per command",
+     "verifies": [
+      "R-050",
+      "R-053"
+     ],
+     "route": "live SKILL-BLUEPRINT",
+     "oracle": "six blueprint submissions by one player produce exactly six `blueprint=… status=…` lines",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-015",
+     "title": "Suggestions offer only the caller's own ids",
+     "verifies": [
+      "R-071",
+      "R-072"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "each player's `name` suggestions are exactly its own citizen id, and a `not-a-uuid` prefix offers nothing",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-016",
+     "title": "Terminal runs are offered for status, not for cancel",
+     "verifies": [
+      "R-071"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "after the caller's run ends, `status` suggestions include it and `cancel` suggestions do not",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-017",
+     "title": "A foreign id answers exactly like an unknown id",
+     "verifies": [
+      "R-080",
+      "R-081"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "for `status`, `cancel`, `job-status` and `name`, player B gets the same answer for player A's id as for a random id",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-018",
+     "title": "Operator permission widens no ownership",
+     "verifies": [
+      "R-082"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "the operator's `harvest` with another player's citizen answers `This kernel run belongs to another principal` and its `job-status` of that player's job answers `Job unavailable in your scope`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-019",
+     "title": "blueprint-materials and blueprint-status report their lines",
+     "verifies": [
+      "R-051",
+      "R-052"
+     ],
+     "route": "family GP-RB-08",
+     "oracle": "preflight and staging answer `mode=… job=… accepted=… reason=… report=Report[…]` and `blueprint-status` answers `blueprint-job=<id> state=… allocated=… currentlyAllocated=… report=…`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-020",
+     "title": "Direct commands call no model",
+     "verifies": [
+      "R-025"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "the model counters are unchanged after every command of the family",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
   }
  ]
 }
