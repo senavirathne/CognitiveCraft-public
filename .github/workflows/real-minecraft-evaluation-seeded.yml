@@ -1,0 +1,125 @@
+name: Real Minecraft evaluation, seeded tiers and live skill families (follow-up)
+# Evaluation only. Reruns P1 and P2 of e2e/skillcheck/phases.py after run 46881678777, whose acquisition
+# produced no certified world (the test player picked up the villager's tracked wheat drop). If this run's
+# acquisition also yields none, the seeded tiers start from the certified world of scheduled run 46729668726,
+# installed only when that run's production binary is byte-identical to this one. Triggered by a push of this file.
+on:
+  push:
+    branches: [claude/cognitivecraft-skills-spec-cw6uw5]
+    paths: [.github/workflows/real-minecraft-evaluation-seeded.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: real-minecraft-evaluation-seeded-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  PASS_ID: final
+  FALLBACK_RUN: '46729668726'
+jobs:
+  evaluate:
+    name: Game server and real clients, P1 and P2
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - name: Free disk for the model volume
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL || true
+          df -h / ; free -m ; nproc ; lscpu | grep 'Model name'
+      - name: Build the production binary and run the module tests
+        run: bash gradlew --no-daemon --stacktrace :core:test :providers:test :fabric:test :fabric:build
+      - name: Harness and skill-check unit tests
+        run: |
+          python3 -m unittest discover -s e2e -p 'test_*.py'
+          python3 -m unittest discover -s e2e/skillcheck
+      - name: Prepare the official runtime, the drivers and Needle
+        run: |
+          python3 e2e/runtime.py prepare
+          python3 e2e/runtime.py compile
+          python3 tools/needle/install.py build/needle
+      - name: P1 smoke and acquisition
+        continue-on-error: true
+        timeout-minutes: 45
+        run: python3 e2e/skillcheck/phases.py --phase P1 --only environment-compatible,environment,smoke,acquire --pass-id "$PASS_ID" --budget-minutes 40
+      - name: Use this run's certified world when acquisition produced one
+        id: seed
+        run: |
+          if [ -f build/e2e-certified-seed/certificate.json ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "source=this run" > build/skillcheck/seed-source.txt
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.seed.outputs.needed == 'true'
+        with:
+          name: certified-known-skill-${{ env.FALLBACK_RUN }}
+          run-id: ${{ env.FALLBACK_RUN }}
+          github-token: ${{ github.token }}
+          path: build/fallback-seed
+      - name: Otherwise install the fallback world, only for the identical production binary
+        if: steps.seed.outputs.needed == 'true'
+        run: |
+          built=$(sha256sum fabric/build/libs/ai-villages-0.1.0.jar | cut -d' ' -f1)
+          fallback=$(sha256sum build/fallback-seed/fabric/build/libs/ai-villages-0.1.0.jar | cut -d' ' -f1)
+          [ "$built" = "$fallback" ] || { echo "production binary differs: $built vs $fallback"; exit 1; }
+          rm -rf build/e2e-certified-seed
+          cp -a build/fallback-seed/build/e2e-certified-seed build/e2e-certified-seed
+          printf 'source=scheduled run %s, artifact certified-known-skill-%s\nbinary=%s\n' \
+            "$FALLBACK_RUN" "$FALLBACK_RUN" "$built" > build/skillcheck/seed-source.txt
+          cat build/skillcheck/seed-source.txt
+      - name: P1 seeded tiers
+        continue-on-error: true
+        timeout-minutes: 60
+        run: python3 e2e/skillcheck/phases.py --phase P1 --only deterministic,nlu,resilience,lifecycle,qualification --pass-id "$PASS_ID" --budget-minutes 55
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p1-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            build/e2e/acceptance-smoke/
+            build/e2e/acquire/
+            build/e2e/deterministic/
+            build/e2e/nlu/
+            build/e2e/resilience/
+            build/e2e/lifecycle/
+            build/e2e-certified-seed/
+            build/skillcheck/
+      - name: P2 skill live families
+        continue-on-error: true
+        timeout-minutes: 50
+        run: python3 e2e/skillcheck/phases.py --phase P2 --pass-id "$PASS_ID" --budget-minutes 45
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p2-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/e2e/skillcheck/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p7-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/skillcheck/
