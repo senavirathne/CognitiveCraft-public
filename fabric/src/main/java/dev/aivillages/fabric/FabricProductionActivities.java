@@ -211,6 +211,9 @@ final class FabricProductionActivities {
         }
         var v2=ActivityRecipeEvidence.exactInvocation(root,request,choice,quantities);
         var recipe=choice.recipe();
+        var stock = root.activity().production().registeredStock();
+        if (stock != null && stock.material() != null && recipe.batches().stream().flatMap(batch -> batch.bindings().stream())
+                .anyMatch(input -> !input.item().id().equals(stock.material()))) return ActivityRuntime.Validation.INVALID;
         return world.validateActivityChoice(v2,recipe,choiceAuthority(root,v2),ActivityRecipeEvidence.sources(v2,recipe))==null?
                 ActivityRuntime.Validation.VALID:ActivityRuntime.Validation.INVALID;
     }
@@ -291,6 +294,9 @@ final class FabricProductionActivities {
             var method=pin(job,id,profile.semanticFingerprint(),2);
             var cells=exactLegacy?profile.cells().stream().map(cell->cell.stream()
                     .filter(input->ResourceComposition.explicitRecipeInput(id,input.id())).toList()).toList():profile.cells();
+            var pin = job.activity().production().registeredStock();
+            if (pin != null && pin.material() != null)
+                cells = cells.stream().map(cell -> cell.stream().filter(input -> input.id().equals(pin.material())).toList()).toList();
             if(cells.stream().anyMatch(List::isEmpty))continue;
             profiles.add(new RecipeProfile(profile.recipe(),profile.capability(),cells,profile.result(),
                     profile.semanticFingerprint(),method,profile.allowance(),profile.reloadEpoch()));

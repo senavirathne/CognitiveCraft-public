@@ -30,10 +30,10 @@ public final class LanguageRequests {
     }
 
     private static final java.util.regex.Pattern STORAGE_PRODUCTION = java.util.regex.Pattern.compile(
-            "(?i)(?:please )?make ([0-9]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten) (sticks|crafting tables|(?:oak|birch) planks)(?: (.+))?");
+            "(?i)(?:please )?make ([0-9]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten) (sticks|crafting tables|(?:oak|birch) planks)(?: using (oak planks))?(?: (.+))?");
 
     /** This is an explicit production goal with candidate references, never a model-generated request. */
-    public record StorageProduction(CapabilityId capability, int quantity,
+    public record StorageProduction(CapabilityId capability, int quantity, String material,
                                     Map<String,Object> source, Map<String,Object> destination) {}
 
     public static Optional<StorageProduction> storageProduction(String utterance) {
@@ -53,14 +53,17 @@ public final class LanguageRequests {
         };
         if (amount < 1 || amount > (capability.equals(CraftingTableProduction.ID) ? 4 : 64))
             throw new IllegalArgumentException("Choose an exact supported quantity.");
+        String material = match.group(3) == null ? null : "minecraft:oak_planks";
+        if (material != null && !RecipeProduction.of(capability).input().id().equals(material))
+            throw new IllegalArgumentException("The named material cannot make this item.");
         var selector = new dev.aivillages.core.kernel.interaction.SelectorParser();
-        if (match.group(3) == null)
-            return Optional.of(new StorageProduction(capability, amount, productionStorage(selector, "your materials storage"),
+        if (match.group(4) == null)
+            return Optional.of(new StorageProduction(capability, amount, material, productionStorage(selector, "your materials storage"),
                     productionStorage(selector, "your output storage")));
-        var parts = dev.aivillages.core.kernel.interaction.SelectorParser.delivery("item " + match.group(3));
+        var parts = dev.aivillages.core.kernel.interaction.SelectorParser.delivery("item " + match.group(4));
         if (parts == null || !parts.item().equals("item"))
             throw new IllegalArgumentException("Name the source and destination storage.");
-        return Optional.of(new StorageProduction(capability, amount, productionStorage(selector, parts.source()),
+        return Optional.of(new StorageProduction(capability, amount, material, productionStorage(selector, parts.source()),
                 productionStorage(selector, parts.destination())));
     }
 

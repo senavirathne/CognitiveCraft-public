@@ -26,11 +26,13 @@ public record ActivityPayload(GoalMode mode, Policy policy, int plannedSteps, UU
         }
     }
 
-    public record RegisteredStock(RegisteredStorage source, RegisteredStorage destination) {
+    public record RegisteredStock(RegisteredStorage source, RegisteredStorage destination, String material) {
         public RegisteredStock {
             Objects.requireNonNull(source);
             Objects.requireNonNull(destination);
             if (source.storage().equals(destination.storage())) throw new IllegalArgumentException("Distinct production endpoints required");
+            if (material != null && (material.length() > 96 || !material.matches("[a-z0-9_.-]+:[a-z0-9_/.-]+")))
+                throw new IllegalArgumentException("Exact material identity required");
         }
     }
 

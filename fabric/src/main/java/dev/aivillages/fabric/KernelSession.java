@@ -2012,7 +2012,7 @@ public final class KernelSession implements AutoCloseable {
         if (from.equals(to)) throw new IllegalArgumentException("Choose separate original materials and output storage.");
         var request = new CapabilityRequest(goal.capability(), Map.of("actor", new ActorValue(actor),
                 "amount", new IntValue(goal.quantity()), "source", new ContainerValue(from), "destination", new ContainerValue(to)));
-        var pins = new ActivityPayload.RegisteredStock(productionPin(source), productionPin(destination));
+        var pins = new ActivityPayload.RegisteredStock(productionPin(source), productionPin(destination), goal.material());
         if (!registeredProductionCurrent(player, owner, actor, request, pins))
             return new BootstrapController.Submission(UUID.randomUUID(), false, Reason.AUTHORITY_DENIED);
         return submitProduction(request, owner, player, false, null, pins);
