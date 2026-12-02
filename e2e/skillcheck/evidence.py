@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import importlib
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -222,10 +223,13 @@ def load_checks() -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", type=Path, default=REPO, help="checkout whose build/ holds the pass")
-    parser.add_argument("--pass-id", required=True)
+    parser.add_argument("--pass-id", default=os.environ.get("SKILLCHECK_PASS"),
+                        help="defaults to SKILLCHECK_PASS, which phases.py sets for each step")
     parser.add_argument("--catalog", type=Path, default=CATALOG)
     parser.add_argument("--out", type=Path)
     options = parser.parse_args(argv)
+    if not options.pass_id:
+        parser.error("--pass-id is required outside phases.py")
     options.out = options.out or options.repo / "build/skillcheck/skill-verification.json"
     load_checks()
     view = Pass.load(options.repo, options.pass_id)

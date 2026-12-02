@@ -77,6 +77,7 @@ class RunnerOutcomes(unittest.TestCase):
         local = self.report(("RG-001", "evidence diagnostics-dir", "FAIL"), ("RG-002", "evidence store-dirs", "PASS"))
         combine.take_runner(local, None, 7, "skillcheck/skill-verification-7.json")
         self.assertEqual(["NOT_RUN", "PASS"], [c["outcome"] for c in local["checks"]])
+        self.assertIn("run 7 has no runner evaluation", local["checks"][0]["observed"])
 
     def test_other_differences_between_runner_and_download_are_listed(self):
         runner = self.report(("RG-001", "evidence staging-dirs skills/v1", "PASS"), ("RG-002", "evidence store-dirs", "PASS"),

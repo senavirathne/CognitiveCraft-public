@@ -98,6 +98,12 @@ class Runner(unittest.TestCase):
         self.assertFalse((root / "stale.txt").exists())
         self.assertEqual(1, self.cleanups)
 
+    def test_each_step_sees_the_pass_it_belongs_to(self):
+        marker = self.dir / "pass.txt"
+        write = f"import os; open({str(marker)!r}, 'w').write(os.environ['SKILLCHECK_PASS'])"
+        self.run_steps([Step("P7", "evidence", 1, 1, ((PY, "-c", write),))])
+        self.assertEqual("t", marker.read_text())
+
     def test_output_goes_to_one_log_per_step(self):
         self.run_steps([Step("P1", "talk", 1, 1, ((PY, "-c", "print('hello from step')"),))])
         self.assertIn("hello from step", (self.dir / "logs/talk.log").read_text())

@@ -71,7 +71,8 @@ def take_runner(report: dict, runner: dict | None, run: int, runner_rel: str) ->
         source = by_key.get((check["unit"], check["id"]))
         if source is None:
             check.update(outcome="NOT_RUN", evidence="",
-                         observed=f"needs the files of a runner; run {run} wrote no report for this check")
+                         observed=f"artifacts keep neither empty directories nor file modes, and run {run} has no "
+                                  "runner evaluation of this check")
         else:
             check.update(outcome=source["outcome"], evidence=runner_rel,
                          observed=f"on the runner of run {run}, over its P1-P6 files: {source['observed']}")

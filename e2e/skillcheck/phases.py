@@ -150,9 +150,10 @@ def remove_leftovers() -> None:
             subprocess.run(removal + names, capture_output=True)
 
 
-def execute(command: tuple[str, ...], log, timeout_s: float, cwd: Path) -> int | None:
+def execute(command: tuple[str, ...], log, timeout_s: float, cwd: Path, env: dict | None = None) -> int | None:
     """Exit code, or None when the timeout stopped the command (interrupt first, then kill)."""
-    process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    process = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                               env=env)
     try:
         return process.wait(timeout=timeout_s)
     except subprocess.TimeoutExpired:
@@ -179,6 +180,7 @@ def run_steps(steps: list[Step], *, ledger: Path, logs: Path, pass_id: str, budg
     clock = clock or time.monotonic
     start = clock()
     done = recorded(ledger, pass_id) if resume else set()
+    env = {**os.environ, "SKILLCHECK_PASS": pass_id}  # read by evidence.py in P7
     ledger.parent.mkdir(parents=True, exist_ok=True)
     logs.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -202,7 +204,7 @@ def run_steps(steps: list[Step], *, ledger: Path, logs: Path, pass_id: str, budg
                     log.write("$ " + " ".join(command) + "\n")
                     log.flush()
                     left = step.timeout * 60 - (clock() - began)
-                    codes.append(execute(command, log, max(left, 1), cwd) if left > 0 else None)
+                    codes.append(execute(command, log, max(left, 1), cwd, env) if left > 0 else None)
                     if codes[-1] is None:
                         break
             failed = next((c for c in codes if c), 0)

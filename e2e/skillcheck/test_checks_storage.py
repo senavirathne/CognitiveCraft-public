@@ -83,6 +83,19 @@ class World(unittest.TestCase):
                         "--catalog", str(catalog), "--out", str(out)], check=True, capture_output=True)
         self.assertEqual("PASS", json.loads(out.read_text())["checks"][0]["outcome"])
 
+    def test_script_takes_the_pass_from_the_phase_runner(self):
+        import os
+        import subprocess
+        catalog = self.repo / "catalog.json"
+        catalog.write_text(json.dumps({"units": [{"unit": "durable-store", "checks": [
+            {"id": "RG-001", "verifies": ["R-021"], "route": "evidence store-dirs"}]}]}))
+        out = self.repo / "verification.json"
+        subprocess.run([sys.executable, str(Path(evidence.__file__)), "--repo", str(self.repo),
+                        "--catalog", str(catalog), "--out", str(out)], check=True, capture_output=True,
+                       env={**os.environ, "SKILLCHECK_PASS": "p"})
+        self.assertEqual(("p", "PASS"), (json.loads(out.read_text())["pass"],
+                                         json.loads(out.read_text())["checks"][0]["outcome"]))
+
     def test_registered_directories_only(self):
         self.assertEqual("PASS", self.outcome("evidence store-dirs"))
         self.put("surprise/v1/x.json", b"{}")
