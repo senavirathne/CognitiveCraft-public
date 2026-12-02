@@ -3,6 +3,160 @@
  "generated_by": "tools/validate.py --write",
  "units": [
   {
+   "unit": "build-foundation",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "fabric.mod.json has its nine members",
+     "verifies": [
+      "R-040"
+     ],
+     "route": "evidence jar-mod-json depends,description=\"Persistent\\u0020villagers\\u0020with\\u0020safe\\u0020reusable\\u0020farming\\u0020skills\\u0020and\\u0020optional\\u0020AI\\u0020planning.\",entrypoints,environment=\"*\",id=\"ai_villages\",mixins=[\"ai-villages.mixins.json\"],name,schemaVersion=1,version=\"0.1.0\"",
+     "oracle": "the archive's `fabric.mod.json` has exactly `schemaVersion` 1, `id` `ai_villages`, `version` `0.1.0`, `name`, the fixed `description`, `environment` `*`, `entrypoints`, `mixins` `[\"ai-villages.mixins.json\"]` and `depends`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The mixin configuration has its five members",
+     "verifies": [
+      "R-044"
+     ],
+     "route": "evidence jar-mixins compatibilityLevel=\"JAVA_25\",injectors,mixins,package,required=true VillagerMixin,MobPickupMixin,PathNavigationAccessor,PathNavigationMixin,ItemPickupOwnershipMixin,FacilityMutationMixin",
+     "oracle": "`ai-villages.mixins.json` has exactly `required` true, `package`, `compatibilityLevel` `JAVA_25`, `mixins` and `injectors`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "gametest-harness",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [],
+   "gaps": [
+    {
+     "requirement": "R-021",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-024",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-025",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-030",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-031",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-033",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-034",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-035",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-036",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-040",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-041",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-042",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-043",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-044",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-050",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-060",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-061",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-062",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-063",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-064",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-065",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    },
+    {
+     "requirement": "R-068",
+     "reason": "NATIVE_ONLY",
+     "why": "the native game-test harness does not run in the connected-client environment."
+    }
+   ]
+  },
+  {
    "unit": "strict-json",
    "header": {
     "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
@@ -30,6 +184,51 @@
      ],
      "route": "evidence checksum-envelope evidence/v1/state.json *",
      "oracle": "the evidence store's `checksum` equals the SHA-256 of the canonical text of the object without `checksum`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "kernel-contracts",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Every stored reason is a domain-model constant",
+     "verifies": [
+      "R-016"
+     ],
+     "route": "evidence reason-constants REQUEST_INVALID,RESOURCE_MISSING,FACILITY_MISSING,KNOWLEDGE_REQUIRED,AUTHORITY_DENIED,UNSUPPORTED_PRIMITIVE,STALE_OBSERVATION,TARGET_UNAVAILABLE,TARGET_INVALID,DEPENDENCY_INCOMPATIBLE,ARTIFACT_INCOMPATIBLE,ARTIFACT_INVALID,ARTIFACT_QUARANTINED,BUDGET_EXHAUSTED,MODEL_UNAVAILABLE,STORAGE_LIMIT_REACHED,STORAGE_UNAVAILABLE,ACTOR_UNAVAILABLE,ACTION_TIMEOUT,ACTION_FAILED,CANCELLED,INTERRUPTED",
+     "oracle": "every non-empty `reason` stored by any store is one of the 22 `Reason` constants",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "budgets",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Stored job allowances are the declared profiles",
+     "verifies": [
+      "R-004",
+      "R-005"
+     ],
+     "route": "evidence job-allowance execution.total=CALLS:256,INSTRUCTIONS:768,OBSERVATIONS:256,TRAVEL_BLOCKS:32,ATTEMPTED_EFFECTS:64,COMMITTED_EFFECTS:64,ELAPSED_TICKS:600 research.total=CALLS:512,REPAIRS:1,INPUT_BYTES:40000,OUTPUT_BYTES:20000,CANDIDATES:2,TRIALS:1,INSTRUCTIONS:3000,OBSERVATIONS:700,TRAVEL_BLOCKS:100,ATTEMPTED_EFFECTS:300,COMMITTED_EFFECTS:300,ELAPSED_TICKS:1000",
+     "oracle": "every stored job's non-zero maxima equal exactly the `execution.total` or the `research.total` row",
      "outcome": "PENDING"
     }
    ],
@@ -234,6 +433,39 @@
    ]
   },
   {
+   "unit": "skill-compiler",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Stored programs use only the closed grammar",
+     "verifies": [
+      "R-020"
+     ],
+     "route": "evidence ir-grammar",
+     "oracle": "every admitted body's IR has the root of skill-ir.md 2.1 and only `bind`, `call`, `if`, `repeat` and `result` statements and the five expression forms, each with exactly its members",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Stored programs pin exact primitives of the allowlist",
+     "verifies": [
+      "R-041",
+      "R-043"
+     ],
+     "route": "evidence primitive-fingerprints",
+     "oracle": "every primitive call names an allowlisted primitive at version 1 with the table's fingerprint",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
    "unit": "world-retention",
    "header": {
     "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
@@ -307,6 +539,28 @@
      "why": "needs a stop at a chosen fault point of a compaction."
     }
    ]
+  },
+  {
+   "unit": "capability-resolver",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "A missing method resolves to research, a known one to execution",
+     "verifies": [
+      "R-020"
+     ],
+     "route": "family E2E-AI-001",
+     "oracle": "the first request resolves `MISSING_IMPLEMENTATION` and researches; after admission the same request resolves to the admitted method",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
   },
   {
    "unit": "citizen-registry",
@@ -396,6 +650,38 @@
      ],
      "route": "family E2E-RECOVERY-001 variants.GP-E2E-15.status",
      "oracle": "after the schema-1 intake, the citizen keeps id, entity, name and principal; the registry records the import receipt",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "local-generation",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "A real model returns a structured candidate",
+     "verifies": [
+      "R-090"
+     ],
+     "route": "family E2E-AI-001",
+     "oracle": "the pinned local model answers with a candidate that compiles and is admitted",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "A stopped runtime leaves known work running",
+     "verifies": [
+      "R-091"
+     ],
+     "route": "family E2E-AI-001",
+     "oracle": "after the model server is stopped its endpoint is unavailable and the admitted method still completes without a model call",
      "outcome": "PENDING"
     }
    ],
@@ -528,6 +814,295 @@
      "why": "needs a second writer on the same world."
     }
    ]
+  },
+  {
+   "unit": "artifact-compatibility",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "An admitted method is assessed compatible with the running game",
+     "verifies": [
+      "R-021"
+     ],
+     "route": "live SKILL-COMMANDS",
+     "oracle": "every catalog entry of the certified world reads `<sha256>/ADMITTED/COMPATIBLE`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "survival-gateway",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Stored programs pin primitives of the closed table",
+     "verifies": [
+      "R-010",
+      "R-011"
+     ],
+     "route": "evidence primitive-fingerprints",
+     "oracle": "every primitive call in every admitted body names a primitive of the 51-row table at version 1 with exactly the table's fingerprint",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Harvest, pickup and transfer move real items",
+     "verifies": [
+      "R-033",
+      "R-052",
+      "R-053",
+      "R-054"
+     ],
+     "route": "family E2E-PHYSICAL-001",
+     "oracle": "a known delivery breaks mature crops, picks up its own drops and transfers the requested items into the container; the client menu agrees",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "The recipe flow withdraws, crafts and deposits exactly",
+     "verifies": [
+      "R-055"
+     ],
+     "route": "family GP-RB-02",
+     "oracle": "plank production withdraws exactly its logs and deposits exactly its planks",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "The placement flow withdraws and places one item",
+     "verifies": [
+      "R-056"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "the supplied table item is consumed exactly once and placed at the approved site",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "fabric-world",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Crops are harvested, drops picked up and items transferred in the real world",
+     "verifies": [
+      "R-030",
+      "R-033",
+      "R-041",
+      "R-050",
+      "R-063"
+     ],
+     "route": "family E2E-PHYSICAL-001",
+     "oracle": "the villager harvests eligible crops, picks up the drops its harvest spawned, transfers them one by one and is settled before an arrival counts",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Logs are felled by timed breaks within reach",
+     "verifies": [
+      "R-013",
+      "R-031",
+      "R-032",
+      "R-042"
+     ],
+     "route": "family GP-RB-01",
+     "oracle": "logs are felled by timed breaks, an unreachable solid log fails closed, and unrelated drops never enter the villager's inventory",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Stopping ends the villager's route",
+     "verifies": [
+      "R-067"
+     ],
+     "route": "family E2E-CANCEL-001",
+     "oracle": "a cancelled run stops the villager and creates no further effects",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Placement movement keeps the site free",
+     "verifies": [
+      "R-065"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "the villager places the table without standing on the site",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "Block changes reach observers",
+     "verifies": [
+      "R-082"
+     ],
+     "route": "family E2E-MUTATION-001",
+     "oracle": "a player's block changes in the arena are seen, so the villager's work is never credited with them",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "The mixin configuration registers exactly the six world classes",
+     "verifies": [
+      "R-075"
+     ],
+     "route": "evidence jar-mixins compatibilityLevel=\"JAVA_25\",injectors,mixins,package,required=true VillagerMixin,MobPickupMixin,PathNavigationAccessor,PathNavigationMixin,ItemPickupOwnershipMixin,FacilityMutationMixin",
+     "oracle": "`ai-villages.mixins.json` registers exactly `VillagerMixin`, `MobPickupMixin`, `PathNavigationAccessor`, `PathNavigationMixin`, `ItemPickupOwnershipMixin` and `FacilityMutationMixin`",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-043",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the drop marker is internal entity state."
+    },
+    {
+     "requirement": "R-060",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "movement operations are internal calls."
+    },
+    {
+     "requirement": "R-072",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the villager's own AI ticking is not observable from a client."
+    },
+    {
+     "requirement": "R-073",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "path recomputation is internal to navigation."
+    }
+   ]
+  },
+  {
+   "unit": "skill-executor",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Known execution calls no model",
+     "verifies": [
+      "R-005"
+     ],
+     "route": "family E2E-PHYSICAL-001",
+     "oracle": "an admitted method runs to completion with unchanged model counters",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "research-admission",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "A method is admitted only after real local generation and physical delivery",
+     "verifies": [
+      "R-090",
+      "R-091"
+     ],
+     "route": "family E2E-AI-001",
+     "oracle": "the first request researches with a real model call, its trial delivers real wheat and the method is `ADMITTED`; later reuse makes no model call",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "world-references",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The nearest-reference policy resolves real world references",
+     "verifies": [
+      "R-101"
+     ],
+     "route": "family D01-EVIDENCE",
+     "oracle": "a language request naming the nearest container and source is resolved against the real world and delivered",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "language-classifier",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "An acquisition request is classified with its slots",
+     "verifies": [
+      "R-061"
+     ],
+     "route": "family E2E-NLU-001",
+     "oracle": "`harvest 4 wheat from … through … and deliver it to the container at …` is classified with amount, area and container and submitted",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "ai-work-broker",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Research generation runs through the broker",
+     "verifies": [
+      "R-003"
+     ],
+     "route": "family E2E-AI-001",
+     "oracle": "the research model call is counted by the broker and returns a candidate",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
   },
   {
    "unit": "capability-retrieval",
@@ -813,6 +1388,56 @@
    ]
   },
   {
+   "unit": "language-requests",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "A natural-language request is submitted as a run",
+     "verifies": [
+      "R-062"
+     ],
+     "route": "family E2E-NLU-001",
+     "oracle": "`ask` with a supported request is interpreted and submitted, and the run delivers",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-071",
+     "reason": "NO_SCENARIO",
+     "why": "no scenario renames a citizen between resolution and submission."
+    }
+   ]
+  },
+  {
+   "unit": "needle-nlu",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "The real interpreter process answers the wire",
+     "verifies": [
+      "R-060"
+     ],
+     "route": "family E2E-NLU-001",
+     "oracle": "a natural-language request is interpreted by the pinned interpreter process and submitted",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
    "unit": "primitive-diagnostics",
    "header": {
     "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
@@ -976,6 +1601,96 @@
      "why": "needs future or corrupt lease journals."
     }
    ]
+  },
+  {
+   "unit": "citizen-lifecycle",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Unloading is never taken for death",
+     "verifies": [
+      "R-082",
+      "R-087"
+     ],
+     "route": "family GP-E2E-029",
+     "oracle": "when the citizen's chunk unloads it is reported unloaded, never dead",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "A dead citizen's work ends honestly",
+     "verifies": [
+      "R-083",
+      "R-086",
+      "R-101"
+     ],
+     "route": "family GP-E2E-029",
+     "oracle": "after the villager dies, its work is neither success nor cancellation, partial delivery is neither lost nor invented, and the inactive citizen stays in the roster",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "A restart never revives a terminal binding",
+     "verifies": [
+      "R-043"
+     ],
+     "route": "family GP-E2E-029",
+     "oracle": "after a crash and restart, a terminal binding stays terminal and uncertain responsibility is not reusable",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Death moves no identity and leaks nothing",
+     "verifies": [
+      "R-081",
+      "R-084",
+      "R-100"
+     ],
+     "route": "family GP-E2E-029",
+     "oracle": "a death transfers neither identity nor scope, and a second player learns nothing about the dead citizen",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-085",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "lookup bounds are internal."
+    },
+    {
+     "requirement": "R-088",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the adapter's per-tick slice is internal."
+    }
+   ]
+  },
+  {
+   "unit": "worker-dispatcher",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Only the requester's own citizen works",
+     "verifies": [
+      "R-022"
+     ],
+     "route": "family E2E-LEASE-001",
+     "oracle": "competing queued jobs of two players are each served only by that player's citizen",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
   },
   {
    "unit": "accomplishment-ledger",
@@ -1534,6 +2249,28 @@
    ]
   },
   {
+   "unit": "prerequisite-resolver",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Composition uses exact quantities",
+     "verifies": [
+      "R-017"
+     ],
+     "route": "family GP-RB-COMPOSE-01",
+     "oracle": "the known plank, stick and axe chain never overproduces",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
    "unit": "goal-planner",
    "header": {
     "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
@@ -1600,6 +2337,488 @@
      "why": "planning quality is measured by the live planning probe, outside gameplay."
     }
    ]
+  },
+  {
+   "unit": "log-acquisition",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Oak logs are felled, picked up and deposited",
+     "verifies": [
+      "R-140"
+     ],
+     "route": "family GP-RB-01 canonicalAcquisition",
+     "oracle": "the learned method fells oak logs, picks up its own drops and deposits the requested count; the container delta equals the receipts",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Unreachable logs fail closed without credit",
+     "verifies": [
+      "R-141"
+     ],
+     "route": "family GP-RB-01",
+     "oracle": "an unreachable solid log ends the action without stock credit or inference",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "The chest gains no item of another kind",
+     "verifies": [
+      "R-142"
+     ],
+     "route": "family GP-RB-01",
+     "oracle": "unrelated drops never enter custody and oak is never relabelled as crop evidence",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Only the exact species counts",
+     "verifies": [
+      "R-031"
+     ],
+     "route": "family GP-RB-07",
+     "oracle": "birch work never substitutes oak stock or old birch output and is never relabelled as crop evidence",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A missing method is researched with a live proposal",
+     "verifies": [
+      "R-053"
+     ],
+     "route": "family GP-RB-01 canonicalAcquisition",
+     "oracle": "the first oak request researches with a real model call and is admitted",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-101",
+     "reason": "NO_SCENARIO",
+     "why": "no scenario runs two log jobs over one five-log area; it needs learned log methods first."
+    },
+    {
+     "requirement": "R-102",
+     "reason": "NO_SCENARIO",
+     "why": "no scenario runs overlapping oak and birch jobs."
+    }
+   ]
+  },
+  {
+   "unit": "recipe-production",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Planks are produced from exact inputs into real custody",
+     "verifies": [
+      "R-031",
+      "R-121",
+      "R-122",
+      "R-123",
+      "R-124",
+      "R-160"
+     ],
+     "route": "family GP-RB-02 canonicalProduction",
+     "oracle": "the plank method withdraws exactly its logs, crafts and deposits exactly its planks; the source and destination deltas equal the receipts and the client menu agrees",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Sticks are produced from exact inputs",
+     "verifies": [
+      "R-161"
+     ],
+     "route": "family GP-RB-03 canonicalProduction",
+     "oracle": "the stick method converts exact planks to sticks with matching container deltas",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Axes are produced with the approved table",
+     "verifies": [
+      "R-129",
+      "R-163"
+     ],
+     "route": "family GP-RB-04 canonicalProduction",
+     "oracle": "the axe method crafts at the approved table with exact components",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Crafting-table items are produced without placing a facility",
+     "verifies": [
+      "R-045",
+      "R-162"
+     ],
+     "route": "family GP-RB-06A canonicalProduction",
+     "oracle": "table items are manufactured into custody, no facility is placed, and old actor items are neither credited nor erased",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A restart never replays a withdrawal, craft or deposit",
+     "verifies": [
+      "R-125",
+      "R-127",
+      "R-128",
+      "R-164"
+     ],
+     "route": "family GP-RB-02",
+     "oracle": "after an abrupt restart uncertain production stays stopped and no withdrawal, craft or deposit is repeated",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "Installed recipes qualify the production",
+     "verifies": [
+      "R-126"
+     ],
+     "route": "family GP-RB-02",
+     "oracle": "the admitted method carries the installed recipe evidence of the running game",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "A missing method is researched with a live proposal",
+     "verifies": [
+      "R-054"
+     ],
+     "route": "family GP-RB-02 canonicalProduction",
+     "oracle": "the first plank request researches with a real model call and is admitted",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-120",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "the adapter interface is not visible to a client."
+    },
+    {
+     "requirement": "R-130",
+     "reason": "NATIVE_ONLY",
+     "why": "future facility preflight is exercised by native game tests."
+    },
+    {
+     "requirement": "R-140",
+     "reason": "NATIVE_ONLY",
+     "why": "recipe capture from the running game is checked by native game tests."
+    },
+    {
+     "requirement": "R-141",
+     "reason": "NATIVE_ONLY",
+     "why": "recipe conversion is checked by native game tests."
+    },
+    {
+     "requirement": "R-142",
+     "reason": "NATIVE_ONLY",
+     "why": "changed recipes need a modified game registry."
+    },
+    {
+     "requirement": "R-165",
+     "reason": "FAULT_INJECTION",
+     "why": "needs a recipe change between reloads."
+    }
+   ]
+  },
+  {
+   "unit": "table-placement",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "One supplied table is placed at the approved site",
+     "verifies": [
+      "R-111",
+      "R-112",
+      "R-130",
+      "R-140"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "the supplied table item is consumed exactly once, one table stands at the approved site and the lineage names the consumed item",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "The placed table is identified as the approved facility",
+     "verifies": [
+      "R-114"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "the placement identifies the exact approved current facility",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Restarts and competition never place twice",
+     "verifies": [
+      "R-110",
+      "R-132"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "competing scopes place or consume once in all, cancellation changes no completed placement, and after a restart nothing is replayed, lost, duplicated or refunded",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Known placement and offline reuse need no model",
+     "verifies": [
+      "R-141"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "known placement and offline reuse in a new JVM make no model call and use the same release",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A missing method is researched with a live proposal",
+     "verifies": [
+      "R-053"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "the placement method is learned with a real model call",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-101",
+     "reason": "NATIVE_ONLY",
+     "why": "preflight reasons are exercised by the native placement variants."
+    },
+    {
+     "requirement": "R-102",
+     "reason": "NATIVE_ONLY",
+     "why": "site envelope conditions are exercised by the native placement variants."
+    },
+    {
+     "requirement": "R-103",
+     "reason": "NATIVE_ONLY",
+     "why": "the 64-position witness cap is exercised natively."
+    },
+    {
+     "requirement": "R-104",
+     "reason": "NATIVE_ONLY",
+     "why": "waiting for a moving entity is exercised natively."
+    },
+    {
+     "requirement": "R-105",
+     "reason": "NATIVE_ONLY",
+     "why": "source and actor checks are exercised natively."
+    },
+    {
+     "requirement": "R-131",
+     "reason": "NATIVE_ONLY",
+     "why": "refused sites are exercised by the native placement variants."
+    }
+   ]
+  },
+  {
+   "unit": "resource-composition",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Axe composition runs independent jobs and conserves real items",
+     "verifies": [
+      "R-033",
+      "R-044",
+      "R-060",
+      "R-070"
+     ],
+     "route": "family GP-RB-COMPOSE-01",
+     "oracle": "supplied logs are composed through independent plank, stick and axe jobs by normal dispatch; the surplus equals the golden values and no old output is credited",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Language shortages are routed to composition",
+     "verifies": [
+      "R-036"
+     ],
+     "route": "family GP-RB-COMPOSE-01",
+     "oracle": "a language request for axes with a shortage composes the supplied logs through the producer jobs",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Producers share the root's budget",
+     "verifies": [
+      "R-073"
+     ],
+     "route": "family GP-RB-COMPOSE-01",
+     "oracle": "the known chain never overproduces and makes no model call",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Provisioning builds a table site and an axe from real logs",
+     "verifies": [
+      "R-035",
+      "R-071",
+      "R-072"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "provisioning leaves a real facility and a new axe, and facility and tool costs conserve real logs",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "blueprint-staging",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Preflight observes and reports without creating work",
+     "verifies": [
+      "R-040",
+      "R-041",
+      "R-042",
+      "R-051",
+      "R-052"
+     ],
+     "route": "family GP-RB-08",
+     "oracle": "preflight creates no work, effect or inference; unsupported or unsupported-slab blueprints start no hidden work",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Staging claims current items and never constructs",
+     "verifies": [
+      "R-060",
+      "R-061",
+      "R-063",
+      "R-096"
+     ],
+     "route": "family GP-RB-08",
+     "oracle": "staged claims equal the current items, no blueprint cell is constructed, competing requests never count claimed stock as free and supply never fabricates manufacture",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Status is private to the owner",
+     "verifies": [
+      "R-054"
+     ],
+     "route": "family GP-RB-08",
+     "oracle": "another player's status request is denied and the staging job id is not suggested to them",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Cancellation performs no late effects",
+     "verifies": [
+      "R-091"
+     ],
+     "route": "family GP-RB-08",
+     "oracle": "a cancelled stage performs no effect after the cancellation",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A saved stage survives a crash and is never replayed",
+     "verifies": [
+      "R-092",
+      "R-093"
+     ],
+     "route": "family GP-RB-08",
+     "oracle": "after a kill, acknowledged staged materials remain and the saved demand is not replayed",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
+  },
+  {
+   "unit": "wheat-delivery",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "A known delivery harvests, picks up and deposits real wheat",
+     "verifies": [
+      "R-140"
+     ],
+     "route": "family E2E-PHYSICAL-001",
+     "oracle": "the villager harvests mature wheat, picks up its own drops and deposits the requested amount; the reopened client menu shows the same count",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Unrelated items and player actions are never counted as wheat",
+     "verifies": [
+      "R-031"
+     ],
+     "route": "family E2E-MUTATION-001",
+     "oracle": "a player's own action on the arena is never credited and no fictitious delivery is counted",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Two leased harvests share one pool without duplication",
+     "verifies": [
+      "R-101"
+     ],
+     "route": "family E2E-LEASE-001",
+     "oracle": "two queued jobs over five wheat deliver at most five in all",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "A killed attempt reports honest partial results",
+     "verifies": [
+      "R-141"
+     ],
+     "route": "family E2E-RECOVERY-002",
+     "oracle": "an attempt killed mid-run ends `INTERRUPTED`, never `SUCCEEDED`, and the container holds exactly what was deposited",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "A missing method is researched with a live proposal",
+     "verifies": [
+      "R-053"
+     ],
+     "route": "family E2E-AI-001",
+     "oracle": "the first delivery researches the method with a real model call and ends `ADMITTED`; reuse then needs no model",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": []
   },
   {
    "unit": "legacy-village-runtime",
@@ -2014,6 +3233,264 @@
     }
    ],
    "gaps": []
+  },
+  {
+   "unit": "client-e2e-harness",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [
+    {
+     "id": "RG-001",
+     "title": "Client trace events have their line form and kinds",
+     "verifies": [
+      "R-063"
+     ],
+     "route": "evidence harness-events",
+     "oracle": "every line of `clients/<player>/events.jsonl` is `{time, kind, player, data}` with a kind of operations.md section 7",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-002",
+     "title": "Snapshots have their fields",
+     "verifies": [
+      "R-062",
+      "R-070",
+      "R-071",
+      "R-074"
+     ],
+     "route": "evidence harness-snapshots",
+     "oracle": "`server/snapshot.json` has the fields of operations.md 6.1 and every client observation line is `{time, request, state}` with the fields of section 5",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-003",
+     "title": "Mailbox requests and responses keep their protocol",
+     "verifies": [
+      "R-060",
+      "R-061"
+     ],
+     "route": "evidence harness-mailbox",
+     "oracle": "`request.json` holds `id` and `action` within 32,768 bytes and `response.json` answers `id` with `result` or `error`",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-004",
+     "title": "Process records and clients' offline identities",
+     "verifies": [
+      "R-007",
+      "R-015",
+      "R-037"
+     ],
+     "route": "evidence harness-processes",
+     "oracle": "every `process.json` has the members of section 8.1, a client's command carries its offline uuid, and `metadata.json` has the members of section 8.2",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-005",
+     "title": "Screenshots are native frames that only support results",
+     "verifies": [
+      "R-043"
+     ],
+     "route": "evidence harness-screenshots",
+     "oracle": "at most 160 captures per run, each a PNG of at least 800×600 and more than 1,024 bytes whose SHA-256 matches its row",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-006",
+     "title": "A passing journey carries its evidence",
+     "verifies": [
+      "R-100"
+     ],
+     "route": "evidence harness-results",
+     "oracle": "`results.json` has its envelope; every `PASS` row has duration, evidence and at least one screenshot; rows not run carry one of the two fixed reasons",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-007",
+     "title": "The certified seed binds the archive and every world file",
+     "verifies": [
+      "R-082"
+     ],
+     "route": "evidence certified-seed",
+     "oracle": "`certificate.json` carries the production archive's semantic digest and the SHA-256 of every world file of the seed",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-008",
+     "title": "Commands keep feedback private",
+     "verifies": [
+      "R-041"
+     ],
+     "route": "family E2E-CMD-001",
+     "oracle": "kernel feedback reaches only the sender while the command family runs",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-009",
+     "title": "Suggestions come from the wire",
+     "verifies": [
+      "R-042"
+     ],
+     "route": "family E2E-SUGGEST-001",
+     "oracle": "suggestions are read from real suggestion packets and never disclose another player's ids",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-010",
+     "title": "Walking and menus use the real client",
+     "verifies": [
+      "R-046"
+     ],
+     "route": "family E2E-LEGACY-001",
+     "oracle": "players walk to positions and read container menus through the real client",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-011",
+     "title": "The model-process fence holds",
+     "verifies": [
+      "R-047"
+     ],
+     "route": "family E2E-NLU-001",
+     "oracle": "the interpreter process is paused and resumed from the host around a request",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-012",
+     "title": "The supported legacy intake fixture migrates",
+     "verifies": [
+      "R-084"
+     ],
+     "route": "family E2E-RECOVERY-001 variants.GP-E2E-15.status",
+     "oracle": "a planted schema-1 intake migrates with identity kept and the exact original archived",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-013",
+     "title": "Placement clearance is awaited",
+     "verifies": [
+      "R-085"
+     ],
+     "route": "family GP-RB-06B",
+     "oracle": "placement waits for the site to clear before placing",
+     "outcome": "PENDING"
+    },
+    {
+     "id": "RG-014",
+     "title": "Stopping a component with SIGKILL",
+     "verifies": [
+      "R-038"
+     ],
+     "route": "family E2E-RECOVERY-002",
+     "oracle": "a hard stop kills the server JVM and the next start recovers",
+     "outcome": "PENDING"
+    }
+   ],
+   "gaps": [
+    {
+     "requirement": "R-002",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "that no simulated packet is used is a property of the driver code."
+    },
+    {
+     "requirement": "R-003",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "that the observer only reads is a property of its code."
+    },
+    {
+     "requirement": "R-010",
+     "reason": "BUILD_ONLY",
+     "why": "the image definition is build configuration."
+    },
+    {
+     "requirement": "R-011",
+     "reason": "BUILD_ONLY",
+     "why": "the compose file is build configuration."
+    },
+    {
+     "requirement": "R-064",
+     "reason": "BUILD_ONLY",
+     "why": "the trace mixins are build configuration of the client driver."
+    },
+    {
+     "requirement": "R-083",
+     "reason": "NO_SCENARIO",
+     "why": "packing the arena archive needs the URL of a GitHub run."
+    }
+   ]
+  },
+  {
+   "unit": "live-model-evaluation",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [],
+   "gaps": [
+    {
+     "requirement": "R-034",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "live-model probes run as JVM programs outside gameplay."
+    },
+    {
+     "requirement": "R-041",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "live-model probes run as JVM programs outside gameplay."
+    },
+    {
+     "requirement": "R-043",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "live-model probes run as JVM programs outside gameplay."
+    },
+    {
+     "requirement": "R-059",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "live-model probes run as JVM programs outside gameplay."
+    },
+    {
+     "requirement": "R-073",
+     "reason": "NO_PLAYER_SURFACE",
+     "why": "live-model probes run as JVM programs outside gameplay."
+    }
+   ]
+  },
+  {
+   "unit": "verification-pipeline",
+   "header": {
+    "reference": "ea7de8000b2b484b885576c34ed5358274936ce9",
+    "binary": "pending",
+    "run": "pending",
+    "environment": "pending"
+   },
+   "checks": [],
+   "gaps": [
+    {
+     "requirement": "R-044",
+     "reason": "NATIVE_ONLY",
+     "why": "genuine-model game tests are native game tests."
+    },
+    {
+     "requirement": "R-079",
+     "reason": "BUILD_ONLY",
+     "why": "the per-invocation record is written by the pipeline, not by gameplay."
+    },
+    {
+     "requirement": "R-080",
+     "reason": "BUILD_ONLY",
+     "why": "the bundle is assembled by the pipeline."
+    },
+    {
+     "requirement": "R-081",
+     "reason": "BUILD_ONLY",
+     "why": "bundle assembly is pipeline work."
+    }
+   ]
   }
  ]
 }

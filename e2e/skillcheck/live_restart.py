@@ -5,7 +5,7 @@ import re
 
 from run import family
 
-ROSTER = re.compile(r"(\S[^,\]]*?) id=([0-9a-f-]{36})")
+ROSTER = re.compile(r"(?:citizens=\[|, )([^,\]]+?) id=([0-9a-f-]{36})")
 STATE = ("bootstrap/v1/state.json", "bootstrap/v1/state.legacy-v1.json", "jobs/v1/state.jsonl")
 
 

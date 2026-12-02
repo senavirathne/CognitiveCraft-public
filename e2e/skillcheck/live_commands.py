@@ -133,6 +133,9 @@ def commands(h, checks):
     entries = (re.fullmatch(CATALOG, catalog) or [None, ""])[1]
     checks.expect("kernel-commands/RG-012", re.fullmatch(CATALOG, catalog) is not None and all(
         re.fullmatch(r"[0-9a-f]{64}/[A-Z_]+/[A-Z_]+", e) for e in filter(None, entries.split(", "))), catalog)
+    assessed = [e.split("/") for e in filter(None, entries.split(", "))]
+    checks.expect("artifact-compatibility/RG-001", bool(assessed) and all(e[1:] == ["ADMITTED", "COMPATIBLE"] for e in assessed),
+                  catalog)
     renamed = say("PlayerA", f"name {a} Ada Lovelace", r"citizen=|Name: ")
     listed = say("PlayerA", "citizens", r"citizens=")
     same = say("PlayerB", f"name {b} Ada Lovelace", r"citizen=|Name: ")

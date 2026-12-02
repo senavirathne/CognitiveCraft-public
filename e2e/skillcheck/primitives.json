@@ -1,0 +1,206 @@
+[
+ {
+  "id": "cognitivecraft:observe_source",
+  "fingerprint": "0e9a3e4bdfc06b27a7f175ff3a6fd211cd8cb7227b9fcdd9ee60ede877217acd"
+ },
+ {
+  "id": "cognitivecraft:observe_inventory",
+  "fingerprint": "0abeb2c98c49f0b1b487ed42859de3b2dc12b3af3a50bd5092196d62317cd082"
+ },
+ {
+  "id": "cognitivecraft:observe_container",
+  "fingerprint": "cd3da4a55793ce7b9fa07bfa026d4f06bb5965c1d351cd243a0b0d3b1a7dedec"
+ },
+ {
+  "id": "cognitivecraft:move",
+  "fingerprint": "eb12e4b9520319f957219ae6ccedecf17e839e8ccdd51a0a1cf8384d70f81c3a"
+ },
+ {
+  "id": "cognitivecraft:move_to_source",
+  "fingerprint": "5da76bf5d1a475c59df76bd2f746eea685dd9d3424a1743c423e389d11caffa8"
+ },
+ {
+  "id": "cognitivecraft:move_to_destination",
+  "fingerprint": "547692989054ba7a4aa135e0346cf68276407fc0130b11df5e8aaf7646307af4"
+ },
+ {
+  "id": "cognitivecraft:harvest_wheat",
+  "fingerprint": "5839eedd9470427e7298dceec713db9498444b748affcc66052e41ed5c1b5e09"
+ },
+ {
+  "id": "cognitivecraft:harvest_next_wheat",
+  "fingerprint": "1494d2f5b47b9099707deecae9d39b4ce226d0729121d1675e6ae5570b78a877"
+ },
+ {
+  "id": "cognitivecraft:pickup_wheat",
+  "fingerprint": "0564b6ce4481c724303d265180dbe0c00b850207fd897e8ac7b5b6346d979c00"
+ },
+ {
+  "id": "cognitivecraft:pickup_tracked_wheat",
+  "fingerprint": "864edd42a10b314117f33f8bc83b42637ae18322a9d948ea461151329630f802"
+ },
+ {
+  "id": "cognitivecraft:transfer_wheat",
+  "fingerprint": "33e01b01c0151b2bc463f9b8b478666321281f1fb9de33c82f5bf1dd6c89f9e9"
+ },
+ {
+  "id": "cognitivecraft:observe_oak_source",
+  "fingerprint": "2d8b3114722f0601ef612642f22865522899519e468e65e6b7992fb9f3f32d58"
+ },
+ {
+  "id": "cognitivecraft:observe_oak_inventory",
+  "fingerprint": "782cb10e1e32a4430cd11d5485921602e4c94b328633f747c30e298186105c90"
+ },
+ {
+  "id": "cognitivecraft:observe_oak_container",
+  "fingerprint": "58c50173de2bf8aa5466605dd1e9c1cafc312b2852434e5b6a275a0bd0659a82"
+ },
+ {
+  "id": "cognitivecraft:approach_oak_log",
+  "fingerprint": "3e84d71adf289ca2ad815a91cfc67703ef1e53c1d17a58cc97b6674c408e35c3"
+ },
+ {
+  "id": "cognitivecraft:harvest_next_oak_log",
+  "fingerprint": "bc9fc54787ef7f82bb00b37a715717a8c246b1a956755e4cbca8846d2b6a0fee"
+ },
+ {
+  "id": "cognitivecraft:pickup_tracked_oak_logs",
+  "fingerprint": "844ec5a0a45db6c0c68cbf0912c062636821024c4617fa4c8eab15d3904cdc8e"
+ },
+ {
+  "id": "cognitivecraft:transfer_oak_logs",
+  "fingerprint": "a13ae1993a0dd2e0f08aaf529d4930785a4c3d904b184e54e57cccb203cd596e"
+ },
+ {
+  "id": "cognitivecraft:observe_plank_inputs",
+  "fingerprint": "2a5acc9fbb176fd9518d173623b51c918458b6a19c0bd2031aac01b7fd71d3eb"
+ },
+ {
+  "id": "cognitivecraft:move_to_input",
+  "fingerprint": "792ebc85a821dc3497f46196d96c33268a781704e2dc08265e4aea65ca94d6dd"
+ },
+ {
+  "id": "cognitivecraft:withdraw_oak_log",
+  "fingerprint": "b9455a743478383916c2a7205256fca96cec23cf402778da6d994453f9c682c5"
+ },
+ {
+  "id": "cognitivecraft:craft_oak_planks",
+  "fingerprint": "37d706947c50d8c80ffba303d00b8f7d5fdbe90a960f982d81e1dadcc806c13f"
+ },
+ {
+  "id": "cognitivecraft:transfer_oak_planks",
+  "fingerprint": "2e2d783245ea4709566ed39dc707aedf55b0b8203cc2a9a5a080b2c0b16fbe7c"
+ },
+ {
+  "id": "cognitivecraft:observe_stick_inputs",
+  "fingerprint": "8c351685c320afc94f1230dcdd06ec3a48ede20f1d1175c27f7da81382984cef"
+ },
+ {
+  "id": "cognitivecraft:withdraw_oak_planks",
+  "fingerprint": "db04711fbf09b80decca9cfe4ad3086cfd1fb6b92387d513422041b01a9ff966"
+ },
+ {
+  "id": "cognitivecraft:craft_sticks",
+  "fingerprint": "12b220b4315caa1cbce1469a292c0be43d69acd7e6d1ef47784ffd7a91e62012"
+ },
+ {
+  "id": "cognitivecraft:transfer_sticks",
+  "fingerprint": "7d534b77373082ba936e7efc465357cb1b93dbb9265de503d827411e5a4a8471"
+ },
+ {
+  "id": "cognitivecraft:observe_axe_inputs",
+  "fingerprint": "04e1c9bdbd0f35611b488c98c59f35afd64e597290e13104036abc9817378657"
+ },
+ {
+  "id": "cognitivecraft:withdraw_axe_inputs",
+  "fingerprint": "d4d2fcff23b3e34373b1e0f05ff68a0ac453030078d00dfd8e967117b74b8e3a"
+ },
+ {
+  "id": "cognitivecraft:move_to_table",
+  "fingerprint": "e6678a047c16d954ae7f2b92a01068a1eed70d9cac426b636356d67cb6cc9527"
+ },
+ {
+  "id": "cognitivecraft:craft_wooden_axe",
+  "fingerprint": "2360d659d82b2428decbaed70a5d16153c9ed280e9babfa32977a3bc7c0a930e"
+ },
+ {
+  "id": "cognitivecraft:transfer_wooden_axes",
+  "fingerprint": "a0186f37d9eaf02283ce9b31db4e0c1221569eb7e567b4a9f021096adc22ed92"
+ },
+ {
+  "id": "cognitivecraft:observe_table_inputs",
+  "fingerprint": "7f3062c5d6514a062adc18d6ee49370c3e830040f5e0591c203f8624b7d727e9"
+ },
+ {
+  "id": "cognitivecraft:withdraw_table_planks",
+  "fingerprint": "39ce62d53cd72e944740b710eec7a01d049f47aff3b1ac747e32fdea230d0cb8"
+ },
+ {
+  "id": "cognitivecraft:craft_crafting_table",
+  "fingerprint": "8eea0627cec0dea9fcaff712e0fcdac111b59d64aef85d332039b610295ed3a2"
+ },
+ {
+  "id": "cognitivecraft:transfer_crafting_tables",
+  "fingerprint": "85fc22e2f8308f0553a383b6f57ee846fed4ba0c9364d07d2d7b83b93c86f497"
+ },
+ {
+  "id": "cognitivecraft:observe_table_site",
+  "fingerprint": "ef549d1ca4d607d9aba39bea71064209da7d700bb9a6d3e1bc9ad8277219a763"
+ },
+ {
+  "id": "cognitivecraft:withdraw_table_item",
+  "fingerprint": "e4b2210f7c1e9738f1ba067bd2db553dc33cab98d63799639347571204ba5aa5"
+ },
+ {
+  "id": "cognitivecraft:move_to_placement",
+  "fingerprint": "f66ac1cf16b01dc48d7e8cd306585b2cb7bdd8ca4030a366d760929a188e2663"
+ },
+ {
+  "id": "cognitivecraft:place_crafting_table",
+  "fingerprint": "40762b50a83a9b3c63c02c264c6903ed95833d95f2dd4a5de396839c443bf597"
+ },
+ {
+  "id": "cognitivecraft:observe_birch_source",
+  "fingerprint": "07edb2a3aaa723002b0e3571a83dd0efb3dbf4870286e2b0d177bf615183b100"
+ },
+ {
+  "id": "cognitivecraft:observe_birch_inventory",
+  "fingerprint": "487f470553a23eee6e82a38fe4fbe4566c6cd4a3f63c0173fd90354d4697a82a"
+ },
+ {
+  "id": "cognitivecraft:observe_birch_container",
+  "fingerprint": "c734c07f73ded29d4a7ad3533dd2a1b010f11748cf70ee16bfc6073bb2163d71"
+ },
+ {
+  "id": "cognitivecraft:approach_birch_log",
+  "fingerprint": "0b096bf60c50b285ce9023f8710c436c0887bb2fc3fd4a509d8bed312e0cde14"
+ },
+ {
+  "id": "cognitivecraft:harvest_next_birch_log",
+  "fingerprint": "a8480483906892778e3b1462fa35f7229f8783163be9d33125673c00f6cb8014"
+ },
+ {
+  "id": "cognitivecraft:pickup_tracked_birch_logs",
+  "fingerprint": "95dd7896039f47eb197ef52e8d2d70dbbd9cc7f10dad7420fb1c05dd3b6b3294"
+ },
+ {
+  "id": "cognitivecraft:transfer_birch_logs",
+  "fingerprint": "376b8bfe8829ff46c642c17121641615ce66a4cc0b974640d8a9d1a41b280463"
+ },
+ {
+  "id": "cognitivecraft:observe_birch_plank_inputs",
+  "fingerprint": "9cf15ce9f6aa101ce052462ab56c3852ab0e271104d9a87c85bc88ca85195f4b"
+ },
+ {
+  "id": "cognitivecraft:withdraw_birch_log",
+  "fingerprint": "a10821f47db233c22ba552961308acd933eaad3b1b058494788699a89fb5e057"
+ },
+ {
+  "id": "cognitivecraft:craft_birch_planks",
+  "fingerprint": "a981539eed4b3bded791c5914ddf61227b1affdc2fdd1316f62b524dfe11a739"
+ },
+ {
+  "id": "cognitivecraft:transfer_birch_planks",
+  "fingerprint": "007eccb7493dff7cd8dd278c5b2b2e7ba1e4db0ef831f8fb500b7288e2a3a561"
+ }
+]
