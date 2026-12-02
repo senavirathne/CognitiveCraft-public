@@ -1,0 +1,168 @@
+name: Real Minecraft evaluation of the skills (single job)
+# Evaluation only: runs the existing real-client scenarios and the skill checks of e2e/skillcheck one at a
+# time in priority order and uploads the evidence. It changes no product code. Triggered by a push of this file.
+on:
+  push:
+    branches: [claude/cognitivecraft-skills-spec-cw6uw5]
+    paths: [.github/workflows/real-minecraft-evaluation.yml]
+permissions:
+  contents: read
+concurrency:
+  group: real-minecraft-evaluation-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  PASS_ID: final
+  BUDGET_MINUTES: 330
+jobs:
+  evaluate:
+    name: Game server and real clients, all phases in one job
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - name: Record the start and free disk for one model volume per scenario
+        run: |
+          echo "EVAL_START=$(date +%s)" >> "$GITHUB_ENV"
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL || true
+          df -h / ; free -m ; nproc ; lscpu | grep 'Model name'
+      - name: Build the production binary and run the module tests
+        run: bash gradlew --no-daemon --stacktrace :core:test :providers:test :fabric:test :fabric:build
+      - name: Harness and skill-check unit tests
+        run: |
+          python3 -m unittest discover -s e2e -p 'test_*.py'
+          python3 -m unittest discover -s e2e/skillcheck
+      - name: Prepare the official runtime, the drivers and Needle
+        run: |
+          python3 e2e/runtime.py prepare
+          python3 e2e/runtime.py compile
+          python3 tools/needle/install.py build/needle
+      - name: P1 daily tiers
+        continue-on-error: true
+        timeout-minutes: 110
+        run: python3 e2e/skillcheck/phases.py --phase P1 --pass-id "$PASS_ID" --budget-minutes "$(( BUDGET_MINUTES - ($(date +%s) - EVAL_START) / 60 ))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p1-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            build/e2e/acceptance-smoke/
+            build/e2e/acquire/
+            build/e2e/deterministic/
+            build/e2e/nlu/
+            build/e2e/resilience/
+            build/e2e/lifecycle/
+            build/e2e-certified-seed/
+            build/skillcheck/
+      - name: P2 skill live families
+        continue-on-error: true
+        timeout-minutes: 95
+        run: python3 e2e/skillcheck/phases.py --phase P2 --pass-id "$PASS_ID" --budget-minutes "$(( BUDGET_MINUTES - ($(date +%s) - EVAL_START) / 60 ))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p2-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/e2e/skillcheck/
+      - name: P3 nine RB units with their verifiers
+        continue-on-error: true
+        timeout-minutes: 180
+        run: python3 e2e/skillcheck/phases.py --phase P3 --pass-id "$PASS_ID" --budget-minutes "$(( BUDGET_MINUTES - ($(date +%s) - EVAL_START) / 60 ))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p3-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            build/e2e/rb0*/
+            build/rb0*-evidence/
+      - name: P4 D01 to D05 language journeys
+        continue-on-error: true
+        timeout-minutes: 120
+        run: python3 e2e/skillcheck/phases.py --phase P4 --pass-id "$PASS_ID" --budget-minutes "$(( BUDGET_MINUTES - ($(date +%s) - EVAL_START) / 60 ))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p4-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/e2e/d0*/
+      - name: P5 placement, dropped logs and vertical logs
+        continue-on-error: true
+        timeout-minutes: 120
+        run: python3 e2e/skillcheck/phases.py --phase P5 --pass-id "$PASS_ID" --budget-minutes "$(( BUDGET_MINUTES - ($(date +%s) - EVAL_START) / 60 ))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p5-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            build/e2e/rb006b-placement/
+            build/e2e/dropped-logs/
+            build/e2e/vertical/
+            build/dropped-log-evidence/
+            build/vertical-evidence/
+      - name: P6 generalization groups
+        continue-on-error: true
+        timeout-minutes: 150
+        run: python3 e2e/skillcheck/phases.py --phase P6 --pass-id "$PASS_ID" --budget-minutes "$(( BUDGET_MINUTES - ($(date +%s) - EVAL_START) / 60 ))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p6-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            build/e2e/generalization/
+            build/generalization/
+      - name: P7 compare the evidence with the skills
+        if: always()
+        timeout-minutes: 30
+        run: python3 e2e/skillcheck/phases.py --phase P7 --pass-id "$PASS_ID" --budget-minutes 30
+      - name: Summary
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, collections
+          from pathlib import Path
+          rows = [json.loads(l) for l in Path("build/skillcheck/ledger.jsonl").read_text().splitlines() if l.strip()]
+          print("| Phase | Step | Status | Seconds |\n|---|---|---|---|")
+          for r in rows:
+              print(f"| {r['phase']} | {r['id']} | {r['status']} | {r.get('seconds', '')} |")
+          path = Path("build/skillcheck/skill-verification.json")
+          if path.exists():
+              counts = collections.Counter(c["outcome"] for c in json.loads(path.read_text())["checks"])
+              print("\nSkill checks: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-p7-${{ github.run_id }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/skillcheck/
