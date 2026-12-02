@@ -144,10 +144,17 @@ def member(value, path: str):
     return value
 
 
+NOT_EXECUTED = (None, "NOT_EXECUTED", "BLOCKED_BY_TEST_INFRASTRUCTURE")  # e2e/suite.py: the family never started
+
+
 def family_route(view: Pass, family: str, key: str | None = None) -> Result:
-    rows = [(path, row) for path, doc in view.results() for row in doc.get("results", [])
-            if row.get("id") == family and row.get("status") not in (None, "NOT_EXECUTED")]
+    found = [(path, row) for path, doc in view.results() for row in doc.get("results", []) if row.get("id") == family]
+    rows = [(path, row) for path, row in found if row.get("status") not in NOT_EXECUTED]
     if not rows:
+        for path, row in found:
+            if row.get("status") == "BLOCKED_BY_TEST_INFRASTRUCTURE":
+                return Result("NOT_RUN", f"{family} BLOCKED_BY_TEST_INFRASTRUCTURE: {str(row.get('reason', ''))[:400]}",
+                              view.rel(path))
         return Result("NOT_RUN", f"{family} was not executed in this pass")
     for path, row in rows:
         if row["status"] != "PASS":
@@ -201,7 +208,10 @@ def verify(catalog: dict, view: Pass) -> dict:
             checks.append({"unit": unit["unit"], "id": item["id"], "verifies": item["verifies"],
                            "route": item["route"], "outcome": result.outcome, "observed": result.observed,
                            "evidence": result.evidence})
-    return {"schema": 1, "pass": view.pass_id, "checks": checks}
+    metadata = next((json.loads(p.read_text()) for root in view.roots()
+                     for p in [root / "metadata.json"] if p.exists()), {})
+    return {"schema": 1, "pass": view.pass_id, "checks": checks,
+            "reference": {"commit": metadata.get("sourceCommit"), "binarySha256": metadata.get("releaseSha256")}}
 
 
 def load_checks() -> None:
@@ -220,9 +230,6 @@ def main(argv: list[str] | None = None) -> int:
     load_checks()
     view = Pass.load(options.repo, options.pass_id)
     report = verify(json.loads(options.catalog.read_text()), view)
-    metadata = next((json.loads(p.read_text()) for root in view.roots()
-                     for p in [root / "metadata.json"] if p.exists()), {})
-    report["reference"] = {"commit": metadata.get("sourceCommit"), "binarySha256": metadata.get("releaseSha256")}
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n")
     counts: dict[str, int] = {}

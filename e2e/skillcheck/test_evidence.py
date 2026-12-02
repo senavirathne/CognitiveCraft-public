@@ -60,6 +60,17 @@ class Recorded(unittest.TestCase):
         self.assertEqual("NOT_RUN", self.route("family E2E-AI-001").outcome)
         self.assertEqual("NOT_RUN", self.route("family GP-RB-01").outcome)
 
+    def test_a_family_blocked_by_test_infrastructure_did_not_run(self):
+        write(self.build / "e2e/deterministic/blocked/results.json", json.dumps({"profile": "nlu", "results": [
+            {"id": "E2E-NLU-001", "status": "BLOCKED_BY_TEST_INFRASTRUCTURE", "reason": "no certified world"},
+            {"id": "E2E-CMD-001", "status": "BLOCKED_BY_TEST_INFRASTRUCTURE", "reason": "no certified world"}]}))
+        self.view = evidence.Pass.load(self.repo, "p")
+        blocked = self.route("family E2E-NLU-001")
+        self.assertEqual(("NOT_RUN", "e2e/deterministic/blocked/results.json"), (blocked.outcome, blocked.evidence))
+        self.assertIn("no certified world", blocked.observed)
+        executed = self.route("family E2E-CMD-001")
+        self.assertEqual(("PASS", "e2e/deterministic/results.json"), (executed.outcome, executed.evidence))
+
     def test_family_route_can_require_an_evidence_member(self):
         self.assertEqual("PASS", self.route("family E2E-CMD-001 flag").outcome)
         self.assertEqual("PASS", self.route("family E2E-CMD-001 normalNodes").outcome)
@@ -95,6 +106,7 @@ class Recorded(unittest.TestCase):
         self.assertEqual([("kernel-commands", "RG-001", "PASS"), ("kernel-commands", "RG-002", "FAIL")],
                          [(c["unit"], c["id"], c["outcome"]) for c in report["checks"]])
         self.assertEqual("p", report["pass"])
+        self.assertEqual({"commit": None, "binarySha256": None}, report["reference"])
 
 
 class CanonicalJson(unittest.TestCase):
