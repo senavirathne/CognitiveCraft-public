@@ -265,6 +265,7 @@ def assistance(h):
 
 PAIR, HALF = (5, 201, 9), (6, 201, 9)
 DONATION, PRIVATE, DONOR = (12, 201, 9), (9, 201, 9), (16, 201, 9)
+UNREGISTERED = (18, 201, 11)
 
 
 def second_citizen(h):
@@ -290,9 +291,13 @@ def mine(h, player, target):
     h.wait(lambda: block(h, target).startswith("Block{minecraft:air}"), "Native mining removed the original block")
 
 
-def place(h, player, target):
+def place(h, player, target, yaw=None):
     h.walk(player, target, reach=2.3)
-    h.at(player, target)
+    if yaw is None:
+        h.at(player, target)
+    else:
+        h.action(player, "move", yaw=yaw, ticks=1)
+        h.quiet(tick_count=6)
     h.action(player, "place", pos=(target[0], target[1]-1, target[2]))
     h.wait(lambda: block(h, target).startswith("Block{minecraft:chest}"), "Native placement created another chest")
 
@@ -306,12 +311,14 @@ def storage(h):
         "setblock 12 201 9 minecraft:barrel", "setblock 4 201 11 minecraft:trapped_chest",
         "setblock 5 201 11 minecraft:hopper", "setblock 6 201 11 minecraft:shulker_box",
         "setblock 7 201 11 minecraft:chest", "j04-fixture install-modded-inventory",
+        "setblock 18 201 11 minecraft:barrel",
         'setblock 16 201 9 minecraft:chest{Items:[{Slot:0b,id:"minecraft:oak_log",count:4}]}',
         "setblock 2 201 4 minecraft:air", "setblock 15 201 4 minecraft:air",
         "setblock 9 201 3 minecraft:air",
         "item replace entity PlayerA weapon.mainhand with minecraft:iron_axe",
         "item replace entity PlayerB weapon.mainhand with minecraft:chest 3",
         "fill 0 200 14 20 200 118 minecraft:stone",
+        "setworldspawn 4 201 108",
         "tp PlayerA 2.5 201 10.5 180 0", "tp PlayerB 15.5 201 10.5 180 0",
     ])
     h.wait(lambda: "J04 protected fixture inventory dev.aivillages.fabric.J04ClientFixture$ModdedChest" in h.server_log(),
@@ -373,7 +380,7 @@ def storage(h):
     h.storage(A, "inspect " + paired, r"^Storage inspected=.*state=VERIFIED_LIVE")
     h.frame("S10", "opened")
     h.walk(B, (6,201,12), reach=.7)
-    place(h, B, HALF)
+    place(h, B, HALF, yaw=180)
     h.wait(lambda: any("type=" + t in block(h, PAIR) for t in ("left", "right")), "Actual native double chest formed")
     h.lookup(A, 'Go to "Pair Control".', ABSENT)
     h.frame("S10", "paired")
@@ -398,7 +405,7 @@ def storage(h):
                                     "private": private, "donation": donation, "source": source, "gift": gift, "pair": paired})
 
 
-def motion(h, label, duration):
+def motion(h, label, duration, original=None):
     frames = []
     end = h.snapshot()["gameTick"] + duration
     latest = -1
@@ -406,7 +413,12 @@ def motion(h, label, duration):
         row = h.wait(lambda: (s if (s := h.snapshot())["gameTick"] > latest else None), "Fresh native motion frame")
         frames.append(row)
         latest = row["gameTick"]
+        if original is not None and len(frames) >= 8:
+            job = h.job(original)
+            if job and job["state"] in {"SUCCEEDED", "FAILED", "CANCELLED", "INTERRUPTED"}:
+                break
     suite.atomic(h.root / label, frames)
+    return frames
 
 
 def mobility(h):
@@ -421,12 +433,16 @@ def mobility(h):
     ])
     h.gameplay()
     h.frame("S11", "before")
-    target = h.snapshot()["players"][A]["pos"]
     come = h.move_job(A, "Come here.", resolves=False)
     h.action(A, "move", yaw=-90, ticks=30)
-    motion(h, "S11/approach.json", 55)
+    approach = motion(h, "S11/approach.json", 600, original=come)
     h.wait_job(A, come)
-    h.wait(lambda: h.actor() and math.dist(h.actor()["pos"], target) <= 1.5, "Native villager reached captured feet")
+    captured = h.job(come)["request"]["request"]["arguments"]["logistics"]["captured"]
+    target = [captured[axis] / 1000 for axis in ("x","y","z")]
+    closest = min(math.dist(row["pos"], target) for frame in approach for row in frame["actors"]
+                  if row["uuid"] == h.entities[A])
+    suite.require(closest <= 1.5, f"Native approach stayed {closest} blocks from the captured target")
+    h.wait(lambda: math.dist(h.snapshot()["players"][A]["pos"], target) > 2, "Caller walked away from the captured target")
     h.frame("S11", "reached")
 
     h.frame("S12", "before")
@@ -485,6 +501,8 @@ def interrupted(h, cancel):
     story = "S16" if cancel else "S17"
     h.fixture(story)
     h.console([
+        "fill -1 200 -1 21 200 15 minecraft:stone",
+        "fill -1 201 -1 21 203 15 minecraft:air",
         'setblock 2 201 8 minecraft:chest{Items:[{Slot:0b,id:"minecraft:oak_log",count:4}]}',
         'setblock 15 201 8 minecraft:barrel{Items:[{Slot:0b,id:"minecraft:oak_log",count:2}]}',
         f'data modify entity {h.entities[A]} Inventory set value [{{id:"{LOGS}",count:3}}]',
@@ -503,8 +521,13 @@ def interrupted(h, cancel):
     h.frame(story, "before")
     original = h.move_job(A, command)
     other = h.move_job(B, command) if cancel else None
-    h.wait(lambda: [h.container(CHEST, LOGS), h.actor().get("inventory", {}).get(LOGS, 0), h.container(BARREL, LOGS)]
-           == [0,7,2], "Original native custody immediately after withdrawal")
+    def observed_withdrawal():
+        frame = h.snapshot()
+        positions = [",".join(map(str, p)) for p in (CHEST, BARREL)]
+        source, destination = [frame["containers"].get(pos, {}).get(LOGS, 0) for pos in positions]
+        cargo = next((row["inventory"].get(LOGS, 0) for row in frame["actors"] if row["uuid"] == h.entities[A]), None)
+        return [source,cargo,destination] == [0,7,2]
+    h.wait(observed_withdrawal, "Original native custody immediately after withdrawal")
     h.frame(story, "withdrawn")
     if cancel:
         h.say(A, "Stop.", r"^Conversation cancellation requested=true root=" + original)

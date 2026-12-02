@@ -4,10 +4,9 @@ import json
 import math
 import os
 import re
-from pathlib import Path
 
 from docs_check import audit as docs_audit
-from full_conversation_client import A, B, BARREL, CHAT, CHEST, DONATION, DONOR, HOSTILE, LOGS, PAIR, PLANKS, STICKS, WRONG
+from full_conversation_client import A, B, BARREL, CHAT, CHEST, DONATION, DONOR, HOSTILE, LOGS, PAIR, PLANKS, STICKS, UNREGISTERED, WRONG
 from ownership import audit as ownership_audit
 from prerequisites import CONTRACT, HERE, digest, read, require, text, validate_j04
 from review_courier_saves import entity_id, get_marker, profile as courier_profile
@@ -164,6 +163,11 @@ def storage(e):
     require([count(before,DONOR,LOGS),count(before,DONATION,LOGS),count(after,DONOR,LOGS),count(after,DONATION,LOGS)]
             == [4,0,0,4] and gift["attempts"][0]["credited"] == 4
             and gift["request"]["principal"] == e.players[B], "Deposit-only native donation did not settle the original Job")
+    unregistered = ",".join(map(str,UNREGISTERED))
+    require(before["blocks"][unregistered].startswith("Block{minecraft:barrel}")
+            and count(after,UNREGISTERED,LOGS) == 0
+            and gift["request"]["request"]["arguments"]["logistics"]["destination"]["storage"] == ids["donation"],
+            "An unregistered barrel was treated as a public storage endpoint")
     _, shared, _ = metadata(e.story("S08","settled","storage.json"))
     require(any(entry["subject"]["kind"] == "PUBLIC" and entry["permissions"] == ["DEPOSIT"]
                 for entry in shared[ids["donation"]]["acl"]) and shared[ids["private"]]["acl"] == [],
@@ -211,10 +215,12 @@ def mobility(e):
     _, come = activity(e.story("S11","reached","jobs.jsonl"), ids["come"])
     captured = come["request"]["request"]["arguments"]["logistics"]["captured"]
     original = [captured[axis]/1000 for axis in ("x","y","z")]
-    arrived = e.frame("S11","reached")
-    require(come["state"] == "SUCCEEDED" and math.dist(actor(arrived,entity)["pos"],original) <= 1.5
+    before, arrived = e.frame("S11","before"), e.frame("S11","reached")
+    native_points = measured_motion(read(e.root/"S11/approach.json"),entity)
+    require(come["state"] == "SUCCEEDED" and min(math.dist(point,original) for point in native_points) <= 1.5
+            and math.dist(before["players"][A]["pos"],original) <= .25
             and math.dist(arrived["players"][A]["pos"],original) > 2
-            and len(set(map(tuple, measured_motion(read(e.root/"S11/approach.json"),entity)))) > 2,
+            and len(set(map(tuple,native_points))) > 2,
             "Come used a changing player position or missing route")
     _, follow = activity(e.story("S12","stopped","jobs.jsonl"), ids["follow"])
     _, closed = activity(e.story("S12","expired","jobs.jsonl"), ids["disconnect"])
