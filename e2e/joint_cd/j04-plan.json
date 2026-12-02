@@ -5,7 +5,8 @@
   "profiles": {
     "assistance": ["S01", "S02", "S03", "S04", "S05", "S06", "S18"],
     "storage": ["S07", "S08", "S09", "S10", "S13", "S20"],
-    "mobility": ["S11", "S12", "S15", "S19"],
+    "mobility": ["S11", "S12"],
+    "handoff": ["S15", "S19"],
     "contention": ["S16"],
     "restart": ["S17"]
   },
@@ -13,6 +14,7 @@
     "assistance": 20261028,
     "storage": 20261034,
     "mobility": 20261038,
+    "handoff": 20261042,
     "contention": 20261043,
     "restart": 20261044,
     "courier": 20261041

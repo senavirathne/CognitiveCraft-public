@@ -8,12 +8,12 @@ import re
 from docs_check import audit as docs_audit
 from full_conversation_client import A, B, BARREL, CHAT, CHEST, DONATION, DONOR, HOSTILE, LOGS, PAIR, PLANKS, STICKS, UNREGISTERED, WRONG
 from ownership import audit as ownership_audit
-from prerequisites import CONTRACT, HERE, digest, read, require, text, validate_j04
+from prerequisites import CONTRACT, HERE, digest, read, require, text, validate_j01, validate_j04
 from review_courier_saves import entity_id, get_marker, profile as courier_profile
 from verify import MODULES, gradle_identities, invocation_label, json_lines, path_hash, percentiles, python_cases, xml_cases
-from verify_j01 import binding_members, metadata, native as registration, phase as client_phase
+from verify_j01 import binding_members, connected as connected_registration, metadata, native as registration, phase as client_phase
 from verify_j02 import binds, canonical, connected as connected_logistics, journal, native as logistics, regressions, saved_chunk
-from verify_j03 import connected as connected_assistance, job as production_job, native as native_assistance, recipe, waiting_perf
+from verify_j03 import connected as connected_assistance, job as production_job, native as native_assistance, recipe
 
 
 def count(frame, pos, item):
@@ -211,7 +211,7 @@ def measured_motion(trace, entity):
 
 def mobility(e):
     ids = e.single("movement-identities")
-    entity, recipient = (e.entities[key] for key in (A,"Bob"))
+    entity = e.entities[A]
     _, come = activity(e.story("S11","reached","jobs.jsonl"), ids["come"])
     captured = come["request"]["request"]["arguments"]["logistics"]["captured"]
     original = [captured[axis]/1000 for axis in ("x","y","z")]
@@ -225,13 +225,19 @@ def mobility(e):
     _, follow = activity(e.story("S12","stopped","jobs.jsonl"), ids["follow"])
     _, closed = activity(e.story("S12","expired","jobs.jsonl"), ids["disconnect"])
     a, b = follow["attempts"][0], closed["attempts"][0]
-    trace = read(e.root/"S12/leg-one.json") + read(e.root/"S12/leg-two.json")
-    for leg in ("leg-one","leg-two","disconnected"):
+    band = e.frame("S12","band")
+    for leg in ("leg-one","leg-two","leg-three","disconnected"):
         measured_motion(read(e.root/"S12"/(leg+".json")),entity)
     require(follow["state"] == "CANCELLED" and closed["state"] == "FAILED"
             and all(r["usage"]["ELAPSED_TICKS"] <= 1200 and r["usage"].get("TRAVEL_BLOCKS",0) <= 128 for r in (a,b))
-            and any(2 <= math.dist(actor(f,entity)["pos"],f["players"][A]["pos"]) <= 4 for f in trace)
+            and 2 <= math.dist(actor(band,entity)["pos"],band["players"][A]["pos"]) <= 4
             and A not in e.frame("S12","disconnected")["players"], "Follow termination, identity or travel limit differs")
+    return {key:"PASS" for key in ("S11","S12")}
+
+
+def handoff(e):
+    root = e.single("handoff-identity")["root"]
+    entity, recipient = (e.entities[key] for key in (A,"Bob"))
 
     def native_stock(label):
         frame = e.frame("S15", label)
@@ -239,8 +245,8 @@ def mobility(e):
         return [actor(frame, name)["inventory"].get(LOGS,0) for name in (entity,recipient)]
 
     require([native_stock(label) for label in ("before","live","settled")] == [[9,1],[5,5],[5,5]], "Native handoff inventory mismatch")
-    world, live = activity(e.story("S15","live","jobs.jsonl"), ids["handoff"])
-    _, final = activity(e.story("S15","settled","jobs.jsonl"), ids["handoff"])
+    world, live = activity(e.story("S15","live","jobs.jsonl"), root)
+    _, final = activity(e.story("S15","settled","jobs.jsonl"), root)
     old, after = live["attempts"][0], final["attempts"][0]
     bound = final["request"]["request"]["arguments"]["logistics"]
     require(bound["recipient"]["entity"] == recipient and bound["recipient"]["citizen"] == e.participants["citizens"]["Bob"]
@@ -266,7 +272,7 @@ def mobility(e):
                 and state["revision"] == participant["revision"] and marker["effect"] == digest(token.encode())
                 and marker["result"] == digest(canonical(effect))
                 and sum(s["count"] for s in native["Inventory"] if s["id"] == LOGS) == units, "Handoff participant save differs")
-    return {k:"PASS" for k in ("S11","S12","S15")}
+    return {"S15":"PASS"}
 
 
 def interruption(e, story, label):
@@ -353,10 +359,10 @@ def verify(root, source, tree, jar, docs_root):
     runtime = {profile:performance(e.root) for profile,e in clients.items()}
     previous = performance(base.root)
     require(all(row["p99"] <= max(150,3*previous["p99"]) for row in runtime.values()),"Common native tick bound exceeded")
-    help, store, move = (clients[k] for k in ("assistance","storage","mobility"))
+    help, store, move, recipient = (clients[k] for k in ("assistance","storage","mobility","handoff"))
     stories, original = assistance(help,old)
-    for group in (storage(store),mobility(move),interruption(clients["contention"],"S16","cancelled"),
-                  interruption(clients["restart"],"S17","restored"),PrivacyAndFallbackClient.verify(help,store,move)):
+    for group in (storage(store),mobility(move),handoff(recipient),interruption(clients["contention"],"S16","cancelled"),
+                  interruption(clients["restart"],"S17","restored"),PrivacyAndFallbackClient.verify(help,store,recipient)):
         require(not stories.keys() & group.keys(),"Replayed J04 story identity")
         stories.update(group)
     courier = {k:courier_profile(root/"courier"/k,k) for k in ("original-saved","same-count-edited")}
@@ -369,12 +375,18 @@ def verify(root, source, tree, jar, docs_root):
     require((older/"d-storage-policy-regressions.log").read_text().count(" ... ok\n")==8,"D policy regressions missing")
     _,events,_ = client_phase(reg/"client-candidate",ident,ident,{"seeds":old["seeds"],"client_regression":old["performance"]},image)
     _,old_events,_ = client_phase(older/"client-candidate",ident,ident,j02,image)
+    earlier = older/"j01-registration-regression"
+    plan1 = read(HERE/"j01-plan.json")
+    _,_,base1 = client_phase(earlier/"client-baseline",validate_j01(),ident,plan1,image)
+    meta1, events1, perf1 = client_phase(earlier/"client-candidate",ident,ident,plan1,image)
+    require(perf1["p99"] <= max(150, 3*base1["p99"]), "Frozen J01 native performance bound exceeded")
     checks={
         "J03-native":native_assistance(reg/"gametest",ident,old,image),
         "J03-clients":connected_assistance(reg/"client-candidate",events,old),
         "J02-native":logistics(older/"gametest",ident,j02,image),
         "J02-clients":connected_logistics(older/"client-candidate",ident,old_events,j02),
-        "J01-native":registration(older/"j01-registration-regression/gametest",ident,read(HERE/"j01-plan.json"),image),
+        "J01-native":registration(earlier/"gametest",ident,plan1,image),
+        "J01-clients":connected_registration(earlier/"client-candidate",meta1,events1,plan1),
         "D":regressions(older,ident,j02),
     }
     raw={p.relative_to(root).as_posix():path_hash(p) for p in sorted(root.rglob("*"))

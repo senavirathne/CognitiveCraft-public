@@ -7,7 +7,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import run_j03
-from prerequisites import HERE, ROOT, require, read, text, validate, validate_j03, validate_j04
+from run_j01 import client as registration_clients
+from prerequisites import HERE, ROOT, require, read, text, validate, validate_j01, validate_j03, validate_j04
 from verify import path_hash
 
 JAR = Path("fabric/build/libs/ai-villages-0.1.0.jar")
@@ -79,7 +80,7 @@ def run(root):
     lock, pin = validate(), validate_j04()
     plan = read(HERE / "j04-plan.json")
     require([row["id"] for row in plan["stories"]] == [f"S{i:02}" for i in range(1,21)]
-            and sorted(plan["profiles"]) == ["assistance", "contention", "mobility", "restart", "storage"],
+            and sorted(plan["profiles"]) == ["assistance", "contention", "handoff", "mobility", "restart", "storage"],
             "Frozen J04 schedules differ")
     require(not text("status", "--porcelain") and FIXTURE.is_file(), "Exact source checkout and native fixture required")
     root.mkdir(parents=True, exist_ok=True)
@@ -105,5 +106,8 @@ def run(root):
                            "--seed", str(plan["world_seeds"]["courier"]), timeout=1300))
     # Reuse the exact predecessor's owned and affected native schedule on the same candidate JAR.
     run_j03.run(regressions)
+    registration = regressions / "j02-regression/j01-registration-regression"
+    shutil.copy2(regressions / "j02-regression/j00-baseline.jar", registration / "j00-baseline.jar")
+    registration_clients(registration, validate_j01())
     require(path_hash(ROOT / JAR) == identity["jar_sha256"], "Production JAR changed during collection")
     require(not any(failures), "Incomplete native profiles: " + ", ".join(name for name in failures if name))
