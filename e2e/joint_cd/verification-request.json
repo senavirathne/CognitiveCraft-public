@@ -1,6 +1,6 @@
 {
   "stage": "J04",
-  "purpose": "courier-participant-save-review",
-  "docs_sha": "c4ee3bbfaae4cc15f20e4d9cc6d9b90e33ab7600",
-  "nonce": "j04-native-courier-saves-20261202-1"
+  "purpose": "conversation-courier-review",
+  "docs_sha": "18d1a4567b58543d1a783513579aad17e9bc526b",
+  "nonce": "j04-native-conversation-courier-20261202-1"
 }
