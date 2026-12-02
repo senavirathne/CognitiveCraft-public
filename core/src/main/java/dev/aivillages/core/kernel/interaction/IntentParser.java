@@ -34,6 +34,11 @@ public final class IntentParser {
         return finish(result, transport, context, now);
     }
 
+    /** A live selection is only needed when the explicit action grammar asks for it. */
+    public static boolean requiresSelection(Transport transport) {
+        return extract(transport).problem() == Code.MISSING_SELECTION;
+    }
+
     /** One primary call and at most one bounded correction to the same extractor, with replay fencing. */
     public Result infer(Transport transport, ConversationContext context, long now, Extractor extractor) {
         Objects.requireNonNull(extractor);
@@ -192,7 +197,7 @@ public final class IntentParser {
             proof(spans, "/requested_access", m, 3, offset);
         } else {
             String reply = null;
-            if ((m = match("(check again|I (?:put|added|supplied) .+|check .+ again|continue after restart)", text)) != null) reply = "CHECK_AGAIN";
+            if ((m = match("(done|check again|I (?:put|added|supplied) .+|check .+ again|continue after restart)", text)) != null) reply = "CHECK_AGAIN";
             else if ((m = match("(cancel(?: this request)?)", text)) != null) reply = "CANCEL";
             else if ((m = match("(help(?: me understand the problem)?)", text)) != null) reply = "HELP";
             else if ((m = match("(correct goal): (.+)", text)) != null) reply = "CORRECT_GOAL";

@@ -39,8 +39,9 @@ public record LogisticsInvocation(Mode mode, long actorGeneration, int maxTicks,
     public LogisticsInvocation {
         Objects.requireNonNull(mode);
         if (actorGeneration < 1 || maxTicks < 1 || maxTicks > (mode == Mode.COME ? 600 : 1200)
-                || (captured != null) != (mode == Mode.COME)
-                || (mode == Mode.TRANSFER_EXISTING) != (destination != null)
+                || (captured != null) != (mode == Mode.COME && destination == null)
+                || mode == Mode.TRANSFER_EXISTING && destination == null
+                || mode != Mode.TRANSFER_EXISTING && mode != Mode.COME && destination != null
                 || (mode == Mode.HANDOFF) != (recipient != null) || (recipientGeneration > 0) != (mode == Mode.HANDOFF)
                 || recipientGeneration < 0 || mode == Mode.TRANSFER_EXISTING && source == null
                 || mode.movesOnly() && (source != null || item != null || fingerprint != null)
@@ -99,7 +100,7 @@ public record LogisticsInvocation(Mode mode, long actorGeneration, int maxTicks,
         if (Outcomes.number(row, "version", "$") != 1) throw new StrictJson.Invalid("$.version", "UNKNOWN_LOGISTICS_VERSION");
         var mode = Mode.valueOf(Outcomes.string(row, "mode", "$"));
         var required = new java.util.ArrayList<>(List.of("type", "version", "mode", "actorGeneration", "maxTicks", "recipientGeneration"));
-        if (mode == Mode.COME) required.add("captured");
+        if (mode == Mode.COME) required.add(row.containsKey("destination") ? "destination" : "captured");
         if (!mode.movesOnly()) required.addAll(List.of("item", "fingerprint"));
         if (mode == Mode.TRANSFER_EXISTING) required.addAll(List.of("source", "destination"));
         if (mode == Mode.HANDOFF) {

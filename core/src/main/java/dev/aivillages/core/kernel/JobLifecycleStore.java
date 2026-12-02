@@ -558,6 +558,13 @@ public final class JobLifecycleStore {
     public Change createProductionActivity(UUID id,CapabilityRequest goal,TrustedContext caller,ObservationRef observation,
                                            Budgets.Limits allowance,int plannedSteps,Cuboid acquisition,ContainerRef additionalSource,
                                            ActivityPayload.OriginalStock originalStock,boolean observedDestination,boolean groupedOriginalPlanks) {
+        return createProductionActivity(id,goal,caller,observation,allowance,plannedSteps,acquisition,additionalSource,
+                originalStock,observedDestination,groupedOriginalPlanks,null);
+    }
+    public Change createProductionActivity(UUID id,CapabilityRequest goal,TrustedContext caller,ObservationRef observation,
+                                           Budgets.Limits allowance,int plannedSteps,Cuboid acquisition,ContainerRef additionalSource,
+                                           ActivityPayload.OriginalStock originalStock,boolean observedDestination,boolean groupedOriginalPlanks,
+                                           ActivityPayload.RegisteredStock registeredStock) {
         if(goal==null || !RecipeProduction.is(goal.capability()))return new Change(Code.REJECTED,null,Reason.REQUEST_INVALID,0);
         try {
             boolean split=originalStock==ActivityPayload.OriginalStock.CONTAINERS_AND_SEPARATE_STICKS;
@@ -573,7 +580,8 @@ public final class JobLifecycleStore {
                     || Objects.equals(goal.arguments().get("source"),goal.arguments().get("destination"))))
                 return new Change(Code.REJECTED,null,Reason.REQUEST_INVALID,0);
             var payload=ActivityPayload.initial(goal.capability(),plannedSteps)
-                    .planning(ActivityPayload.ProductionControl.initial(acquisition,additionalSource,originalStock,observedDestination,groupedOriginalPlanks));
+                    .planning(ActivityPayload.ProductionControl.initial(acquisition,additionalSource,originalStock,observedDestination,groupedOriginalPlanks)
+                            .registered(registeredStock));
             return create(id,id,goal,caller,observation,allowance,List.of(),false,0,0,payload);
         } catch(IllegalArgumentException invalid){return new Change(Code.REJECTED,null,Reason.REQUEST_INVALID,0);}
     }

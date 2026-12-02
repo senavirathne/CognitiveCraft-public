@@ -3,6 +3,8 @@ package dev.aivillages.fabric;
 import dev.aivillages.core.kernel.*;
 import dev.aivillages.core.kernel.Contracts.*;
 import dev.aivillages.core.kernel.Outcomes.Reason;
+import dev.aivillages.core.kernel.interaction.InteractionRouting;
+import dev.aivillages.core.kernel.logistics.RecipientResolver;
 import dev.aivillages.core.kernel.runtime.evidence.DepositJournal;
 import dev.aivillages.core.kernel.runtime.evidence.HarvestJournal;
 import dev.aivillages.core.kernel.runtime.evidence.HarvestStoppedSource;
@@ -16,6 +18,8 @@ import dev.aivillages.core.kernel.runtime.activity.ActivityPayload;
 import dev.aivillages.core.kernel.runtime.activity.ActivityRuntime;
 import dev.aivillages.core.kernel.storage.OrganizationMembershipPort;
 import dev.aivillages.core.kernel.storage.StorageAccessPolicy;
+import dev.aivillages.core.kernel.storage.StorageBindingRules.Binding;
+import dev.aivillages.core.kernel.storage.StorageRegistry.Permission;
 import dev.aivillages.core.kernel.storage.StorageMetadataStore;
 import dev.aivillages.core.kernel.storage.StorageRegistry;
 import dev.aivillages.fabric.runtime.evidence.FabricPickupProtocol;
@@ -33,6 +37,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.net.URI;
@@ -41,6 +46,8 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.EnumMap;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
@@ -166,6 +173,10 @@ public final class KernelSession implements AutoCloseable {
             && "true".equalsIgnoreCase(System.getenv().getOrDefault("COGNITIVECRAFT_I00_PRODUCTION","false"));
     private FabricProductionActivities productionActivities;
     private FabricPlayerAssistance playerAssistance;
+    private FabricConversation conversation;
+    static boolean conversationEnabled() {
+        return "true".equalsIgnoreCase(System.getenv().getOrDefault("COGNITIVECRAFT_CONVERSATION", "false"));
+    }
     static boolean nativeAssistanceEnabled() {
         return "true".equalsIgnoreCase(System.getenv().getOrDefault("COGNITIVECRAFT_PLAYER_ASSISTANCE","false"));
     }
@@ -502,6 +513,7 @@ public final class KernelSession implements AutoCloseable {
         prerequisites.tick();
         dispatchGateway.tick();
         stagingTransfers.tick();
+        if (conversation != null) conversation.tick();
         if (executionClockRunning && !server.tickRateManager().isFrozen()) dispatcher.stepNativeLogistics();
         recoveredOwners.step();
         if(activityCheckpoints!=null)activityCheckpoints.step();
@@ -839,10 +851,12 @@ public final class KernelSession implements AutoCloseable {
                 playerAssistance = new FabricPlayerAssistance(worldAccess,jobs,authority,clock,
                         this::storageRegistration,this::caller,this::activitySettled);
             exactRecipeEffects=new FabricActivityRecipeEffects(worldAccess,jobs,loaded.jobHistory(),leases,loaded.exactRecipes(),authority,clock,worker,
-                    (job,source) -> playerAssistance != null && playerAssistance.permitsWithdrawal(job,source));
+                    (job,source) -> playerAssistance != null && playerAssistance.permitsWithdrawal(job,source),
+                    this::registeredProductionCurrent);
             if(exactProductionEnabled && !loaded.exactRecipes().fenced()) {
                 gateway.exactRecipeEffects(exactRecipeEffects);
-                productionActivities=new FabricProductionActivities(server.overworld(),worldAccess,jobs,leases,repository,access,authority,clock,playerAssistance);
+                productionActivities=new FabricProductionActivities(server.overworld(),worldAccess,jobs,leases,repository,access,authority,clock,
+                        playerAssistance,this::registeredProductionCurrent);
                 jobs.activityAdapter(new ActivityRuntime.SemanticAdapter() {
                     public ActivityRuntime.Validation validate(ActivityPayload.Choice c,ActivityPayload.Quantities q,CapabilityRequest r) {
                         return ActivityRuntime.Validation.UNAVAILABLE;
@@ -1212,6 +1226,96 @@ public final class KernelSession implements AutoCloseable {
         if (!storageRegistrationEnabled) throw new IllegalStateException("Storage registration is disabled for this world");
         if (storageRegistration == null) throw new IllegalStateException("Storage metadata is loading or unavailable");
         return storageRegistration;
+    }
+
+    String conversation(ServerPlayer player, String address, String message) {
+        ready();
+        if (!conversationEnabled() || !conversationPlayer(player)) throw new SecurityException("Conversation unavailable");
+        var owner = caller(player);
+        String key = address.strip();
+        boolean kernelOnly = key.toLowerCase(Locale.ROOT).startsWith("kernel:");
+        boolean legacyOnly = key.toLowerCase(Locale.ROOT).startsWith("legacy:");
+        if (kernelOnly || legacyOnly) key = key.substring(7).strip();
+        if (key.isEmpty()) return "Choose an addressed citizen.";
+        String target = key;
+        var addresses = legacyOnly ? List.<CitizenRegistry.Address>of() : conversationAddresses(target, owner).candidates();
+        var legacy = AiVillages.session();
+        var legacyAddresses = legacy == null || kernelOnly ? List.<WorldData.Agent>of() : legacy.agents().stream()
+                .filter(agent -> agent.alive && target.equalsIgnoreCase(agent.name) && legacy.canControl(player, agent)).toList();
+        var route = InteractionRouting.route(addresses.size(), legacyAddresses.size());
+        return InteractionRouting.dispatch(route, () -> {
+            var actor = addresses.getFirst().actor();
+            if (!controls(actor, owner) || !conversationCurrent(player, owner, actor, conversationGeneration(player, actor)))
+                return "Citizen unavailable in your scope.";
+            if (conversation == null) conversation = new FabricConversation(this, clock);
+            return conversation.message(player, owner, actor, message);
+        }, () -> {
+            legacy.chat(player, legacyAddresses.getFirst(), message);
+            return null;
+        });
+    }
+
+    private CitizenRegistry.Addresses conversationAddresses(String address, TrustedContext owner) {
+        UUID id;
+        try { id = UUID.fromString(address); }
+        catch (IllegalArgumentException named) { return citizens.address(address, owner); }
+        return citizens.address(id, owner);
+    }
+
+    UUID conversationWorld() { return loaded.initialState().worldId(); }
+
+    private boolean conversationPlayer(ServerPlayer player) {
+        return server.isSameThread() && player != null && !player.hasDisconnected()
+                && player.isAlive() && !player.isRemoved() && !player.isSpectator()
+                && server.getPlayerList().getPlayer(player.getUUID()) == player;
+    }
+
+    long conversationGeneration(ServerPlayer player, ActorRef actor) {
+        return citizens.query(actor.citizenId(), caller(player)).lifecycle().generation();
+    }
+
+    boolean conversationCurrent(ServerPlayer player, TrustedContext owner, ActorRef actor, long generation) {
+        if (!conversationPlayer(player) || !owner.equals(caller(player)) || !controls(actor, owner) || !citizens.available(actor))
+            return false;
+        var entity = villager(actor);
+        return entity != null && entity.level() == player.level()
+                && citizens.query(actor.citizenId(), owner).lifecycle().generation() == generation;
+    }
+
+    Villager conversationVillager(ServerPlayer player, ActorRef actor) {
+        if (!conversationCurrent(player, caller(player), actor, conversationGeneration(player, actor)))
+            throw new SecurityException("Citizen unavailable in your scope.");
+        return villager(actor);
+    }
+
+    ActorRef conversationActor(ServerPlayer player, String name) {
+        var found = conversationAddresses(name, caller(player));
+        if (found.status() != CitizenRegistry.AddressStatus.FOUND) throw new SecurityException("Choose one available citizen.");
+        var actor = found.candidates().getFirst().actor();
+        conversationVillager(player, actor);
+        return actor;
+    }
+
+    ActorRef conversationRecipient(ServerPlayer player, ActorRef sender, Map<String,Object> body) {
+        var selector = RecipientResolver.Selector.from(body);
+        var actor = switch (selector.kind()) {
+            case ADDRESSED -> sender;
+            case NAMED -> conversationActor(player, selector.label());
+            case EXPLICIT_ID -> conversationActor(player, selector.citizen().toString());
+        };
+        if (actor.equals(sender)) throw new IllegalArgumentException("Choose a separate authorized recipient.");
+        return actor;
+    }
+
+    Jobs.Job conversationJob(ServerPlayer player, ActorRef actor) {
+        var owner = caller(player);
+        var rows = jobs.snapshot().jobs().stream().filter(job -> job.parent() == null && job.origin().equals(owner)
+                && job.responsible().equals(actor) && (job.activity() != null || LogisticsInvocation.of(job.request().request()) != null))
+                .toList();
+        var active = rows.stream().filter(job -> !job.state().terminal()).toList();
+        if (active.size() > 1) throw new IllegalArgumentException("Several activities are active. Choose an exact Job ID.");
+        if (!active.isEmpty()) return active.getFirst();
+        return rows.stream().max(Comparator.comparingLong(job -> job.allowance().deadlineEpochMillis())).orElse(null);
     }
 
     StorageRegistry.Owner storageCitizen(ServerPlayer player, String name) {
@@ -1900,6 +2004,66 @@ public final class KernelSession implements AutoCloseable {
         }
         return submitProduction(new CapabilityRequest(cap,args),owner,player,false,additionalSource);
     }
+    BootstrapController.Submission queueConversationProduction(ServerPlayer player, ActorRef actor,
+            LanguageRequests.StorageProduction goal, Binding source, Binding destination) {
+        var owner = caller(player);
+        var from = productionAddress(source);
+        var to = productionAddress(destination);
+        if (from.equals(to)) throw new IllegalArgumentException("Choose separate original materials and output storage.");
+        var request = new CapabilityRequest(goal.capability(), Map.of("actor", new ActorValue(actor),
+                "amount", new IntValue(goal.quantity()), "source", new ContainerValue(from), "destination", new ContainerValue(to)));
+        var pins = new ActivityPayload.RegisteredStock(productionPin(source), productionPin(destination));
+        if (!registeredProductionCurrent(player, owner, actor, request, pins))
+            return new BootstrapController.Submission(UUID.randomUUID(), false, Reason.AUTHORITY_DENIED);
+        return submitProduction(request, owner, player, false, null, pins);
+    }
+
+    private static ActivityPayload.RegisteredStorage productionPin(Binding binding) {
+        return new ActivityPayload.RegisteredStorage(binding.storage(), binding.generation(), binding.topology().digest());
+    }
+
+    private static ContainerRef productionAddress(Binding binding) {
+        var topology = binding.topology();
+        if (topology.members().size() != 1)
+            throw new IllegalArgumentException("Choose one chest member or barrel supported by this production method.");
+        var pos = topology.members().getFirst();
+        return new ContainerRef(topology.dimension(), pos.x(), pos.y(), pos.z());
+    }
+
+    private boolean registeredProductionCurrent(Jobs.Job job) {
+        var production = job.activity() == null ? null : job.activity().production();
+        if (production == null || production.registeredStock() == null) return true;
+        var owner = job.origin();
+        return registeredProductionCurrent(server.getPlayerList().getPlayer(owner.principal().id()), owner,
+                job.responsible(), job.request().request(), production.registeredStock());
+    }
+
+    private boolean registeredProductionCurrent(ServerPlayer player, TrustedContext owner, ActorRef actor,
+            CapabilityRequest request, ActivityPayload.RegisteredStock pins) {
+        if (!conversationEnabled() || !conversationPlayer(player) || !owner.equals(caller(player))
+                || !controls(actor, owner) || !citizens.available(actor)) return false;
+        var carrier = villager(actor);
+        if (carrier == null || carrier.level() != player.level()) return false;
+        try {
+            var port = storageRegistration().logistics(player, carrier, actor.citizenId(),
+                    Set.of(pins.source().storage(), pins.destination().storage()));
+            var recipe = RecipeProduction.of(request.capability());
+            var source = ((ContainerValue) request.arguments().get("source")).value();
+            var destination = ResourceDelivery.destinationAddress(request);
+            return port.current(() -> productionEndpoint(port, pins.source(), source, Permission.WITHDRAW, recipe.input().id())
+                    && productionEndpoint(port, pins.destination(), destination, Permission.DEPOSIT, recipe.output().id()));
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException unavailable) {
+            return false;
+        }
+    }
+
+    private static boolean productionEndpoint(StorageRegistration.LogisticsAccess port, ActivityPayload.RegisteredStorage pin,
+            ContainerRef address, Permission permission, String item) {
+        var stack = new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(Identifier.parse(item)));
+        var check = port.adapter().check(port.scope(), pin.storage(), permission, stack);
+        return check.eligible() && productionPin(check.binding()).equals(pin) && productionAddress(check.binding()).equals(address);
+    }
+
     private static boolean authorizedGathering(String original) {
         return ProductionLanguage.progressiveAxe(original).isPresent();
     }
@@ -1908,6 +2072,11 @@ public final class KernelSession implements AutoCloseable {
     }
     private BootstrapController.Submission submitProduction(CapabilityRequest request,TrustedContext owner,ServerPlayer player,
                                                             boolean gather,ContainerRef additionalSource) {
+        return submitProduction(request, owner, player, gather, additionalSource, null);
+    }
+
+    private BootstrapController.Submission submitProduction(CapabilityRequest request, TrustedContext owner, ServerPlayer player,
+            boolean gather, ContainerRef additionalSource, ActivityPayload.RegisteredStock registeredStock) {
         UUID id=UUID.randomUUID();
         if(productionActivities==null)return new BootstrapController.Submission(id,false,Reason.UNSUPPORTED_PRIMITIVE);
         if(player==null || player.hasDisconnected() || !player.getUUID().equals(owner.principal().id())
@@ -1936,18 +2105,20 @@ public final class KernelSession implements AutoCloseable {
                 && ((IntValue)request.arguments().get("amount")).value()>32 && !source.equals(destination);
         jobs.tick();
         var change=jobs.createProductionActivity(id,request,owner,observation,OakPlankProduction.executionLimits(clock.millis()).total(),
-                ActivityPayload.MAX_STEPS,acquisition,additionalSource,null,observedDestination,grouped);
+                ActivityPayload.MAX_STEPS,acquisition,additionalSource,null,observedDestination,grouped,registeredStock);
         return new BootstrapController.Submission(id,change.accepted(),change.reason());
     }
     String assistance(ServerPlayer player, UUID root) {
         ready();
         if (playerAssistance == null || productionActivities == null) throw new IllegalStateException("Player assistance unavailable");
+        if (!registeredProductionCurrent(jobs.query(root, caller(player)))) return "Assistance awaiting the original authorized storage";
         return playerAssistance.status(player,root);
     }
 
     String assistanceReply(ServerPlayer player, UUID root, UUID question, long revision) {
         ready();
         if (playerAssistance == null || productionActivities == null) throw new IllegalStateException("Player assistance unavailable");
+        if (!registeredProductionCurrent(jobs.query(root, caller(player)))) return "Assistance awaiting the original authorized storage";
         return playerAssistance.reply(player,root,question,revision,productionActivities);
     }
 

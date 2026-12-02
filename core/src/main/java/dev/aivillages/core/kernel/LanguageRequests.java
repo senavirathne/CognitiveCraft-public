@@ -29,6 +29,49 @@ public final class LanguageRequests {
         }
     }
 
+    private static final java.util.regex.Pattern STORAGE_PRODUCTION = java.util.regex.Pattern.compile(
+            "(?i)(?:please )?make ([0-9]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten) (sticks|crafting tables|(?:oak|birch) planks)(?: (.+))?");
+
+    /** This is an explicit production goal with candidate references, never a model-generated request. */
+    public record StorageProduction(CapabilityId capability, int quantity,
+                                    Map<String,Object> source, Map<String,Object> destination) {}
+
+    public static Optional<StorageProduction> storageProduction(String utterance) {
+        var text = utterance.strip();
+        if (text.endsWith(".")) text = text.substring(0, text.length() - 1);
+        var match = STORAGE_PRODUCTION.matcher(text);
+        if (!match.matches()) return Optional.empty();
+        var numbers = List.of("", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten");
+        int amount = match.group(1).matches("[0-9]+") ? Integer.parseInt(match.group(1)) :
+                numbers.indexOf(match.group(1).toLowerCase(Locale.ROOT));
+        var capability = switch (match.group(2).toLowerCase(Locale.ROOT)) {
+            case "sticks" -> StickProduction.ID;
+            case "crafting tables" -> CraftingTableProduction.ID;
+            case "oak planks" -> OakPlankProduction.ID;
+            case "birch planks" -> BirchPlankProduction.ID;
+            default -> throw new IllegalArgumentException("Unsupported production");
+        };
+        if (amount < 1 || amount > (capability.equals(CraftingTableProduction.ID) ? 4 : 64))
+            throw new IllegalArgumentException("Choose an exact supported quantity.");
+        var selector = new dev.aivillages.core.kernel.interaction.SelectorParser();
+        if (match.group(3) == null)
+            return Optional.of(new StorageProduction(capability, amount, productionStorage(selector, "your materials storage"),
+                    productionStorage(selector, "your output storage")));
+        var parts = dev.aivillages.core.kernel.interaction.SelectorParser.delivery("item " + match.group(3));
+        if (parts == null || !parts.item().equals("item"))
+            throw new IllegalArgumentException("Name the source and destination storage.");
+        return Optional.of(new StorageProduction(capability, amount, productionStorage(selector, parts.source()),
+                productionStorage(selector, parts.destination())));
+    }
+
+    private static Map<String,Object> productionStorage(dev.aivillages.core.kernel.interaction.SelectorParser parser,
+                                                         String reference) {
+        if (!(parser.parse(reference, null) instanceof dev.aivillages.core.kernel.interaction.SelectorParser.Parsed parsed)
+                || !parsed.endpoint().get("kind").equals("STORAGE"))
+            throw new IllegalArgumentException("Choose a registered storage reference.");
+        return parsed.endpoint();
+    }
+
     public enum Action { HARVEST_WHEAT, NAME_CITIZEN, GATHER_OAK_LOGS, MAKE_OAK_PLANKS, MAKE_STICKS, MAKE_WOODEN_AXES, MAKE_CRAFTING_TABLES, GATHER_BIRCH_LOGS, MAKE_BIRCH_PLANKS }
 
     /** Untrusted semantic extraction. Reference provenance is derived independently from raw text. */

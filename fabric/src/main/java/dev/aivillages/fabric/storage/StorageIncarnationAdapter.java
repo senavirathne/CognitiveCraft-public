@@ -23,6 +23,8 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
     private static final int MAX_MARKERS=8192;
     private final ServerLevel level;
     private final UUID world,epoch=UUID.randomUUID();
+    private long selectionRevision;
+    long selectionRevision() { thread(); return selectionRevision; }
     private final Authority authority;
     private StorageRegistry.Snapshot metadata;
     private final Map<BlockPos,Set<UUID>> byPosition=new HashMap<>();
@@ -197,6 +199,7 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
         if (owner != null) {
             owner.observed(be);
             if (be instanceof StorageMarkerAccess a && a.cognitivecraft$loadedFromTag())
+                owner.selectionRevision = Math.incrementExact(owner.selectionRevision);
                 owner.reloadCandidates.addAll(owner.byPosition.getOrDefault(be.getBlockPos(),Set.of()));
         }
     }
@@ -206,7 +209,8 @@ public final class StorageIncarnationAdapter implements AutoCloseable {
         synchronized (OWNERS) { return OWNERS.get(level); }
     }
     private void invalidate(BlockEntity be) {
-        thread();for (UUID id:byPosition.getOrDefault(be.getBlockPos(),Set.of())) { invalidated.put(id,metadata.records().get(id).generation());liveEpochs.put(id,UUID.randomUUID());reloadCandidates.remove(id); }
+        thread(); selectionRevision = Math.incrementExact(selectionRevision);
+        for (UUID id:byPosition.getOrDefault(be.getBlockPos(),Set.of())) { invalidated.put(id,metadata.records().get(id).generation());liveEpochs.put(id,UUID.randomUUID());reloadCandidates.remove(id); }
         var marker=((StorageMarkerAccess)be).cognitivecraft$marker();if (marker!=null) { var positions=seen.get(marker.incarnation());if(positions!=null){positions.remove(be.getBlockPos());if(positions.isEmpty())seen.remove(marker.incarnation());} }
     }
     private void observed(BlockEntity be) {

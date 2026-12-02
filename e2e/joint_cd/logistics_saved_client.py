@@ -1,6 +1,7 @@
 """Collect one original native courier across real server restarts."""
 import argparse
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,6 +25,24 @@ class SavedCourierClient(LogisticsOwnerClient):
             log.write(result.stdout + result.stderr)
         suite.require(result.returncode == 0, "Compose " + " ".join(args) + ": " + result.stderr[-2500:])
         return result
+
+    def conversation_submit(self, player):
+        command = '/aivillage kernel chat Ada deliver four oak logs from "Original source" to "Original destination"'
+        if player != A:
+            raise ValueError("Frozen courier production input belongs to PlayerA")
+        offset = len(self.events(player))
+        self.command(player, command, r"^Checking authorized storage\.$")
+        text = self.wait(lambda: next((row["data"]["text"] for row in self.events(player)[offset:]
+                                      if row["kind"] == "feedback" and row["data"]["text"].startswith(
+                                          "Conversation logistics admitted=true root=")), None),
+                         "Production conversation admitted the original courier")
+        root = re.search(r"root=(" + suite.UUID_PATTERN + ")", text)[1]
+        journal = self.root / "server/game/world/data/cognitivecraft/jobs/v1/state.jsonl"
+        def read_original():
+            if journal.is_file():
+                return next((row for row in suite.completed_jsonl(journal)[1:] if row["id"] == root), None)
+        original = self.wait(read_original, "Original durable courier submission")
+        return root, original["submission"]
 
     def vector(self, state=None):
         state = state or self.snapshot()
@@ -69,8 +88,8 @@ def same_count_edit(h):
     h.action(B, "close-menu")
 
 
-def collect(h, case):
-    h.family = "J04-courier-save-review"
+def collect(h, case, conversation=False):
+    h.family = "J04-CL01-S14" if conversation else "J04-courier-save-review"
     h.fresh(two=True)
     carrier = h.enroll(A, "Ada")
     h.enroll(B, "Bea")
@@ -92,9 +111,13 @@ def collect(h, case):
     h.collect_ticks("common-ticks.json")
     h.capture("before.json")
     proposal = "b0400000-0000-4000-8000-000000000001"
-    root = h.submit(A, "transfer-existing", f'{carrier} {source} {dest} "{ITEM}" 4', proposal)
+    if conversation:
+        root, proposal = h.conversation_submit(A)
+    else:
+        root = h.submit(A, "transfer-existing", f'{carrier} {source} {dest} "{ITEM}" 4', proposal)
     suite.atomic(h.root / "original.json", {"case": case, "proposal": proposal, "root": root, "players": h.players,
-                 "entity": h.entities[A], "citizen": carrier, "storage": [source, dest], "item": ITEM})
+                 "entity": h.entities[A], "citizen": carrier, "storage": [source, dest], "item": ITEM,
+                 "ingress": "conversation" if conversation else "typed"})
     h.command(B, ROOT_COMMAND + "status " + root, suite.DENIED_PATTERN)
     h.wait(lambda: h.vector() == [6, 3, 6], "Native transfer preserved the carrier's original inventory", 75)
     live = h.wait(lambda: (status if (status := h.status(A, root))["state"] == "SUCCEEDED" else None),
@@ -142,13 +165,15 @@ def collect(h, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--conversation", action="store_true")
     args = parser.parse_args()
     for case in CASES:
         h = SavedCourierClient(args.root / case, "compose", None)
         h.project = f"cc-j-{os.getenv('GITHUB_RUN_ID','local')}-{os.getenv('GITHUB_RUN_ATTEMPT','1')}"
-        h.env.update(CC_J01_STORAGE_REGISTRATION="true", CC_J02_NATIVE_LOGISTICS="true")
+        h.env.update(CC_J01_STORAGE_REGISTRATION="true", CC_J02_NATIVE_LOGISTICS="true",
+                     CC_J04_CONVERSATION="true" if args.conversation else "false")
         try:
-            collect(h, case)
+            collect(h, case, args.conversation)
         finally:
             h.finish()
 

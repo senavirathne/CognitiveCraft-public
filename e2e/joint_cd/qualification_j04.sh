@@ -6,7 +6,11 @@ from pathlib import Path
 import json
 import subprocess
 request = json.loads(Path("e2e/joint_cd/verification-request.json").read_bytes())
-assert request["stage"] == "J04" and request["purpose"] == "courier-participant-save-review"
+assert request["stage"] == "J04" and request["purpose"] in {
+    "courier-participant-save-review", "conversation-courier-review"
+}
+plan = json.loads(Path("e2e/joint_cd/j04-plan.json").read_bytes())
+assert [story["id"] for story in plan["stories"]] == [f"S{i:02}" for i in range(1, 21)]
 pin = "da7779eff7616212495fcc3b8475adfdcdb51933"
 assert subprocess.check_output(["git","rev-parse",pin+"^{tree}"]).decode().strip() == "cd3c97016647b0cc9ca7d2f900524947cea614d5"
 subprocess.run(["git","merge-base","--is-ancestor",pin,"HEAD"],check=True)
@@ -39,6 +43,9 @@ docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" \
 docker image inspect cognitivecraft-e2e:java25 > "$J04_ROOT/runtime-image.json"
 export CC_J00_RUNTIME_IMAGE_ID
 CC_J00_RUNTIME_IMAGE_ID=$(docker image inspect --format '{{.Id}}' cognitivecraft-e2e:java25)
-python3 e2e/joint_cd/logistics_saved_client.py --root "$J04_ROOT/courier" 2>&1 | tee "$J04_ROOT/client-run.log"
+cc_courier_mode=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/verification-request.json"))["purpose"])')
+cc_courier_args=()
+if [ "$cc_courier_mode" = "conversation-courier-review" ]; then cc_courier_args=(--conversation); fi
+python3 e2e/joint_cd/logistics_saved_client.py --root "$J04_ROOT/courier" "${cc_courier_args[@]}" 2>&1 | tee "$J04_ROOT/client-run.log"
 python3 e2e/joint_cd/review_courier_saves.py "$J04_ROOT"
 sha256sum --check "$J04_ROOT/release.sha256"

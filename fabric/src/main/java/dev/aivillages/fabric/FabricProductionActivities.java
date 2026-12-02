@@ -25,15 +25,18 @@ final class FabricProductionActivities {
     private final AuthorityPolicy authority;
     private final Clock clock;
     private final FabricPlayerAssistance assistance;
+    private final java.util.function.Predicate<Jobs.Job> registeredStorageCurrent;
     private final ProductionActivityPlanner planner=new ProductionActivityPlanner();
     private final Map<UUID,String> waitingObservations=new HashMap<>();
     private int cursor;
 
     FabricProductionActivities(ServerLevel level,FabricGatewayWorld world,JobLifecycleStore jobs,
                                ResourceLeaseService leases,VersionedSkillRepository repository,
-                               KnowledgeAccessStore access,AuthorityPolicy authority,Clock clock,FabricPlayerAssistance assistance) {
+                               KnowledgeAccessStore access,AuthorityPolicy authority,Clock clock,FabricPlayerAssistance assistance,
+                               java.util.function.Predicate<Jobs.Job> registeredStorageCurrent) {
         this.level=level;this.world=world;this.jobs=jobs;this.leases=leases;this.repository=repository;
         this.access=access;this.authority=authority;this.clock=clock;this.assistance=assistance;
+        this.registeredStorageCurrent=registeredStorageCurrent;
     }
 
     /** Reject known unsupported component inputs before admitting a new simple plank goal. */
@@ -79,6 +82,11 @@ final class FabricProductionActivities {
             var activity=job.activity();
             if(activity==null || activity.production()==null || activity.current()!=null || job.state().terminal()
                     || job.current()!=null && job.current().open() || job.cancellationOutcome()!=null)continue;
+            if (!registeredStorageCurrent.test(job)) {
+                if (job.waitingForAssistance() && clock.millis()>=job.assistance().dialogue().expiresMillis()
+                        && assistance!=null && assistance.tick(job)) return;
+                continue;
+            }
             if (job.waitingForAssistance()) {
                 if (assistance != null && assistance.tick(job)) return;
                 continue;

@@ -1,0 +1,191 @@
+{
+  "schema": 1,
+  "stage": "J04",
+  "specification": "37fbf49e2aec4eddb3c7600217e585a1b349e48f",
+  "case_status": {
+    "J04-U01": "PASS",
+    "J04-CL01": "PASS",
+    "J04-CL02": "PASS"
+  },
+  "unit_class": "dev.aivillages.core.kernel.interaction.InteractionRoutingTest",
+  "junit_tests": [
+    "dispatchesExactlyOneAuthorisedRouteAndClarifiesAmbiguity()",
+    "rejectsInjectedAuthorityExecutableTextAndAChangedAction()"
+  ],
+  "stories": [
+    {
+      "id": "S01",
+      "title": "Ordinary conversation",
+      "input": "Player greets Ada, asks a follow-up and then says forget.",
+      "oracle": "Two turns use only that player's bounded context; forget clears it; zero Job/effect calls.",
+      "seed": 20261028
+    },
+    {
+      "id": "S02",
+      "title": "Exact achievable shortage",
+      "input": "Player asks Ada for a supported craft; authorized stock is short exactly two oak planks.",
+      "oracle": "Ask for exactly two planks in the current permitted storage; root/owner/budget remain unchanged. Unsupported hypothetical production never becomes a supply request.",
+      "seed": 20261029
+    },
+    {
+      "id": "S03",
+      "title": "False or wrong supply",
+      "input": "Player says done, supplies one plank, wrong item, or supplies a different/private chest.",
+      "oracle": "Native re-observation keeps the same root waiting with exact remaining demand; no credit from the statement or foreign stock.",
+      "seed": 20261030
+    },
+    {
+      "id": "S04",
+      "title": "Supply and continue",
+      "input": "Player places the exact two needed planks into the verified chest.",
+      "oracle": "B revalidates supported continuation and A resumes the same root after real supply; no original-goal restatement, budget reset or earlier-work replay.",
+      "seed": 20261031
+    },
+    {
+      "id": "S05",
+      "title": "Honest unsupported explanation",
+      "input": "Player requests a goal requiring an unimplemented physical action.",
+      "oracle": "Explain UNSUPPORTED_EFFECT or NO_SUPPORTED_PRODUCTION_PATH; no fabricated recipe or promise that arbitrary supplied materials fix it.",
+      "seed": 20261032
+    },
+    {
+      "id": "S06",
+      "title": "Point and register",
+      "input": "Player looks at a chest and says Register this as Ada's materials chest, then confirms the summary.",
+      "oracle": "Server selection within real reach <=6 blocks; no typed coordinates; actual incarnation, private ACL and role assignment recorded. Unconfirmed requests have no mutation.",
+      "seed": 20261033
+    },
+    {
+      "id": "S07",
+      "title": "Owned and shared defaults",
+      "input": "Ada's default is a private chest; Bob's food default is an explicitly shared barrel.",
+      "oracle": "Resolve stable beneficiary/role assignments with independent owner/ACL; missing default or namesake clarifies; no silent nearest fallback.",
+      "seed": 20261034
+    },
+    {
+      "id": "S08",
+      "title": "Public deposit without disclosure",
+      "input": "A public donation barrel allows deposit; a private warehouse is nearby.",
+      "oracle": "Only explicit discoverable public choices appear; deposit-only cannot inspect or withdraw; unregistered storage never becomes public.",
+      "seed": 20261035
+    },
+    {
+      "id": "S09",
+      "title": "Rename and replace",
+      "input": "Player renames a chest, then later breaks it and puts another chest at the same coordinate.",
+      "oracle": "Rename preserves storage UUID; replacement invalidates the binding and cannot inherit old ACL/role access before authorized rebind.",
+      "seed": 20261036
+    },
+    {
+      "id": "S10",
+      "title": "Double chest change",
+      "input": "A registered chest is paired, split, unloaded and reloaded.",
+      "oracle": "Lid opening preserves identity; pair/split invalidates topology and requires rebind; incomplete/unloaded half is UNKNOWN.",
+      "seed": 20261037
+    },
+    {
+      "id": "S11",
+      "title": "Come here",
+      "input": "Player requests come here and then walks away.",
+      "oracle": "Villager reaches the original server-captured location within 1.5 blocks and finite limits, or reports a measured blocker; no teleport.",
+      "seed": 20261038
+    },
+    {
+      "id": "S12",
+      "title": "Follow and stop",
+      "input": "Player walks around obstacles with Ada following, then stops/disconnects.",
+      "oracle": "2–4-block target band, repath >=10 ticks, <=1200 ticks/128 blocks; stop next server control tick; disconnected target stops movement then bounded pause.",
+      "seed": 20261039
+    },
+    {
+      "id": "S13",
+      "title": "Go to named storage",
+      "input": "Player asks Ada to go to Village Supply Chest.",
+      "oracle": "Resolve an authorized registered storage and current safe interaction position; another unsupported landmark clarifies.",
+      "seed": 20261040
+    },
+    {
+      "id": "S14",
+      "title": "Chest courier",
+      "input": "Player sends four existing logs from A to B; A=10, carrier already=3, B=2.",
+      "oracle": "Actual final A=6, carrier=3, B=6 for the same ItemKey; sum=15. Old carrier stock is not delivery credit. J additionally proves original effect settlement.",
+      "seed": 20261041
+    },
+    {
+      "id": "S15",
+      "title": "Villager handoff",
+      "input": "Ada carries nine logs and is asked to hand four to Bob, who has one.",
+      "oracle": "Actual Ada=5, Bob=5; Bob's stable citizen/entity identity unchanged, reach<=2.5 blocks, no dropped-item substitute.",
+      "seed": 20261042
+    },
+    {
+      "id": "S16",
+      "title": "Contention and cancel",
+      "input": "Two couriers target the last stack; player cancels one after withdrawal.",
+      "oracle": "A serializes actor/resource authority; no double debit/credit; cancel stops new effects and preserves visible in-flight custody under original root.",
+      "seed": 20261043
+    },
+    {
+      "id": "S17",
+      "title": "Restart during delivery",
+      "input": "Server stops between withdrawal, movement and deposit or during recipient save.",
+      "oracle": "Every witnessed cut is causally classified; unknown participant saves fence replay, residual cargo/loss is explicit, no phantom restoration.",
+      "seed": 20261044
+    },
+    {
+      "id": "S18",
+      "title": "Restart while waiting",
+      "input": "Server restarts while Ada waits for player-supplied material.",
+      "oracle": "A restores same root/question with current recovery generation, original owner/deadline/used-budget floor; no duplicate prompt/effect; new authentic reply is revalidated.",
+      "seed": 20261045
+    },
+    {
+      "id": "S19",
+      "title": "Provider offline and hostile text",
+      "input": "Model is offline or a chest name contains instructions and another player's question token.",
+      "oracle": "Deterministic fallback, no authority inference/private label leakage, bounded retry/cost, safe cancel/status remain available.",
+      "seed": 20261046
+    },
+    {
+      "id": "S20",
+      "title": "Supported storage only",
+      "input": "Player selects a barrel, trapped chest, shulker item, hopper or modded inventory.",
+      "oracle": "Only separately qualified normal chest/barrel adapters activate; every unsupported category has explicit disposition before any withdrawal.",
+      "seed": 20261047
+    }
+  ],
+  "privacy": [
+    "two authenticated principals",
+    "duplicate addresses require explicit selection",
+    "quoted hostile labels remain labels",
+    "unknown and private references are indistinguishable",
+    "offline deterministic status, stop and confirmation",
+    "foreign and stale assistance replies leave original root unchanged"
+  ],
+  "courier": {
+    "item": "minecraft:oak_log",
+    "source": [
+      2,
+      201,
+      8
+    ],
+    "destination": [
+      15,
+      201,
+      8
+    ],
+    "before": [
+      10,
+      3,
+      2
+    ],
+    "after": [
+      6,
+      3,
+      6
+    ],
+    "credited": 4,
+    "participants": 3,
+    "equal_count_edit": "REFUSED_EXPECTED"
+  }
+}

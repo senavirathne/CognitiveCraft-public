@@ -24,6 +24,12 @@ import dev.aivillages.core.kernel.storage.StorageRegistry.Record;
 import dev.aivillages.core.kernel.storage.StorageRegistry.Role;
 import dev.aivillages.core.kernel.storage.StorageRegistry.RoleKey;
 import dev.aivillages.core.kernel.storage.StorageVisibility;
+import dev.aivillages.core.kernel.storage.StorageResolution;
+import dev.aivillages.core.kernel.storage.StorageResolver;
+import dev.aivillages.core.kernel.storage.contract.StorageCodec;
+import java.util.ArrayList;
+import java.util.Iterator;
+import net.minecraft.world.item.ItemStack;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -125,6 +131,13 @@ public final class StorageRegistration implements AutoCloseable {
     }
 
     public String propose(ServerPlayer player, Type type, String label, Owner beneficiary, Role role, boolean assignOwnerRole) {
+        return offerRegistration(player, type, label, beneficiary, role, assignOwnerRole).text();
+    }
+
+    public record RegistrationOffer(UUID id, String text) {}
+
+    public RegistrationOffer offerRegistration(ServerPlayer player, Type type, String label, Owner beneficiary, Role role,
+                                                boolean assignOwnerRole) {
         var actor = actor(player);
         Owner owner = beneficiary == null ? new Owner(OwnerKind.PLAYER, actor.caller().principal()) : beneficiary;
         if (!controls.test(actor.scope(), owner)) throw new SecurityException("Storage owner control required");
@@ -146,7 +159,7 @@ public final class StorageRegistration implements AutoCloseable {
         if (checked.disposition() == REFRESH_REQUIRED) {
             if (!current.adapter().equals(offer.adapter()))
                 throw new SecurityException("Storage selection expired and the type changed. Select again.");
-            return "Storage selection expired. " + offer(actor, offer.draft(), current);
+            return "Storage selection expired. " + offer(actor, offer.draft(), current).text();
         }
         if (!offer.target().matches(current)) throw new SecurityException("Storage selection changed. Select again.");
         // Both checks use the current authenticated caller. The display token never enters the metadata journal.
@@ -198,6 +211,223 @@ public final class StorageRegistration implements AutoCloseable {
                         : reg.grant(caller, snapshot.revision(), storage, row.revision(), new Grant(subject, permissions)));
     }
 
+    /** The current server ray and native incarnation, scoped to this connection. */
+    public final class ConversationSelection {
+        private final Actor actor;
+        private final StorageSelection selection;
+        private final UUID storage;
+        private final UUID id = UUID.randomUUID();
+
+        private ConversationSelection(Actor actor) {
+            this.actor = actor;
+            var identities = adapter(actor.player().level());
+            identities.updateMetadata(store.snapshot());
+            selection = StorageSelection.capture(actor.player(), identities);
+            storage = identities.registeredAt(selection.selected());
+        }
+
+        public UUID id() { return id; }
+
+        public String containerType() {
+            return selection.adapter().equals(StorageBindingRules.BARREL) ? "BARREL" : "CHEST";
+        }
+
+        private boolean matches(Actor caller, Object token) {
+            if (!id.toString().equals(token) || caller.player() != actor.player() || !caller.scope().equals(actor.scope())) return false;
+            try {
+                return current(actor) && selection.matches(StorageSelection.capture(actor.player(), adapter(selection.level())));
+            } catch (SecurityException | IllegalStateException | IllegalArgumentException unavailable) {
+                return false;
+            }
+        }
+    }
+
+    public ConversationSelection conversationSelection(ServerPlayer player) { return new ConversationSelection(actor(player)); }
+
+    /** Internal resolver result. Labels and storage IDs are never enumerated to an unauthorized principal. */
+    public record ConversationEndpoint(Record record, Binding binding) {
+        public UUID storage() { return binding.storage(); }
+    }
+
+    public final class ConversationQuery {
+        private final Actor caller;
+        private final Villager carrier;
+        private final UUID citizen;
+        private final Permission permission;
+        private final ItemStack item;
+        private final boolean admin;
+        private final ConversationSelection selection;
+        private final Map<String,Object> selector;
+        private final StorageRegistry.Snapshot snapshot;
+        private final StorageIncarnationAdapter identities;
+        private final long topologyRevision;
+        private final long expires;
+        private final double anchorX, anchorY, anchorZ;
+        private final Iterator<Record> rows;
+        private long lastTick = -1;
+        private int inspected, matches;
+        private double bestDistance;
+        private ConversationEndpoint best;
+        private boolean finished;
+
+        private ConversationQuery(ServerPlayer player, Villager carrier, UUID citizen, Map<String,Object> endpoint,
+                Permission permission, ItemStack item, boolean admin, ConversationSelection selection,
+                Function<String,UUID> ownerAddress) {
+            caller = actor(player);
+            this.carrier = carrier;
+            this.citizen = citizen;
+            this.permission = permission;
+            this.item = item.copy();
+            this.admin = admin;
+            this.selection = selection;
+            if (!"STORAGE".equals(endpoint.get("kind"))) throw new IllegalArgumentException("Choose a registered storage.");
+            selector = StorageCodec.selector(object(endpoint.get("selector"))).body();
+            var kind = (String) selector.get("kind");
+            snapshot = store.snapshot();
+            identities = adapter(player.level());
+            identities.updateMetadata(snapshot);
+            topologyRevision = identities.selectionRevision();
+            expires = Math.addExact(player.level().getGameTime(), 40);
+            var anchor = "ACTOR".equals(selector.get("anchor")) ? carrier.position() : player.position();
+            anchorX = anchor.x;
+            anchorY = anchor.y;
+            anchorZ = anchor.z;
+            if (kind.equals("SELECTED")) {
+                if (selection == null || !selection.matches(caller, selector.get("selection_id")))
+                    throw new SecurityException("Storage selection unavailable");
+                rows = one(selection.storage);
+            } else if (kind.equals("OWNER_ROLE") || kind.equals("DEFAULT")) {
+                var owner = dev.aivillages.core.kernel.logistics.RecipientResolver.Selector.from(object(selector.get("owner")));
+                UUID beneficiary = switch (owner.kind()) {
+                    case ADDRESSED -> citizen;
+                    case NAMED -> ownerAddress.apply(owner.label());
+                    case EXPLICIT_ID -> ownerAddress.apply(owner.citizen().toString());
+                };
+                var role = kind.equals("DEFAULT") ? Role.DEFAULT : Role.valueOf((String)selector.get("role"));
+                var assignment = snapshot.assignments().get(new RoleKey(new Owner(OwnerKind.CITIZEN, beneficiary), role));
+                if (assignment == null || !snapshot.records().containsKey(assignment.storage())
+                        || snapshot.records().get(assignment.storage()).generation() != assignment.storageGeneration())
+                    throw new IllegalArgumentException("Select an assigned storage for this role.");
+                rows = one(assignment.storage());
+            } else {
+                rows = snapshot.records().values().iterator();
+            }
+        }
+
+        private Iterator<Record> one(UUID id) {
+            var record = id == null ? null : snapshot.records().get(id);
+            return (record == null ? List.<Record>of() : List.of(record)).iterator();
+        }
+
+        /** Per-tick D inspection limit. Label matches are considered only after scoped native eligibility. */
+        public ConversationEndpoint step() {
+            if (finished) return best;
+            long now = caller.player().level().getGameTime();
+            if (now == lastTick) return null;
+            lastTick = now;
+            if (now >= expires || !current(caller) || snapshot != store.snapshot()
+                    || identities.selectionRevision() != topologyRevision || carrier.level() != caller.player().level())
+                throw new IllegalStateException("Storage observation changed. Try again.");
+            if ("SELECTED".equals(selector.get("kind")) && !selection.matches(caller, selector.get("selection_id")))
+                throw new IllegalStateException("Storage selection changed. Select again.");
+            for (int i = 0; i < StorageResolver.PER_TICK && rows.hasNext(); i++) {
+                if (inspected++ >= StorageResolver.MAX_INSPECTED) throw new IllegalStateException("Storage observation incomplete.");
+                var row = rows.next();
+                if (!candidate(row)) continue;
+                var binding = conversationBinding(caller.player(), carrier, citizen, row, permission, item, admin);
+                if (binding == null || !withinBounds(binding)) continue;
+                if (++matches > StorageResolver.MAX_CANDIDATES || matches > 1 && !"NEAREST_PUBLIC".equals(selector.get("kind")))
+                    throw new IllegalArgumentException("Choose one authorized storage.");
+                var member = binding.topology().members().getFirst();
+                double dx = member.x() + .5 - anchorX;
+                double dy = member.y() + .5 - anchorY;
+                double dz = member.z() + .5 - anchorZ;
+                double distance = dx * dx + dy * dy + dz * dz;
+                var resolved = new ConversationEndpoint(row, binding);
+                if (best == null || distance < bestDistance || distance == bestDistance && compare(resolved, best) < 0) {
+                    best = resolved;
+                    bestDistance = distance;
+                }
+            }
+            if (rows.hasNext()) return null;
+            if (best == null) throw new SecurityException("Authorized storage unavailable.");
+            requireCurrent(caller.player(), carrier, citizen, best, permission, item, admin);
+            finished = true;
+            return best;
+        }
+
+        private boolean withinBounds(Binding binding) {
+            return binding.topology().members().stream().allMatch(m -> {
+                double dx = m.x() + .5 - anchorX;
+                double dz = m.z() + .5 - anchorZ;
+                return Math.abs(m.y() + .5 - anchorY) <= 4 && dx * dx + dz * dz <= 256;
+            });
+        }
+
+        private boolean candidate(Record row) {
+            if (row.state() != StorageRegistry.State.ACTIVE
+                    || switch ((String) selector.get("container_type")) {
+                        case "CHEST" -> row.adapterId().equals(StorageBindingRules.BARREL);
+                        case "BARREL" -> !row.adapterId().equals(StorageBindingRules.BARREL);
+                        default -> false;
+                    }) return false;
+            if ("NAMED".equals(selector.get("kind")))
+                return StorageResolution.labelKey(row.label()).equals(StorageResolution.labelKey((String) selector.get("label")));
+            return !"NEAREST_PUBLIC".equals(selector.get("kind")) || row.acl().stream().anyMatch(
+                    g -> g.subject().kind() == OwnerKind.PUBLIC && g.permissions().contains(permission));
+        }
+    }
+
+    private static int compare(ConversationEndpoint a, ConversationEndpoint b) {
+        var x = a.binding().topology().members().getFirst();
+        var y = b.binding().topology().members().getFirst();
+        int order = Integer.compare(x.x(), y.x());
+        if (order == 0) order = Integer.compare(x.y(), y.y());
+        if (order == 0) order = Integer.compare(x.z(), y.z());
+        return order == 0 ? a.storage().toString().compareTo(b.storage().toString()) : order;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String,Object> object(Object value) { return (Map<String,Object>) value; }
+
+    public ConversationQuery conversationQuery(ServerPlayer player, Villager carrier, UUID citizen, Map<String,Object> endpoint,
+            Permission permission, ItemStack item, boolean admin, ConversationSelection selection, Function<String,UUID> ownerAddress) {
+        return new ConversationQuery(player, carrier, citizen, endpoint, permission, item, admin, selection, ownerAddress);
+    }
+
+    private Binding conversationBinding(ServerPlayer player, Villager carrier, UUID citizen, Record row,
+                                          Permission operation, ItemStack item, boolean admin) {
+        try {
+            var access = logistics(player, carrier, citizen, Set.of(row.id()));
+            if (admin) {
+                return controls.test(access.caller.scope(), row.owner()) && live(access.caller, row)
+                        ? access.savedEndpoint(row.id(), row.generation()) : null;
+            }
+            var check = access.current(() -> access.adapter().check(access.scope(), row.id(), operation, item));
+            return check.eligible() ? check.binding() : null;
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException unavailable) {
+            return null;
+        }
+    }
+
+    public void requireCurrent(ServerPlayer player, Villager carrier, UUID citizen, ConversationEndpoint target,
+                               Permission permission, ItemStack item, boolean admin) {
+        var row = store.snapshot().records().get(target.storage());
+        var fresh = row == null ? null : conversationBinding(player, carrier, citizen, row, permission, item, admin);
+        if (fresh == null || !StorageBindingRules.currentEndpoint(target.binding(), fresh) ||
+                admin && !target.record().equals(row)) throw new SecurityException("Storage reference is out of date.");
+    }
+
+    public String publicAccess(ServerPlayer player, UUID storage, Set<Permission> permissions, Consumer<String> result) {
+        var requested = Set.copyOf(permissions);
+        if (!SHAREABLE.containsAll(requested)) throw new IllegalArgumentException("Public storage operation");
+        return mutate(player, storage, Action.GRANT, null, result, (registry, caller, snapshot, row) -> {
+            var grants = new ArrayList<>(row.acl().stream().filter(g -> g.subject().kind() != OwnerKind.PUBLIC).toList());
+            if (!requested.isEmpty()) grants.add(new Grant(new Owner(OwnerKind.PUBLIC, null), requested));
+            return registry.updateAcl(caller, snapshot.revision(), storage, row.revision(), grants);
+        });
+    }
+
     @FunctionalInterface
     private interface Mutation {
         CompletionStage<StorageMetadataStore.Ack> apply(StorageRegistry registry, Caller caller,
@@ -214,7 +444,7 @@ public final class StorageRegistration implements AutoCloseable {
                 || beneficiary != null && !controls.test(actor.scope(), beneficiary)) {
             throw new SecurityException("Storage unavailable");
         }
-        var registry = registry(actor, (requested, current) -> requested == action
+        var registry = registry(actor, (requested, current) -> (requested == action || action == Action.GRANT && requested == Action.REVOKE)
                 && row.equals(current) && live(actor, current));
         begin(() -> mutation.apply(registry, actor.caller(), snapshot, row).thenApply(ack ->
                 ack.status() == ACKNOWLEDGED
@@ -223,11 +453,11 @@ public final class StorageRegistration implements AutoCloseable {
         return "Storage " + action.name() + " pending";
     }
 
-    private String offer(Actor actor, StorageRegistrationConfirmation.Draft draft, StorageSelection selection) {
+    private RegistrationOffer offer(Actor actor, StorageRegistrationConfirmation.Draft draft, StorageSelection selection) {
         var offer = confirmations.offer(actor.scope(), draft, selection, selection.adapter(), tick());
         // Validates the internal representation with D's frozen codec. Only the public summary and ID leave the server.
         selection.witness(offer, epoch);
-        return offer.summary();
+        return new RegistrationOffer(offer.id(), offer.summary());
     }
 
     private StorageSelection selectable(Actor actor, StorageRegistrationConfirmation.Draft draft) {

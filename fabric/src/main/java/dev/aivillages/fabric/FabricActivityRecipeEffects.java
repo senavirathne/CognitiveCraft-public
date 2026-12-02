@@ -60,6 +60,7 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
     private final NativeRecipeJournal journal;
     private final AuthorityPolicy authority;
     private final BiPredicate<Jobs.Job,ContainerRef> assistedWithdrawal;
+    private final java.util.function.Predicate<Jobs.Job> registeredStorageCurrent;
     private final Clock clock;
     private final Executor writer;
     private final FabricRecipeParticipants participants;
@@ -132,12 +133,14 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
 
     FabricActivityRecipeEffects(FabricGatewayWorld world,JobLifecycleStore jobs,JobHistory history,ResourceLeaseService leases,
                                 NativeRecipeJournal journal,AuthorityPolicy authority,Clock clock,Executor writer,
-                                BiPredicate<Jobs.Job,ContainerRef> assistedWithdrawal) {
+                                BiPredicate<Jobs.Job,ContainerRef> assistedWithdrawal,
+                                java.util.function.Predicate<Jobs.Job> registeredStorageCurrent) {
         this.world=Objects.requireNonNull(world); this.jobs=Objects.requireNonNull(jobs); this.history=history;
         this.leases=Objects.requireNonNull(leases);
         this.journal=Objects.requireNonNull(journal); this.authority=Objects.requireNonNull(authority);
         this.clock=Objects.requireNonNull(clock); this.writer=Objects.requireNonNull(writer);
         this.assistedWithdrawal=Objects.requireNonNull(assistedWithdrawal);
+        this.registeredStorageCurrent=Objects.requireNonNull(registeredStorageCurrent);
         participants=new FabricRecipeParticipants(world);
         blocks=new FabricPlacementParticipant(world.level());
     }
@@ -156,6 +159,7 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
             var correlation=new RunCorrelation(id,method,null);
             var current=new JobLeaseOwners(jobs,clock).execution(bound,correlation);
             if(!LiveAttemptAuthority.unchanged(job,current) || !id.equals(job.current().id()))return Reason.STALE_OBSERVATION;
+            if(!registeredStorageCurrent.test(job))return Reason.AUTHORITY_DENIED;
             var step=job.activity().current();
             if(!durable(step) || !step.artifact().equals(method) || !id.equals(step.attempt()))return Reason.REQUEST_INVALID;
             var exact=step.exactChoice()?ActivityRecipeEvidence.exactInvocation(job,bound,step.choice(),step.quantities()):null;
@@ -762,7 +766,7 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
                     || job.activity().current()==null || !job.activity().current().id().equals(run.step)
                     || !job.current().id().equals(run.attempt) || jobs.stopPending(job.id(),job.generation(),job.origin())
                     || clock.millis()>job.current().allowance().deadlineEpochMillis()
-                    || !world.holds(run.actor,run.attempt))return null;
+                    || !world.holds(run.actor,run.attempt) || !registeredStorageCurrent.test(job))return null;
             return job;
         }catch(SecurityException revoked){return null;}
     }

@@ -129,7 +129,11 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             from = endpoint(port, source, Permission.WITHDRAW, probe);
             to = endpoint(port, destination, Permission.DEPOSIT, probe);
         }
-        var point = mode == Mode.COME ? new LogisticsInvocation.Target(Math.round(player.getX() * 1000),
+        if (mode == Mode.COME && destination != null) {
+            var port = access(player, sender, citizen, null, destination);
+            to = endpoint(port, destination, Permission.INSPECT, new ItemStack(net.minecraft.world.item.Items.STONE));
+        }
+        var point = mode == Mode.COME && to == null ? new LogisticsInvocation.Target(Math.round(player.getX() * 1000),
                 Math.round(player.getY() * 1000), Math.round(player.getZ() * 1000)) : null;
         var invocation = new LogisticsInvocation(mode, actor.lifecycle().generation(), ticks, point, from, to,
                 target == null ? null : target.actor(), target == null ? 0 : target.lifecycle().generation(), item, key);
@@ -399,7 +403,17 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             lastAccounted = level.getGameTime() - 1;
             feet = currentFeet();
             switch (invocation.mode()) {
-                case COME -> route = navigation().comeCaptured(actor, invocation.captured().point(actor.dimension()));
+                case COME -> {
+                    if (invocation.destination() == null) {
+                        route = navigation().comeCaptured(actor, invocation.captured().point(actor.dimension()));
+                    } else {
+                        storage = access(player, sender, actor.citizen(), null, id(invocation.destination()));
+                        probe = new ItemStack(net.minecraft.world.item.Items.STONE);
+                        destination = bind(invocation.destination(), Permission.INSPECT);
+                        route = storage.current(() -> navigation().registeredStorage(actor, storage.scope(), destination,
+                                Permission.INSPECT, storage.adapter()));
+                    }
+                }
                 case FOLLOW -> follow = new FollowObservationAdapter(level, sender, (requested, tick) ->
                         new FollowObservationAdapter.Control(actor, carrierCurrent(), false, deadline, remainingTravel()),
                         this::authenticated).start(permit.step(), actor, player);

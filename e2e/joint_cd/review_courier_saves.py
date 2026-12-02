@@ -148,14 +148,24 @@ def profile(root, name):
         actual = "REFUSED_EXPECTED"
     events = json_lines(root/"supervisor.jsonl")
     requests = [e["data"] for e in events if e["kind"] == "command"]
-    require(sum(x["text"].startswith("/aivillage kernel logistics transfer-existing ") and x["player"] == "PlayerA"
-                for x in requests) == 1, "Missing or replayed original connected submission")
+    conversational = ids.get("ingress", "typed") == "conversation"
+    production = '/aivillage kernel chat Ada deliver four oak logs from "Original source" to "Original destination"'
+    def original_input(row):
+        return row["text"] == production if conversational else row["text"].startswith(
+            "/aivillage kernel logistics transfer-existing ")
+    require(sum(original_input(x) and x["player"] == "PlayerA" for x in requests) == 1,
+            "Missing or replayed original connected submission")
+    if conversational:
+        require(not any(x["text"].startswith("/aivillage kernel logistics transfer-existing ") for x in requests)
+                and orig["request"]["request"]["arguments"]["logistics"]["mode"] == "TRANSFER_EXISTING",
+                "Production conversation used a typed substitute or changed the original action")
     foreign = [x for x in requests if x["player"] == "PlayerB" and x["text"] == "/aivillage kernel logistics status "+ids["root"]]
     require(len(foreign) == 2, "Missing independently connected foreign-principal controls")
     require(sum(e["kind"] == "process-stop-witness" and e["data"]["component"] == "server" for e in events)
             >= (3 if actual == "PASS" else 2), "No witnessed native saves and process exits")
     return {"result":actual,"original_root":ids["root"],"original_attempt":orig["id"],"credited":latest["credited"],
-            "native_stock":[6,3,6],"participants":len(witnesses),"controls":len(foreign)}
+            "native_stock":[6,3,6],"participants":len(witnesses),"controls":len(foreign),
+            "ingress":ids.get("ingress", "typed")}
 
 
 def main(root):
@@ -167,7 +177,10 @@ def main(root):
             "Missing or failing module verification")
     require(sum("savedSettlementCreditsTheOriginalJobAfterAcknowledgementOnce" in c.get("name", "")
                 for c in java["core"]) == 1, "Missing saved settlement test")
-    report = {"purpose":"courier-participant-save-review","source":text("rev-parse","HEAD"),"tree":text("rev-parse","HEAD^{tree}"),
+    request = read(ROOT/"e2e/joint_cd/verification-request.json")
+    require(all(row["ingress"] == ("conversation" if request["purpose"] != "courier-participant-save-review" else "typed")
+                for row in results.values()), "Courier ingress differs from the frozen candidate request")
+    report = {"purpose":request["purpose"],"source":text("rev-parse","HEAD"),"tree":text("rev-parse","HEAD^{tree}"),
               "jar_sha256":path_hash(ROOT/"fabric/build/libs/ai-villages-0.1.0.jar"),"native_cases":results,
               "module_tests":{k:len(v) for k,v in java.items()},"j04_full_stage":"NOT_QUALIFIED"}
     (root/"courier-review.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")

@@ -107,6 +107,8 @@ public final class ActivityCodec {
             row.put("additionalSource",Map.of("dimension",source.dimension(),"x",source.x(),"y",source.y(),"z",source.z()));
         }
         if(p.originalStock()!=null)row.put("originalStock",p.originalStock().name());
+        if (p.registeredStock() != null) row.put("registeredStock", Map.of("version", 1L,
+                "source", registeredStorage(p.registeredStock().source()), "destination", registeredStorage(p.registeredStock().destination())));
         if(p.observedDestination())row.put("observedDestination",true);
         if(p.groupedOriginalPlanks())row.put("groupedOriginalPlanks",true);
         if(p.plan()!=null) {
@@ -128,9 +130,17 @@ public final class ActivityCodec {
         }
         return row;
     }
+    private static Map<String,Object> registeredStorage(ActivityPayload.RegisteredStorage pin) {
+        return Map.of("storage", pin.storage().toString(), "generation", pin.generation(), "topology", pin.topology());
+    }
+    private static ActivityPayload.RegisteredStorage registeredStorage(Object raw) {
+        var row = object(raw);
+        exact(row, "storage", "generation", "topology");
+        return new ActivityPayload.RegisteredStorage(id(row,"storage"), number(row,"generation","$"), string(row,"topology","$"));
+    }
     private static ProductionControl production(Map<String,Object> row)throws StrictJson.Invalid {
         fields(row,Set.of("decisions","blocker","checkAt"),Set.of("acquisition","memory","plan","covered","additionalSource","originalStock",
-                "observedDestination","groupedOriginalPlanks"));
+                "observedDestination","groupedOriginalPlanks","registeredStock"));
         Cuboid area=null;
         if(row.containsKey("acquisition")) {
             var a=object(row.get("acquisition"));exact(a,"dimension","minX","minY","minZ","maxX","maxY","maxZ");
@@ -168,7 +178,15 @@ public final class ActivityCodec {
         if(row.containsKey("groupedOriginalPlanks") && !Boolean.TRUE.equals(row.get("groupedOriginalPlanks")))
             throw new IllegalArgumentException("Expected explicit plank grouping");
         return new ProductionControl(area,integer(row,"decisions"),memory,string(row,"blocker","$"),number(row,"checkAt","$"),
-                plan,covered,additional,originalStock,row.containsKey("observedDestination"),row.containsKey("groupedOriginalPlanks"));
+                plan,covered,additional,originalStock,row.containsKey("observedDestination"),row.containsKey("groupedOriginalPlanks"),
+                registeredStock(row.get("registeredStock")));
+    }
+    private static ActivityPayload.RegisteredStock registeredStock(Object raw) {
+        if (raw == null) return null;
+        var row = object(raw);
+        exact(row, "version", "source", "destination");
+        if (number(row,"version","$") != 1) throw new IllegalArgumentException("Unknown registered stock version");
+        return new ActivityPayload.RegisteredStock(registeredStorage(row.get("source")), registeredStorage(row.get("destination")));
     }
     private static int integer(Map<String,Object> row,String name){return Math.toIntExact(number(row,name,"$"));}
     private static List<String> chunks(String text) {

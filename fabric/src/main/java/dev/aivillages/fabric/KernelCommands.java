@@ -79,6 +79,15 @@ final class KernelCommands {
         kernel.then(storageCommands());
         if (KernelSession.nativeLogisticsEnabled()) kernel.then(logisticsCommands());
         if (KernelSession.nativeAssistanceEnabled()) kernel.then(assistanceCommands());
+        if (KernelSession.conversationEnabled()) {
+            kernel.then(literal("chat").then(argument("chat-citizen", StringArgumentType.string())
+                    .then(argument("chat-message", StringArgumentType.greedyString()).executes(c -> safe(c, (ctx, session) -> {
+                        String reply = session.conversation(ctx.getSource().getPlayerOrException(),
+                                StringArgumentType.getString(ctx, "chat-citizen"), StringArgumentType.getString(ctx, "chat-message"));
+                        if (reply != null) tell(ctx, reply);
+                        return 1;
+                    })))));
+        }
         kernel.then(literal("activities").executes(c -> safe(c, (ctx, session) -> {
             tell(ctx, "activities=" + session.activities(ctx.getSource().getPlayerOrException(), 0, 4)); return 1;
         })).then(argument("offset", IntegerArgumentType.integer(0,JobHistory.JOBS+64)).executes(c -> safe(c, (ctx, session) -> {

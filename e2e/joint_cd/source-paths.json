@@ -146,5 +146,42 @@
       "fabric/src/main/java/dev/aivillages/fabric/storage/StorageRegistration.java",
       "fabric/src/main/java/dev/aivillages/fabric/storage/MinecraftStorageAdapter.java"
     ]
+  },
+  "J04": {
+    "Authenticated conversation and scoped context": [
+      "fabric/src/main/java/dev/aivillages/fabric/KernelCommands.java",
+      "fabric/src/main/java/dev/aivillages/fabric/KernelSession.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricConversation.java",
+      "core/src/main/java/dev/aivillages/core/kernel/interaction/InteractionRouting.java",
+      "core/src/main/java/dev/aivillages/core/kernel/interaction/IntentParser.java",
+      "core/src/main/java/dev/aivillages/core/kernel/interaction/ConversationContext.java",
+      "core/src/main/java/dev/aivillages/core/kernel/interaction/CandidateValidator.java"
+    ],
+    "A original Job and participant-save ownership": [
+      "core/src/main/java/dev/aivillages/core/kernel/JobLifecycleStore.java",
+      "core/src/main/java/dev/aivillages/core/kernel/LogisticsRuntimeAdapter.java",
+      "core/src/main/java/dev/aivillages/core/kernel/LogisticsInvocation.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsSavedEvidence.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java",
+      "core/src/main/java/dev/aivillages/core/kernel/runtime/activity/ActivityPayload.java",
+      "core/src/main/java/dev/aivillages/core/kernel/runtime/activity/ActivityCodec.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricActivityRecipeEffects.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricProductionActivities.java"
+    ],
+    "Existing I00 planner and D registration, permission and identity": [
+      "core/src/main/java/dev/aivillages/core/kernel/LanguageRequests.java",
+      "core/src/main/java/dev/aivillages/core/kernel/RecipeProduction.java",
+      "fabric/src/main/java/dev/aivillages/fabric/storage/StorageRegistration.java",
+      "fabric/src/main/java/dev/aivillages/fabric/storage/StorageIncarnationAdapter.java",
+      "core/src/main/java/dev/aivillages/core/kernel/storage/StorageAccessPolicy.java",
+      "core/src/main/java/dev/aivillages/core/kernel/storage/StorageBindingRules.java",
+      "core/src/main/java/dev/aivillages/core/kernel/storage/contract/StorageCodec.java"
+    ],
+    "Established Docker, production client and save oracle": [
+      "e2e/joint_cd/logistics_saved_client.py",
+      "e2e/joint_cd/review_courier_saves.py",
+      "e2e/joint_cd/j04-plan.json",
+      "e2e/joint_cd/qualification_j04.sh"
+    ]
   }
 }
