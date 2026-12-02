@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 import uuid
 import zipfile
 from pathlib import Path
@@ -296,8 +297,7 @@ def certified_seed(view: Pass) -> Result:
     certificate = view.repo / "build/e2e-certified-seed/certificate.json"
     if not certificate.is_file():
         return Result("NOT_RUN", "no certified seed in this checkout")
-    import sys
-    sys.path.insert(0, str(view.repo / "e2e"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's harness, not the evaluated tree
     from runtime import semantic_jar  # the harness's own digest of the archive's named entries
     value = json.loads(certificate.read_text())
     problems = []

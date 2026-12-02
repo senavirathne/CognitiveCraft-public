@@ -86,6 +86,28 @@ class Evidence(unittest.TestCase):
         events.write_text(json.dumps({"time": 1, "kind": "invented", "player": "PlayerA", "data": {}}) + "\n")
         self.assertEqual("FAIL", self.outcome("evidence harness-events"))
 
+    def test_certified_seed_is_checked_with_the_checkers_own_harness(self):
+        """The evaluated tree may be a download holding build/ only, without the harness sources."""
+        jar = self.repo / checks_artifacts.JAR
+        jar.parent.mkdir(parents=True)
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("fabric.mod.json", "{}")
+        digest = evidence.sha256(b"fabric.mod.json\0{}")  # runtime.semantic_jar of this archive
+        seed = self.repo / "build/e2e-certified-seed"
+        (seed / "game/world").mkdir(parents=True)
+        (seed / "game/world/level.dat").write_bytes(b"w")
+        (seed / "certificate.json").write_text(json.dumps(
+            {"semanticJarSha256": digest, "files": [{"path": "world/level.dat", "sha256": evidence.sha256(b"w")}]}))
+        harness = str(Path(checks_artifacts.__file__).resolve().parents[1])
+        cached, sys.path[:] = sys.modules.pop("runtime", None), [p for p in sys.path if p != harness]
+        try:
+            self.assertEqual("PASS", self.outcome("evidence certified-seed"))
+            (seed / "game/world/level.dat").write_bytes(b"changed")
+            self.assertEqual("FAIL", self.outcome("evidence certified-seed"))
+        finally:
+            if cached is not None:
+                sys.modules["runtime"] = cached
+
     def test_offline_uuid_matches_the_java_derivation(self):
         self.assertEqual("19cd25e7-f2a9-37b4-a3d6-8fffdb8aa5d1", checks_artifacts.offline_uuid("PlayerA"))
 
