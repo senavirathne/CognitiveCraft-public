@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -33,7 +34,8 @@ def ledger(build: Path) -> list[dict]:
 
 
 def merge(main: Path, main_run: int, follow_up: Path, follow_up_run: int, out: Path, pass_id: str) -> list[dict]:
-    """main, follow_up and out are build/ directories; ledger roots such as build/e2e/x resolve against their parent."""
+    """main, follow_up and out are build/ directories on one file system; ledger roots such as build/e2e/x resolve
+    against their parent. Scenario roots are hard-linked, not copied."""
     (out / "skillcheck/logs").mkdir(parents=True, exist_ok=True)
     rows = []
     for build, run, phases in ((follow_up, follow_up_run, FOLLOW_UP_PHASES), (main, main_run, MAIN_PHASES)):
@@ -43,7 +45,7 @@ def merge(main: Path, main_run: int, follow_up: Path, follow_up_run: int, out: P
             rows.append({**row, "run": run})
             source = build.parent / row["root"] if row.get("root") else None
             if source and row["status"] != "NOT_RUN" and source.is_dir():
-                shutil.copytree(source, out.parent / row["root"], symlinks=True)
+                shutil.copytree(source, out.parent / row["root"], symlinks=True, copy_function=os.link)
             log = build / "skillcheck/logs" / f"{row['id']}.log"
             if log.is_file():
                 shutil.copyfile(log, out / "skillcheck/logs" / log.name)
@@ -51,7 +53,7 @@ def merge(main: Path, main_run: int, follow_up: Path, follow_up_run: int, out: P
     for name in FROM_FOLLOW_UP:
         source = follow_up / name
         if source.is_dir():
-            shutil.copytree(source, out / name, symlinks=True)
+            shutil.copytree(source, out / name, symlinks=True, copy_function=os.link)
         elif source.is_file():
             shutil.copyfile(source, out / name)
     (out / "skillcheck/ledger.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
