@@ -1,5 +1,6 @@
 package dev.aivillages.fabric;
 
+import dev.aivillages.core.WorldData;
 import dev.aivillages.core.kernel.*;
 import dev.aivillages.core.kernel.Contracts.*;
 import dev.aivillages.core.kernel.Outcomes.Reason;
