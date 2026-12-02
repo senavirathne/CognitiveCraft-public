@@ -133,7 +133,7 @@ public final class ActivityCodec {
     private static Map<String,Object> registeredStorage(ActivityPayload.RegisteredStorage pin) {
         return Map.of("storage", pin.storage().toString(), "generation", pin.generation(), "topology", pin.topology());
     }
-    private static ActivityPayload.RegisteredStorage registeredStorage(Object raw) {
+    private static ActivityPayload.RegisteredStorage registeredStorage(Object raw) throws StrictJson.Invalid {
         var row = object(raw);
         exact(row, "storage", "generation", "topology");
         return new ActivityPayload.RegisteredStorage(id(row,"storage"), number(row,"generation","$"), string(row,"topology","$"));
