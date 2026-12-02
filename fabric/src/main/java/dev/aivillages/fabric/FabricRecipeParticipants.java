@@ -231,23 +231,26 @@ final class FabricRecipeParticipants {
 
     /** Trusts only restored native provenance and matching saved markers/slots. */
     boolean restored(NativeRecipeJournal.Entry entry,NativeRecipeJournal.Participant saved) {
-        return matches(entry,saved,true);
+        return matches(entry,saved,true,false);
+    }
+    boolean restoredLogistics(NativeRecipeJournal.Entry entry, NativeRecipeJournal.Participant saved) {
+        return matches(entry,saved,true,true);
     }
     /** Requires a separate private acknowledgement from the actual native writer. This is never saved proof. */
     boolean liveCurrent(NativeRecipeJournal.Entry entry,NativeRecipeJournal.Participant expected) {
-        return matches(entry,expected,false);
+        return matches(entry,expected,false,false);
     }
-    private boolean matches(NativeRecipeJournal.Entry entry,NativeRecipeJournal.Participant saved,boolean requireSaved) {
+    private boolean matches(NativeRecipeJournal.Entry entry,NativeRecipeJournal.Participant saved,boolean requireSaved,boolean logistics) {
         var result=entry.result();
         if(result==null || result.status()!=NativeRecipeJournal.Status.APPLIED || !result.after().contains(saved))return false;
         var expected=new Marker(fingerprint(entry.intent().token().toString()),entry.intent().digest(),MarkerPhase.RESULT,result.digest());
         try {
-            var current=reopen(saved.address());
+            var current=reopen(saved.address(),logistics);
             return current!=null && (!requireSaved || current.marker().restored()) && expected.equals(current.marker().marker())
                     && saved.equals(current.evidence());
         }catch(RuntimeException unavailable){return false;}
     }
-    private Capture reopen(String address) {
+    private Capture reopen(String address, boolean logistics) {
         String dimension=level.dimension().identifier().toString();
         String actor="actor:"+dimension+"/";
         String chest="chest:"+dimension+"/";
@@ -261,7 +264,7 @@ final class FabricRecipeParticipants {
             String[] coordinates=address.substring(chest.length()).split(",",-1);
             if(coordinates.length!=3)return null;
             var ref=new ContainerRef(dimension,Integer.parseInt(coordinates[0]),Integer.parseInt(coordinates[1]),Integer.parseInt(coordinates[2]));
-            var current=container(ref);
+            var current=container(ref,logistics);
             if(current!=null)return capture(address,ref,(DepositParticipant)current,current,false);
         }
         return null;

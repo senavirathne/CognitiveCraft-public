@@ -1,6 +1,6 @@
 {
-  "stage": "J03",
-  "purpose": "same-root-player-assistance",
-  "docs_sha": "11518f010dcf1debccdeca7942f7b18bf21b2e55",
-  "nonce": "j03-assistance-verifier-preflight-20261201-6"
+  "stage": "J04",
+  "purpose": "courier-participant-save-review",
+  "docs_sha": "c4ee3bbfaae4cc15f20e4d9cc6d9b90e33ab7600",
+  "nonce": "j04-native-courier-saves-20261202-1"
 }

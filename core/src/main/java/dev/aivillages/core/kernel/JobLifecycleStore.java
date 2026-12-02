@@ -89,10 +89,38 @@ public final class JobLifecycleStore {
         return true;
     }
     private java.util.function.BiPredicate<Job,Report> logisticsCompletion;
-    void logisticsCompletion(java.util.function.BiPredicate<Job,Report> verifier) {
+    private java.util.function.Function<Job,String> logisticsSavedEvidence;
+    void logisticsCompletion(java.util.function.BiPredicate<Job,Report> verifier,
+                             java.util.function.Function<Job,String> savedEvidence) {
         thread();
         if (logisticsCompletion != null) throw new IllegalStateException("Logistics owner already attached");
         logisticsCompletion = Objects.requireNonNull(verifier);
+        logisticsSavedEvidence = Objects.requireNonNull(savedEvidence);
+    }
+
+    /** The original owner receives credit only after the registered host has verified every save. */
+    Change settleLogistics(UUID id, Guard expected, TrustedContext caller) {
+        thread();
+        var work = new Work();
+        var job = controlled(id, caller);
+        if (job == null || !job.origin().equals(caller)) return reject(Reason.AUTHORITY_DENIED, work);
+        var attempt = job.current();
+        if (LogisticsRuntimeAdapter.savedSettlement(job, attempt)) return duplicate(job, work);
+        var denied = guard(job, expected, work);
+        if (denied != null) return denied;
+        if (logisticsSavedEvidence == null || !LogisticsRuntimeAdapter.needsSavedSettlement(job))
+            return reject(Reason.STALE_OBSERVATION, work);
+        var evidence = LogisticsRuntimeAdapter.savedCompletion(job, logisticsSavedEvidence.apply(job));
+        if (evidence == null) return reject(Reason.INTERRUPTED, work);
+        long credit = ((IntValue) job.request().request().arguments().get("amount")).value();
+        var terminal = new Execution(ExecutionStatus.SUCCEEDED, null, attempt.effects(), evidence);
+        var edit = new Edit(job);
+        edit.attempts = List.of(attempt(attempt, attempt.executions(), attempt.usage(), attempt.receipts(), attempt.effects(),
+                credit, terminal, false, attempt.cancellationDeliveries()));
+        var changed = edit.finish(EventKind.RECONCILED, settings.events());
+        var rows = rows();
+        rows.put(id, changed);
+        return publish(rows, state.allocations(), changed, null, work.edges);
     }
 
     private boolean assignmentPolicy(Job job,ActorRef worker) {
@@ -2002,8 +2030,9 @@ public final class JobLifecycleStore {
                     else if(!ActivityRecipeEvidence.matches(job,attempt,step,receipt))throw new IllegalArgumentException("Foreign exact-choice evidence");
                     if (!receipts.add(receipt.receiptId())) throw new IllegalArgumentException("Duplicate resource receipt ownership");
                 }
-                long attributed=step!=null && step.exactChoice()?ActivityRecipeEvidence.quantity(job,attempt,step,attempt.resourceReceipts()):
-                        quantity(attempt,attempt.receipts());
+                long attributed=logistics && LogisticsRuntimeAdapter.savedSettlement(job,attempt)?quantity.value():
+                        step!=null && step.exactChoice()?ActivityRecipeEvidence.quantity(job,attempt,step,attempt.resourceReceipts()):
+                                quantity(attempt,attempt.receipts());
                 if (attempt.credited() > attributed)
                     throw new IllegalArgumentException("Unattributed credit");
             }

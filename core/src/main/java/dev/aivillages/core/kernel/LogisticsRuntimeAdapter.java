@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import dev.aivillages.core.kernel.runtime.evidence.NativeRecipeJournal;
 import static dev.aivillages.core.kernel.Budgets.Kind;
 import static dev.aivillages.core.kernel.Contracts.*;
 import static dev.aivillages.core.kernel.Jobs.*;
@@ -17,6 +19,8 @@ import static dev.aivillages.core.kernel.Outcomes.*;
 /** A-owned mapping from an accepted native proposal to the original Job and one-shot effect permits. */
 public final class LogisticsRuntimeAdapter {
     private static final String VERSION = "native-logistics/1";
+    private static final String SAVED_VERSION = "native-logistics-saves/1";
+    private static final String AWAITING_SAVES = "journal-awaiting-saves:";
     private final JobLifecycleStore jobs;
     private final Clock clock;
     private record Pending(TrustedContext origin, CapabilityRequest invocation, Change change) { }
@@ -25,9 +29,68 @@ public final class LogisticsRuntimeAdapter {
     private final Map<UUID, EvidenceRef> completions = new LinkedHashMap<>();
 
     public LogisticsRuntimeAdapter(JobLifecycleStore jobs, Clock clock) {
+        this(jobs, clock, ignored -> null);
+    }
+
+    /** The host registers one saved-evidence reader at composition time. */
+    public LogisticsRuntimeAdapter(JobLifecycleStore jobs, Clock clock, Function<Job, String> savedEvidence) {
         this.jobs = Objects.requireNonNull(jobs);
         this.clock = Objects.requireNonNull(clock);
-        jobs.logisticsCompletion((job, report) -> report.terminal().completion().equals(completions.get(job.id())));
+        jobs.logisticsCompletion((job, report) -> report.terminal().completion().equals(completions.get(job.id())),
+                Objects.requireNonNull(savedEvidence));
+    }
+
+    public Change settleSaved(Job original) {
+        return jobs.settleLogistics(original.id(), original.guard(), original.origin());
+    }
+
+    public static String awaitingSaves(String resultDigest) {
+        if (!digest(resultDigest)) throw new IllegalArgumentException("Expected original result digest");
+        return AWAITING_SAVES + resultDigest;
+    }
+
+    public static boolean needsSavedSettlement(Job job) {
+        var attempt = job.current();
+        var invocation = LogisticsInvocation.of(job.request().request());
+        if (invocation == null || invocation.mode().movesOnly() || job.state() != State.SUCCEEDED
+                || attempt == null || attempt.open() || attempt.effects() == 0 || attempt.credited() != 0
+                || job.cancellationOutcome() != null || attempt.terminal().status() != ExecutionStatus.SUCCEEDED) return false;
+        var completion = attempt.terminal().completion();
+        return VERSION.equals(completion.validatorVersion()) && job.id().toString().equals(completion.scope())
+                && completion.id().startsWith(AWAITING_SAVES) && digest(completion.id().substring(AWAITING_SAVES.length()));
+    }
+
+    static EvidenceRef savedCompletion(Job job, String digest) {
+        return digest(digest) ? new EvidenceRef("journal-saved:" + digest, SAVED_VERSION,
+                job.id() + ":" + job.current().id()) : null;
+    }
+
+    public static boolean savedSettlement(Job job, Attempt attempt) {
+        var invocation = LogisticsInvocation.of(job.request().request());
+        if (invocation == null || invocation.mode().movesOnly() || job.state() != State.SUCCEEDED
+                || attempt == null || !attempt.equals(job.current()) || attempt.open() || attempt.effects() == 0
+                || job.cancellationOutcome() != null || attempt.terminal().status() != ExecutionStatus.SUCCEEDED) return false;
+        var evidence = attempt.terminal().completion();
+        return SAVED_VERSION.equals(evidence.validatorVersion())
+                && evidence.scope().equals(job.id() + ":" + attempt.id())
+                && evidence.id().startsWith("journal-saved:") && digest(evidence.id().substring("journal-saved:".length()))
+                && attempt.credited() == ((IntValue) job.request().request().arguments().get("amount")).value();
+    }
+
+    private static boolean digest(String value) { return value != null && value.matches("[a-f0-9]{64}"); }
+
+    /** Rebind the journal row to the exact original assignment and bounded effect ordinal. */
+    public static boolean originalEffect(Job job, NativeRecipeJournal.Entry row) {
+        var effect = row.intent();
+        var attempt = job.current();
+        if (attempt == null || row.result() == null) return false;
+        long ordinal = row.result().usage().getOrDefault(Kind.ATTEMPTED_EFFECTS, 0L) - 1;
+        return ordinal >= 0 && ordinal < attempt.allowance().maximum(Kind.ATTEMPTED_EFFECTS)
+                && effect.root().equals(job.id()) && effect.attempt().equals(attempt.id())
+                && effect.generation() == attempt.generation()
+                && effect.step().equals(identity("step", job.id(), 0))
+                && effect.operation().equals(identity("operation", attempt.id(), Math.toIntExact(ordinal)))
+                && effect.token().equals(identity("effect", effect.operation(), 0));
     }
 
     public static Map<LogisticsInvocation.Mode, ArtifactRef> compileMethods() {

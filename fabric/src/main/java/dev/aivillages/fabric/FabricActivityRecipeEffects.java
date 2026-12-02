@@ -737,7 +737,10 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
             // An acknowledged Job archive is a read model, never a new owner or
             // proof from current inventory counts. Missing/unknown history fences.
             if(job==null && history!=null && history.ready())job=history.archived(intent.root());
-            if(job==null || job.activity()==null)return false;
+            if(job==null)return false;
+            if (dev.aivillages.core.kernel.LogisticsRuntimeAdapter.savedSettlement(job, job.current()))
+                return dev.aivillages.core.kernel.LogisticsRuntimeAdapter.originalEffect(job, entry);
+            if(job.activity()==null)return false;
             var previous = acceptedReceipts.get(intent.token());
             if (previous != null && previous.owner() == job && previous.evidence() == entry) return true;
             var attempt=job.attempts().stream().filter(row->row.id().equals(intent.attempt())).findFirst().orElse(null);

@@ -69,12 +69,16 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
     private final Supplier<StorageRegistration> registration;
     private final Executor writer;
     private final Clock clock;
+    private final boolean writeSavedSettlement = "true".equalsIgnoreCase(
+            System.getenv().getOrDefault("COGNITIVECRAFT_LOGISTICS_SAVE_SETTLEMENT", "false"));
+    private final FabricLogisticsSavedEvidence savedEvidence = new FabricLogisticsSavedEvidence();
     private final LogisticsRuntimeAdapter owner;
     private final Map<Mode, ArtifactRef> methods = LogisticsRuntimeAdapter.compileMethods();
     private final Map<UUID, Run> live = new LinkedHashMap<>();
     private final Map<UUID, ServerPlayer> admittedPlayers = new LinkedHashMap<>();
     private final UUID epoch = UUID.randomUUID();
     private long lastTick = -1;
+    private int settlementCursor;
 
     FabricLogisticsRuntime(MinecraftServer server, JobLifecycleStore jobs, CitizenRegistry citizens,
             ResourceLeaseService leases, NativeRecipeJournal journal, Supplier<StorageRegistration> registration,
@@ -87,7 +91,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         this.registration = registration;
         this.writer = writer;
         this.clock = clock;
-        owner = new LogisticsRuntimeAdapter(jobs, clock);
+        owner = new LogisticsRuntimeAdapter(jobs, clock, this::savedSettlementEvidence);
     }
 
     Jobs.Change submit(ServerPlayer player, TrustedContext origin, UUID proposal, Mode mode,
@@ -115,6 +119,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         LogisticsInvocation.Endpoint from = null, to = null;
         String key = null;
         if (!mode.movesOnly()) {
+            if (pendingStorage(source, destination)) throw new IllegalStateException("Storage awaits original transfer settlement");
             if (journal.fenced()) throw new IllegalStateException("Native effect journal unavailable");
             var probe = item(item);
             var port = access(player, sender, citizen, source, destination);
@@ -144,6 +149,18 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         if (jobs.ready()) admittedPlayers.keySet().removeIf(id -> rows.stream().noneMatch(row -> row.id().equals(id)
                 && (row.state() == Jobs.State.READY || row.state() == Jobs.State.ACTIVE)));
         for (var run : List.copyOf(live.values())) run.step();
+        if (jobs.ready() && tick % 20 == 0 && !rows.isEmpty()) {
+            settlementCursor %= rows.size();
+            var pending = rows.get(settlementCursor++);
+            if (LogisticsRuntimeAdapter.needsSavedSettlement(pending)) {
+                var change = owner.settleSaved(pending);
+                if (change.accepted()) {
+                    GatewayControl.releaseByEntity(pending.responsible().entityId(), pending.current().id());
+                    var recipient = LogisticsInvocation.of(pending.request().request()).recipient();
+                    if (recipient != null) GatewayControl.releaseByEntity(recipient.entityId(), pending.current().id());
+                }
+            }
+        }
         if (!jobs.ready() || live.size() >= MAX_LIVE) return;
         for (var job : jobs.snapshot().jobs()) {
             var invocation = LogisticsInvocation.of(job.request().request());
@@ -210,11 +227,40 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         return "Logistics job=" + job.id() + " mode=" + invocation.mode() + " state=" + job.state() + " owner="
                 + job.origin().principal().id() + " attempt=" + (attempt == null ? "-" : attempt.id()) + " generation=" + job.generation()
                 + " reason=" + job.reason() + " effects=" + effects + " acknowledged=" + acknowledged + " fulfilled=" + job.fulfilled()
-                + " custody=" + (job.state() == Jobs.State.INTERRUPTED && !invocation.mode().movesOnly() && !entries.isEmpty()
+                + " custody=" + (LogisticsRuntimeAdapter.needsSavedSettlement(job) ? "AWAITING_PARTICIPANT_SAVES"
+                    : job.state() == Jobs.State.INTERRUPTED && !invocation.mode().movesOnly() && !entries.isEmpty()
                     ? "RECONCILIATION_REQUIRED" : outstanding > 0 ? "IN_FLIGHT" : "NONE")
                 + " phase=" + (run == null ? "-" : run.phase())
                 + " evidence=" + (attempt == null || attempt.terminal() == null || attempt.terminal().completion() == null
-                    ? "-" : attempt.terminal().completion().id()) + " settled=0";
+                    ? "-" : attempt.terminal().completion().id()) + " settled="
+                + (LogisticsRuntimeAdapter.savedSettlement(job, attempt) ? attempt.credited() : 0);
+    }
+
+    private boolean pendingStorage(UUID a, UUID b) {
+        if (a == null && b == null) return false;
+        for (var job : jobs.snapshot().jobs()) {
+            if (!LogisticsRuntimeAdapter.needsSavedSettlement(job)) continue;
+            var pending = LogisticsInvocation.of(job.request().request());
+            if (a != null && (a.equals(id(pending.source())) || a.equals(id(pending.destination())))
+                    || b != null && (b.equals(id(pending.source())) || b.equals(id(pending.destination())))) return true;
+        }
+        return false;
+    }
+
+    private String savedSettlementEvidence(Jobs.Job job) {
+        if (journal.fenced()) return null;
+        var player = server.getPlayerList().getPlayer(job.origin().principal().id());
+        if (!currentPlayer(player, job.origin())) return null;
+        var level = player.level();
+        if (!job.responsible().dimension().equals(level.dimension().identifier().toString())
+                || !(level.getEntity(job.responsible().entityId()) instanceof Villager carrier)) return null;
+        var invocation = LogisticsInvocation.of(job.request().request());
+        try {
+            var nativeStorage = access(player, carrier, job.responsible().citizenId(), id(invocation.source()), id(invocation.destination()));
+            return savedEvidence.proof(job, invocation, journal.entries(job.current().id()), methods.get(invocation.mode()), level, nativeStorage);
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException unavailable) {
+            return null;
+        }
     }
 
     private static boolean applied(NativeRecipeJournal.Entry e) {
@@ -615,6 +661,8 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         }
 
         void guardStorage() {
+            if (pendingStorage(id(invocation.source()), id(invocation.destination())))
+                throw new SecurityException("Storage awaits original transfer settlement");
             var checkedIds = new LinkedHashSet<UUID>();
             for (var member : resources.values()) {
                 var binding = member.binding();
@@ -647,6 +695,8 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
                 String effect = fingerprint(intent.token().toString());
                 boolean settled = false;
                 try {
+                    if (writeSavedSettlement) for (var p : before)
+                        if (p.container() == null) FabricLogisticsSavedEvidence.begin(participant(p), p.evidence());
                     before.forEach(p -> p.mark(new NativeDeposit.Marker(effect, intent.digest(), NativeDeposit.MarkerPhase.MUTATING, "")));
                     var observation = transfer();
                     var captures = participants();
@@ -658,7 +708,12 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
                     settled = true;
                     if (status == NativeRecipeJournal.Status.APPLIED) cargo = phase == Phase.WITHDRAW;
                     var marked = new NativeRecipeJournal.Result(intent.token(), intent.digest(), status, after, permit.usage().snapshot());
-                    captures.forEach(p -> p.mark(new NativeDeposit.Marker(effect, intent.digest(), NativeDeposit.MarkerPhase.RESULT, marked.digest())));
+                    var marker = new NativeDeposit.Marker(effect, intent.digest(), NativeDeposit.MarkerPhase.RESULT, marked.digest());
+                    for (var p : captures) {
+                        p.mark(marker);
+                        if (writeSavedSettlement && p.container() == null && status == NativeRecipeJournal.Status.APPLIED)
+                            FabricLogisticsSavedEvidence.record(participant(p), p.evidence(), marker);
+                    }
                 } catch (RuntimeException fault) {
                     if (!settled) reservation.settle(true);
                     if (Boolean.getBoolean("cognitivecraft.gametest.trace")) fault.printStackTrace();
@@ -676,6 +731,10 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
                 try { return journal.result(result); }
                 catch (IOException failed) { throw new UncheckedIOException(failed); }
             }, writer);
+        }
+
+        private Villager participant(FabricRecipeParticipants.Capture capture) {
+            return capture.address().equals(FabricRecipeParticipants.actorAddress(job.responsible())) ? sender : recipient;
         }
 
         boolean provesTransfer(List<FabricRecipeParticipants.Capture> before, List<FabricRecipeParticipants.Capture> after,
@@ -758,7 +817,8 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
                 return;
             }
             if (delivery != null ? delivery.remaining() == 0 : handoffPolicy.remaining() == 0) {
-                stop(ExecutionStatus.SUCCEEDED, null, "journal-live:" + result.digest());
+                stop(ExecutionStatus.SUCCEEDED, null, writeSavedSettlement
+                        ? LogisticsRuntimeAdapter.awaitingSaves(result.digest()) : "journal-live:" + result.digest());
                 return;
             }
             batchIndex++;
@@ -807,7 +867,8 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             if (io != null && !io.isDone() || !release() || !jobs.ready()) return;
             var change = permit.publish(stopped.status(), stopped.reason(), stopped.evidence());
             if (!change.accepted() && change.reason() == Reason.STORAGE_UNAVAILABLE) return;
-            if (stopped.status() != ExecutionStatus.INTERRUPTED) {
+            if (stopped.status() != ExecutionStatus.INTERRUPTED
+                    && !(writeSavedSettlement && stopped.status() == ExecutionStatus.SUCCEEDED && !invocation.mode().movesOnly())) {
                 GatewayControl.releaseByEntity(job.responsible().entityId(), attempt);
                 if (invocation.recipient() != null) GatewayControl.releaseByEntity(invocation.recipient().entityId(), attempt);
             }

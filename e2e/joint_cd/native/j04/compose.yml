@@ -1,0 +1,4 @@
+services:
+  minecraft:
+    environment:
+      COGNITIVECRAFT_LOGISTICS_SAVE_SETTLEMENT: "true"

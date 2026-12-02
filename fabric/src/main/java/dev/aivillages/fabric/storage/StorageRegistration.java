@@ -431,6 +431,12 @@ public final class StorageRegistration implements AutoCloseable {
             StorageRegistration.this.adapter(caller.player().level()).updateMetadata(store.snapshot());
             return nativeCall(caller, selected, action);
         }
+        /** Native incarnation only, for accounting a prior effect in the original owner scope. */
+        public Binding savedEndpoint(UUID storage, long generation) {
+            if (!selected.contains(storage)) throw new SecurityException("Original storage required");
+            return current(() -> StorageRegistration.this.adapter(caller.player().level()).resolve(storage)
+                    .filter(binding -> binding.generation() == generation).orElse(null));
+        }
     }
 
     public LogisticsAccess logistics(ServerPlayer player, net.minecraft.world.entity.npc.villager.Villager carrier,

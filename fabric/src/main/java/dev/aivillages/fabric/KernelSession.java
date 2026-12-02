@@ -1200,7 +1200,8 @@ public final class KernelSession implements AutoCloseable {
         return jobs.snapshot().jobs().stream().anyMatch(job -> {
             var invocation = LogisticsInvocation.of(job.request().request());
             var attempt = job.current();
-            return invocation != null && attempt != null && attempt.open() && !attempt.id().equals(run)
+            return invocation != null && attempt != null
+                    && (attempt.open() || LogisticsRuntimeAdapter.needsSavedSettlement(job)) && !attempt.id().equals(run)
                     && (job.responsible().entityId().equals(entity)
                         || invocation.recipient() != null && invocation.recipient().entityId().equals(entity));
         });

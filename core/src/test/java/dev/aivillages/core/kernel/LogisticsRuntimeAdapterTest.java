@@ -30,9 +30,14 @@ class LogisticsRuntimeAdapterTest {
                 (expected, next) -> CompletableFuture.completedFuture(next),
                 JobLifecycleStore.privateJobs((actor, caller) -> controls && origin.equals(caller)), stop -> {},
                 LogisticsInvocation.catalog(PlanningGoals.catalog()), JobLifecycleStoreTest.environment(), CLOCK, Settings.defaults(), false);
-        final LogisticsRuntimeAdapter runtime = new LogisticsRuntimeAdapter(jobs, CLOCK);
+        String saved;
+        final LogisticsRuntimeAdapter runtime = new LogisticsRuntimeAdapter(jobs, CLOCK, ignored -> saved);
 
         LogisticsRuntimeAdapter.AttemptOwner assign() {
+            return assign(request);
+        }
+
+        LogisticsRuntimeAdapter.AttemptOwner assign(CapabilityRequest request) {
             var accepted = runtime.submit(UUID.randomUUID(), request, origin, seen, ONE_EFFECT);
             assertTrue(accepted.accepted(), accepted.toString());
             jobs.tick();
@@ -40,6 +45,38 @@ class LogisticsRuntimeAdapterTest {
             jobs.tick();
             return runtime.open(jobs.query(accepted.job().id(), origin));
         }
+    }
+
+    @Test void savedSettlementCreditsTheOriginalJobAfterAcknowledgementOnce() {
+        var f = new Owner();
+        var request = new LogisticsInvocation(LogisticsInvocation.Mode.TRANSFER_EXISTING, 1, 90, null,
+                new LogisticsInvocation.Endpoint(UUID.randomUUID(), 1),
+                new LogisticsInvocation.Endpoint(UUID.randomUUID(), 1), null, 0, "minecraft:oak_log",
+                "a".repeat(64)).request(f.actor, 4);
+        var attempt = f.assign(request);
+        attempt.begin(attempt.operation(), () -> true).settle(true);
+        assertTrue(attempt.publish(ExecutionStatus.SUCCEEDED, null,
+                LogisticsRuntimeAdapter.awaitingSaves("b".repeat(64))).accepted());
+        f.jobs.tick();
+        var live = f.jobs.query(attempt.original().id(), f.origin);
+        assertTrue(LogisticsRuntimeAdapter.needsSavedSettlement(live));
+        assertEquals(0, live.fulfilled());
+        assertFalse(f.runtime.settleSaved(live).accepted());
+        f.saved = "c".repeat(64);
+        assertEquals(Code.CONFLICT, f.jobs.settleLogistics(live.id(),
+                new Guard(live.revision() - 1, live.generation()), f.origin).code());
+        assertEquals(Code.PENDING, f.runtime.settleSaved(live).code());
+        assertEquals(0, f.jobs.query(live.id(), f.origin).fulfilled());
+        f.jobs.tick();
+        var settled = f.jobs.query(live.id(), f.origin);
+        assertEquals(4, settled.fulfilled());
+        assertEquals(live.current().id(), settled.current().id());
+        assertEquals(live.generation(), settled.generation());
+        assertEquals(live.allowance(), settled.allowance());
+        assertEquals(live.usage(), settled.usage());
+        assertEquals(live.current().effects(), settled.current().effects());
+        assertEquals(Code.DUPLICATE, f.runtime.settleSaved(settled).code());
+        assertEquals(settled, f.jobs.query(settled.id(), f.origin));
     }
 
     @Test void duplicateMapsOnceAndOnePermitCanReachNative() {
