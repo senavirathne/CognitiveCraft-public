@@ -56,6 +56,17 @@ class Runner(unittest.TestCase):
         self.assertTrue(self.h.finished)
         self.assertTrue((self.h.root / "junit.xml").exists())
 
+    def test_a_family_the_harness_could_not_set_up_is_blocked_not_failed(self):
+        class Blocked(RuntimeError):
+            pass
+
+        def needs_world(h, checks):
+            raise Blocked("no certified world")
+
+        self.assertFalse(run.run_families(self.h, {"SKILL-A": needs_world}, blocked=(Blocked,)))
+        row = self.results()["results"][0]
+        self.assertEqual(("BLOCKED_BY_TEST_INFRASTRUCTURE", "no certified world"), (row["status"], row["reason"]))
+
     def test_a_failed_check_fails_its_family_without_stopping_it(self):
         def soft(h, checks):
             checks.expect("unit/RG-001", False, "no")

@@ -49,7 +49,8 @@ def write_json(path: Path, value) -> None:
     temporary.replace(path)
 
 
-def run_families(h, families: dict[str, Callable]) -> bool:
+def run_families(h, families: dict[str, Callable], blocked: tuple[type[BaseException], ...] = ()) -> bool:
+    """Run each family, keeping its checks; `blocked` are the harness errors that mean it could not be set up."""
     results = []
     try:
         for name, function in families.items():
@@ -60,7 +61,8 @@ def run_families(h, families: dict[str, Callable]) -> bool:
                 row.update(status="FAIL" if checks.failed else "PASS",
                            reason=f"failed checks: {', '.join(checks.failed)}" if checks.failed else "")
             except Exception as error:  # the family stopped; keep what it checked
-                row.update(status="FAIL", reason=str(error)[:600], trace=traceback.format_exc())
+                status = "BLOCKED_BY_TEST_INFRASTRUCTURE" if isinstance(error, blocked) else "FAIL"
+                row.update(status=status, reason=str(error)[:600], trace=traceback.format_exc())
                 for player in ("PlayerA", "PlayerB"):
                     if player in h.booted:
                         try:
@@ -101,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     h = suite.Harness(options.root, "compose", options.seed)
     h.profile = "skillcheck"
     h.compose("build", "minecraft")
-    return 0 if run_families(h, selected) else 1
+    return 0 if run_families(h, selected, blocked=(suite.InfrastructureBlocked,)) else 1
 
 
 if __name__ == "__main__":
