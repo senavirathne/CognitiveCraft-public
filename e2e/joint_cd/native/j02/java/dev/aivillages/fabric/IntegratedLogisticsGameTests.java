@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.locks.LockSupport;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -60,6 +61,7 @@ public final class IntegratedLogisticsGameTests {
         Vec3 captured;
         int phase;
         long lastTick = -1;
+        long nextStorageTick;
 
         Scene(GameTestHelper h) {
             level = h.getLevel();
@@ -98,6 +100,12 @@ public final class IntegratedLogisticsGameTests {
             long tick = level.getGameTime();
             if (lastTick == tick) return;
             lastTick = tick;
+            // This GameTest server otherwise advances much faster than the
+            // dedicated server while native lease and journal I/O is pending.
+            if (phase >= 9) {
+                LockSupport.parkNanos(Math.max(0, nextStorageTick - System.nanoTime()));
+                nextStorageTick = System.nanoTime() + 50_000_000L;
+            }
             try {
                 switch (phase) {
                     case 0 -> {

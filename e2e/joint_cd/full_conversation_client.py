@@ -419,8 +419,13 @@ def storage(h):
     h.menu_count(A, PAIR, LOGS)
     h.storage(A, "inspect " + paired, r"^Storage inspected=.*state=VERIFIED_LIVE")
     h.frame("S10", "opened")
-    h.walk(B, (6,201,38), reach=.7)
-    place(h, B, HALF, yaw=180)
+    h.walk(A, (4,201,38), reach=.65)
+    h.walk(B, (6,201,37), reach=.65)
+    support = (HALF[0], HALF[1] - 1, HALF[2])
+    h.at(B, support)
+    suite.require(any(slot["playerInventory"] and slot["item"] == "minecraft:chest" and slot["count"] == 2
+                      for slot in h.client_snapshot(B)["slots"]), "Native client has the two remaining chests")
+    h.action(B, "place", pos=support)
     h.wait(lambda: any("type=" + t in block(h, PAIR) for t in ("left", "right")), "Actual native double chest formed")
     h.lookup(A, 'Go to "Pair Control".', ABSENT)
     h.frame("S10", "paired")
@@ -591,28 +596,39 @@ def interrupted(h, cancel):
         h.save_checkpoint()
     command = 'Deliver four oak logs from "Last Source" to "Last Destination".'
     h.frame(story, "before")
-    original = h.move_job(A, command)
-    other = h.move_job(B, command) if cancel else None
+    roots = {A: h.move_job(A, command)}
+    if cancel:
+        roots[B] = h.move_job(B, command)
+
     def observed_withdrawal():
         frame = h.snapshot()
         positions = [",".join(map(str, p)) for p in (CHEST, BARREL)]
         source, destination = [frame["containers"].get(pos, {}).get(LOGS, 0) for pos in positions]
-        cargo = next((row["inventory"].get(LOGS, 0) for row in frame["actors"] if row["uuid"] == h.entities[A]), None)
-        return [source,cargo,destination] == [0,7,2]
-    h.wait(observed_withdrawal, "Original native custody immediately after withdrawal")
+        if (source, destination) != (0, 2):
+            return None
+        cargo = {row["uuid"]: row["inventory"].get(LOGS, 0) for row in frame["actors"]}
+        holders = [owner for owner in roots if cargo.get(h.entities[owner]) == (7 if owner == A else 4)]
+        suite.require(len(holders) <= 1, "Two Jobs captured the last source stack")
+        return holders[0] if holders else None
+
+    owner = h.wait(observed_withdrawal, "Original native custody immediately after withdrawal")
+    original = roots[owner]
+    competitor = next((player for player in roots if player != owner), None)
+    other = roots.get(competitor)
     h.frame(story, "withdrawn")
     if cancel:
-        h.say(A, "Stop.", r"^Conversation cancellation requested=true root=" + original)
-        h.wait_job(B, other, "FAILED")
+        h.say(owner, "Stop.", r"^Conversation cancellation requested=true root=" + original)
+        h.wait_job(competitor, other, "FAILED")
     else:
         h.restart(hard=True)
-    result = h.wait_job(A, original, "INTERRUPTED")
+    result = h.wait_job(owner, original, "INTERRUPTED")
     suite.require(result["settled"] == result["fulfilled"] == "0" and result["custody"] == "RECONCILIATION_REQUIRED",
                   "Original attempt has explicit unresolved custody and zero credit")
     h.quiet(tick_count=35)
     h.frame(story, "cancelled" if cancel else "restored")
     suite.require(h.container(BARREL, LOGS) == 2, "Stopped original transfer issued no deposit")
-    h.event("interrupted-identities", {"root": original, "competitor": other, "source": source, "destination": destination})
+    h.event("interrupted-identities", {"root": original, "owner": owner, "competitor": other,
+                                      "source": source, "destination": destination})
 
 
 PROFILES = {

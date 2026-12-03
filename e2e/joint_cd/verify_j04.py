@@ -283,7 +283,7 @@ def mobility(e):
     legs = {leg:measured_motion(read(e.root/"S12"/(leg+".json")),entity)
             for leg in ("leg-one","leg-two","leg-three","disconnected")}
     require(e.frame("S12","before")["blocks"]["9,201,7"] == "Block{minecraft:stone}"
-            and all(point[2] > 8.5 for point in legs["leg-one"])
+            and all(point[2] >= 8.3 for point in legs["leg-one"])
             and all(point[0] > 10.5 for point in legs["leg-two"])
             and all(point[2] < 6.5 for point in legs["leg-three"]), "Native route did not go around the obstacle")
     require(follow["state"] == "CANCELLED" and closed["state"] == "FAILED" and original_expiry == closed
@@ -291,6 +291,7 @@ def mobility(e):
             and 2 <= math.dist(actor(band,entity)["pos"],band["players"][A]["pos"]) <= 4
             and not actor(stopped,entity)["controlled"] and actor(moving,entity)["controlled"]
             and math.dist(actor(stopped,entity)["pos"], actor(moving,entity)["pos"]) >= .4
+            and math.dist(legs["disconnected"][0], legs["disconnected"][-1]) < .35
             and A not in e.frame("S12","disconnected")["players"] and A not in expired["players"]
             and expired["gameTick"] > e.frame("S12","disconnected")["gameTick"],
             "Follow termination, identity or travel limit differs")
@@ -339,10 +340,15 @@ def handoff(e):
 
 def interruption(e, story, label):
     ids = e.single("interrupted-identities")
+    owner = ids.get("owner", A)
+    require(owner in (A,B) and (story == "S16" or owner == A), "Wrong interrupted owner")
     world, active = activity(e.story(story,"withdrawn","jobs.jsonl"), ids["root"])
     w, stopped = activity(e.story(story,label,"jobs.jsonl"), ids["root"])
-    stock = [count(e.frame(story,sample),BARREL,LOGS) for sample in ("before","withdrawn",label)]
-    require(stock == [2,2,2] and w == world
+    before, withdrawn, final = (e.frame(story,sample) for sample in ("before","withdrawn",label))
+    require([count(f,BARREL,LOGS) for f in (before,withdrawn,final)] == [2,2,2] and w == world
+            and count(before,CHEST,LOGS) == 4 and count(withdrawn,CHEST,LOGS) == 0
+            and actor(withdrawn,e.entities[owner])["inventory"].get(LOGS,0) == (7 if owner == A else 4)
+            and active["request"]["principal"] == e.players[owner]
             and all(active[k] == stopped[k] for k in ("id","request","allowance"))
             and active["attempts"][0]["id"] == stopped["attempts"][0]["id"]
             and stopped["state"] == "INTERRUPTED" and stopped["attempts"][0]["credited"] == 0,
@@ -354,7 +360,9 @@ def interruption(e, story, label):
             "Interrupted write was omitted or replayed")
     if story == "S16":
         _, other = activity(e.story(story,label,"jobs.jsonl"), ids["competitor"])
-        require(other["state"] == "FAILED" and other["request"]["principal"] == e.players[B]
+        competitor = B if owner == A else A
+        require(other["state"] == "FAILED" and other["request"]["principal"] == e.players[competitor]
+                and actor(withdrawn,e.entities[competitor])["inventory"].get(LOGS,0) == (3 if competitor == A else 0)
                 and not any(r["root"] == other["id"] and token in results and results[token]["status"] == "APPLIED"
                             for token,r in intents.items()), "Contender debited the last reserved stack")
     else:

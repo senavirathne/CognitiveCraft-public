@@ -70,8 +70,10 @@ def collect(h, mode):
     h.family = "J03-CL01" if mode == "candidate" else "J03-BASELINE"
     h.fresh(two=True)
     citizen = h.enroll(A, "Ada")
-    h.console(["setblock 2 201 8 minecraft:chest", "setblock 15 201 8 minecraft:barrel",
-               "setblock 2 201 4 minecraft:air", "setblock 15 201 4 minecraft:air",
+    h.console(["fill 0 200 0 16 200 12 minecraft:stone",
+               "fill 0 201 0 16 203 12 minecraft:glass",
+               "fill 1 201 1 15 203 11 minecraft:air",
+               "setblock 2 201 8 minecraft:chest", "setblock 15 201 8 minecraft:barrel",
                "tp PlayerA 2.5 201 10.5 180 0", "tp PlayerB 15.5 201 10.5 180 0",
                *(f"give PlayerA minecraft:{plank}_planks 2" for plank in PLANKS)])
     h.wait(lambda: h.snapshot()["blocks"].get("2,201,8","").startswith("Block{minecraft:chest}")
