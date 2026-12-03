@@ -1,8 +1,10 @@
 package dev.aivillages.fabric;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
@@ -12,13 +14,17 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /** Fixture setup only. Ordinary clients exercise the installed release's native adapter. */
 public final class J04ClientFixture implements ModInitializer {
     private static final BlockPos UNSUPPORTED = new BlockPos(7, 201, 11);
+    private static final BlockPos PAIR = new BlockPos(5, 201, 35);
+    private static final BlockPos HALF = PAIR.east();
 
     @Override public void onInitialize() {
         if (!taggedTestWorld()) return;
+        observeChestChunk(Path.of(System.getenv("COGNITIVECRAFT_E2E_DIR")));
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
                 dispatcher.register(Commands.literal("j04-fixture")
                         .requires(source -> source.getEntity() == null && source.getTextName().equals("Server"))
@@ -32,6 +38,34 @@ public final class J04ClientFixture implements ModInitializer {
                             System.out.println("J04 protected fixture inventory " + inventory.getClass().getName());
                             return 1;
                         }))));
+    }
+
+    private static void observeChestChunk(Path directory) {
+        Path armed = directory.resolve("j04-watch-chunk.json");
+        Path latest = directory.resolve("j04-chunk-sample.json");
+        Path temporary = directory.resolve("j04-chunk-sample.tmp");
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            var level = server.overworld();
+            if (level.getGameTime() % 5 != 0 || !Files.isRegularFile(armed)) return;
+            var source = level.getChunkSource();
+            var chunk = source.getChunkNow(PAIR.getX() >> 4, PAIR.getZ() >> 4);
+            var sample = new JsonObject();
+            sample.addProperty("gameTick", level.getGameTime());
+            sample.addProperty("pid", ProcessHandle.current().pid());
+            sample.addProperty("players", server.getPlayerList().getPlayers().size());
+            sample.addProperty("forced", source.getForceLoadedChunks().size());
+            sample.addProperty("chunkX", PAIR.getX() >> 4);
+            sample.addProperty("chunkZ", PAIR.getZ() >> 4);
+            sample.addProperty("loaded", chunk != null);
+            sample.addProperty("block", chunk == null ? "" : chunk.getBlockState(PAIR).toString());
+            sample.addProperty("half", chunk == null ? "" : chunk.getBlockState(HALF).toString());
+            try {
+                Files.writeString(temporary, sample.toString());
+                Files.move(temporary, latest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException failure) {
+                throw new IllegalStateException("Write native chest chunk observation", failure);
+            }
+        });
     }
 
     private static boolean taggedTestWorld() {

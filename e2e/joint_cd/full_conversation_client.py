@@ -130,6 +130,8 @@ class FullConversationClient(PlayerAssistanceClient):
         path = self.root / story
         path.mkdir(exist_ok=True)
         self.snapshot_file(f"{story}/{name}-server.json")
+        if story == "S10":
+            shutil.copyfile(self.root / "j04-chunk-sample.json", path / (name + "-chunk.json"))
         if self.job_file().is_file():
             shutil.copyfile(self.job_file(), path / (name + "-jobs.jsonl"))
         if self.storage_file.is_file():
@@ -282,7 +284,7 @@ def assistance(h):
     h.event("assistance-identities", {"root": root, "question": question, "storage": [supplies, output]})
 
 
-PAIR, HALF = (5, 201, 9), (6, 201, 9)
+PAIR, HALF = (5, 201, 35), (6, 201, 35)
 DONATION, PRIVATE, DONOR = (12, 201, 9), (9, 201, 9), (16, 201, 9)
 UNREGISTERED = (18, 201, 11)
 
@@ -300,6 +302,9 @@ def second_citizen(h):
 
 
 def block(h, target):
+    if target in (PAIR, HALF):
+        witness = suite.read(h.root / "j04-chunk-sample.json") or {}
+        return witness.get("block" if target == PAIR else "half", "")
     return h.snapshot()["blocks"].get(",".join(map(str, target)), "")
 
 
@@ -326,7 +331,7 @@ def storage(h):
     second_citizen(h)
     h.console([
         "setblock 2 201 8 minecraft:chest[facing=south]", "setblock 15 201 8 minecraft:barrel",
-        "setblock 5 201 9 minecraft:chest[facing=south]", "setblock 9 201 9 minecraft:chest",
+        "setblock 9 201 9 minecraft:chest",
         "setblock 12 201 9 minecraft:barrel", "setblock 4 201 11 minecraft:trapped_chest",
         "setblock 5 201 11 minecraft:hopper", "setblock 6 201 11 minecraft:shulker_box",
         "setblock 7 201 11 minecraft:chest", "j04-fixture install-modded-inventory",
@@ -338,6 +343,9 @@ def storage(h):
         "setblock 9 201 3 minecraft:air",
         "item replace entity PlayerA weapon.mainhand with minecraft:iron_axe",
         "item replace entity PlayerB weapon.mainhand with minecraft:chest 3",
+        "fill 2 200 16 9 200 40 minecraft:stone",
+        "fill 3 201 16 8 205 16 minecraft:air",
+        "setblock 5 201 35 minecraft:chest[facing=south]",
         "setworldspawn 4 201 108",
         "tp PlayerA 2.5 201 10.5 180 0", "tp PlayerB 15.5 201 10.5 180 0",
     ])
@@ -396,13 +404,22 @@ def storage(h):
     h.lookup(A, "Go to Village Supply Chest.", ABSENT)
     h.frame("S09", "replaced")
 
+    # The chest sits past the normal inventory-scanning view. The fixture reads
+    # the native chunk through getChunkNow for the complete lifecycle.
+    watch = h.root / "j04-watch-chunk.json"
+    sample = h.root / "j04-chunk-sample.json"
+    suite.atomic(watch, {"story":"S10"})
+    for player in (A, B):
+        h.walk(player, (5,201,14), reach=.7)
+        h.walk(player, (5,201,38), reach=.7)
+    h.wait(lambda: "type=single" in block(h, PAIR), "Native single chest in the separate region")
     paired = h.register_chat(A, PAIR, 'Register this chest as "Pair Control".')
     h.grant(A, paired, "inspect", A)
     h.frame("S10", "single")
     h.menu_count(A, PAIR, LOGS)
     h.storage(A, "inspect " + paired, r"^Storage inspected=.*state=VERIFIED_LIVE")
     h.frame("S10", "opened")
-    h.walk(B, (6,201,12), reach=.7)
+    h.walk(B, (6,201,38), reach=.7)
     place(h, B, HALF, yaw=180)
     h.wait(lambda: any("type=" + t in block(h, PAIR) for t in ("left", "right")), "Actual native double chest formed")
     h.lookup(A, 'Go to "Pair Control".', ABSENT)
@@ -410,16 +427,22 @@ def storage(h):
     mine(h, A, HALF)
     h.lookup(A, 'Go to "Pair Control".', ABSENT)
     h.frame("S10", "split")
+
+    present = suite.read(sample)
     for player in (A, B):
         h.disconnect(player)
-    h.wait(lambda: not h.snapshot()["arenaLoaded"] and not block(h, PAIR), "Original chunk actually unloaded", 65)
+    absent = h.wait(lambda: (row if (row := suite.read(sample)) and row["gameTick"] > present["gameTick"]
+                                     and not row["loaded"] and row["players"] == 0 else None),
+                    "Original chunk actually unloaded", 65)
     h.frame("S10", "unloaded")
     for player in (A, B):
         h.start(player)
-    h.wait(lambda: (frame := h.snapshot())["arenaLoaded"] and set(frame["players"]) == {A,B}
-           and "type=single" in block(h, PAIR), "Original chunk actually reloaded with both principals")
+    h.wait(lambda: (row := suite.read(sample)) and row["gameTick"] > absent["gameTick"]
+           and row["loaded"] and row["players"] == 2 and "type=single" in row["block"],
+           "Original chunk actually reloaded with both principals")
     h.lookup(A, 'Go to "Pair Control".', ABSENT)
     h.frame("S10", "reloaded")
+    watch.unlink()
 
     h.event("storage-identities", {"original": original, "food": food, "roles": [first, second], "named": route,
                                     "private": private, "donation": donation, "source": source, "gift": gift, "pair": paired})
@@ -442,10 +465,14 @@ def motion(h, label, duration, original=None):
 
 
 def mobility(h):
+    # Keep the test observer on both sides of the turn while the actor travels south.
+    suite.atomic(h.root / "observation-area.json", {"minX":0,"maxX":16,"footY":201,"minZ":0,"maxZ":23})
     h.fixture("mobility")
     h.console([
         *CLEAR_ARENA,
         "fill 9 201 11 9 202 11 minecraft:stone",
+        "fill 0 200 16 18 200 24 minecraft:stone",
+        "fill 2 201 16 17 205 16 minecraft:air",
         "tp PlayerA 2.5 201 9.5 180 0",
     ])
     h.gameplay()
@@ -467,24 +494,26 @@ def mobility(h):
     h.wait(lambda: h.actor() and 2 <= math.dist(h.actor()["pos"], h.snapshot()["players"][A]["pos"]) <= 4,
            "Native follow reached the target band")
     h.frame("S12", "band")
-    def caught_up():
+    def crossed(leg, axis, edge):
         snapshot = h.snapshot()
         current = snapshot["players"][A]["jobs"].get(following)
         suite.require(current and current["state"] == "ACTIVE",
-                      "Follow became terminal before Stop: " + str(current and current.get("reason")))
+                      f"Follow became terminal on {leg}: " + str(current and current.get("reason")))
         actor = next(row for row in snapshot["actors"] if row["uuid"] == h.entities[A])
-        return 2 <= math.dist(actor["pos"], snapshot["players"][A]["pos"]) <= 4
+        return actor["pos"][axis] >= edge
 
-    for label, target in (("leg-one", (14,201,9)), ("leg-two", (14,201,14)), ("leg-three", (8,201,14))):
+    for label, target, axis, edge in (("leg-one", (15,201,9), 0, 11.1),
+                                      ("leg-two", (15,201,20), 2, 15.1),
+                                      ("leg-three", (8,201,20), 2, 15.1)):
         h.walk(A, target, reach=.55)
         motion(h, f"S12/{label}.json", 25)
-        h.wait(caught_up, "Native villager caught up before the next turn", 15)
+        h.wait(lambda: crossed(label, axis, edge), "Native villager cleared the obstacle before the next action", 15)
     h.say(A, "Stop.", r"^Conversation cancellation requested=true root=" + following)
     h.wait_job(A, following, "CANCELLED")
     h.frame("S12", "stopped")
     last = h.actor()["pos"]
     disconnected = h.move_job(A, "Follow me.", resolves=False)
-    h.walk(A, (3,201,14), reach=.7)
+    h.walk(A, (3,201,20), reach=.7)
     h.wait(lambda: (actor := h.actor()) and actor["controlled"] and math.dist(last, actor["pos"]) >= .4,
            "Original follow moving before the caller disconnects")
     h.frame("S12", "moving-before-disconnect")

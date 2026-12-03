@@ -225,16 +225,24 @@ def storage(e):
             "Named native movement didn't reach the registered target")
     require(e.story("S10","single","storage.json").read_bytes() == e.story("S10","opened","storage.json").read_bytes(),
             "Only opening a lid changed metadata")
-    pair = ",".join(map(str, PAIR))
-    samples = {label:e.frame("S10", label) for label in ("single","opened","paired","split","unloaded","reloaded")}
-    require(all("type=single" in samples[k]["blocks"][pair] for k in ("single","opened","split","reloaded"))
-            and any("type="+t in samples["paired"]["blocks"][pair] for t in ("left","right"))
-            and not samples["unloaded"]["arenaLoaded"] and pair not in samples["unloaded"]["blocks"]
-            and samples["unloaded"]["players"] == {} and samples["reloaded"]["arenaLoaded"]
-            and set(samples["reloaded"]["players"]) == {A,B}
-            and len({samples[k]["pid"] for k in ("split","unloaded","reloaded")}) == 1
-            and samples["split"]["gameTick"] < samples["unloaded"]["gameTick"] < samples["reloaded"]["gameTick"],
-            "Native pair, split, or live server chunk lifecycle evidence missing")
+    labels = ("single","opened","paired","split","unloaded","reloaded")
+    probes = {label:read(e.story("S10", label, "chunk.json")) for label in labels}
+    witness = list(probes.values())
+    frames = {label:e.frame("S10", label) for label in labels}
+    split, missing, returned = (probes[label] for label in ("split","unloaded","reloaded"))
+    paired = probes["paired"]
+    pair_types = {part for part in ("left","right") for key in ("block","half") if "type="+part in paired[key]}
+    require(pair_types == {"left","right"}
+            and all("type=single" in probes[k]["block"] and probes[k]["half"] == "Block{minecraft:air}"
+                    for k in ("single","opened","split","reloaded"))
+            and [row["loaded"] for row in witness] == [True,True,True,True,False,True]
+            and all(a["gameTick"] < b["gameTick"] for a,b in zip(witness,witness[1:]))
+            and len({frame["pid"] for frame in frames.values()} | {row["pid"] for row in witness}) == 1
+            and all((row["chunkX"],row["chunkZ"]) == (PAIR[0]//16,PAIR[2]//16) and row["forced"] == 0 for row in witness)
+            and [row["players"] for row in (split,missing,returned)] == [2,0,2]
+            and frames["unloaded"]["players"] == {} and set(frames["reloaded"]["players"]) == {A,B}
+            and not missing["block"] and not missing["half"] and split["block"] == returned["block"],
+            "Native pair, split, or read-only chunk lifecycle evidence missing")
     require(e.story("S20","before","storage.json").read_bytes() == e.story("S20","refused","storage.json").read_bytes()
             and sum("Unsupported Inventory" in c["text"] for c in e.chat) == 4
             and count(e.frame("S20","before"),DONOR,LOGS) == count(e.frame("S20","refused"),DONOR,LOGS) == 4
@@ -272,8 +280,12 @@ def mobility(e):
     stopped = e.frame("S12", "stopped")
     moving = e.frame("S12", "moving-before-disconnect")
     expired = e.frame("S12", "expired-offline")
-    for leg in ("leg-one","leg-two","leg-three","disconnected"):
-        measured_motion(read(e.root/"S12"/(leg+".json")),entity)
+    legs = {leg:measured_motion(read(e.root/"S12"/(leg+".json")),entity)
+            for leg in ("leg-one","leg-two","leg-three","disconnected")}
+    require(e.frame("S12","before")["blocks"]["9,201,11"] == "Block{minecraft:stone}"
+            and all(point[2] < 10.5 for point in legs["leg-one"])
+            and all(point[0] > 10.5 for point in legs["leg-two"])
+            and all(point[2] > 14.5 for point in legs["leg-three"]), "Native route did not go around the obstacle")
     require(follow["state"] == "CANCELLED" and closed["state"] == "FAILED" and original_expiry == closed
             and all(r["usage"]["ELAPSED_TICKS"] <= 1200 and r["usage"].get("TRAVEL_BLOCKS",0) <= 128 for r in (a,b))
             and 2 <= math.dist(actor(band,entity)["pos"],band["players"][A]["pos"]) <= 4
