@@ -153,7 +153,7 @@ jobs:
             fabric/build/libs/ai-villages-0.1.0.jar
             fabric/build/libs/ai-villages-0.1.0-gametest.jar
 
-      - name: Execute the J04 verification request
+      - name: Verify J04 production conversation and original native Jobs
         if: steps.stage.outputs.stage == 'J04'
         env:
           GH_TOKEN: ${{ github.token }}

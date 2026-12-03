@@ -1,39 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "$J04_ROOT"
-cc_j04_mode=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/verification-request.json"))["purpose"])')
-if [ "$cc_j04_mode" = "recover-run-46934641818-archive" ]; then
-  cc_previous_artifact=$(mktemp)
-  trap 'rm -f "$cc_previous_artifact"' EXIT
-  gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15639467156/zip > "$cc_previous_artifact"
-  python3 - "$cc_previous_artifact" "$J04_ROOT" <<'PY'
-import hashlib
-import json
-import sys
-from pathlib import Path
-from zipfile import ZipFile
-
-archive, evidence = map(Path, sys.argv[1:])
-expected = "d8c0acc711f2adfc7eb569f2257ad55c81573e7900b11d8f5a721472ca4e85de"
-with archive.open("rb") as stream:
-    assert hashlib.file_digest(stream, "sha256").hexdigest() == expected
-with ZipFile(archive) as original:
-    identity = json.loads(original.read(str(evidence / "identity.json")))
-    assert identity["source_sha"] == "02f962c03c5db9f26f8fac09fedc8e9facaf0b3d"
-    assert identity["tree_sha"] == "4bccfb6bd96fd7674a02b2e71ed91a849adb2cb9"
-    assert identity["workflow_run"] == 46934641818 and identity["attempt"] == 1
-    assert str(evidence / "qualified.json") not in original.namelist()
-    prefixes = (str(evidence) + "/", "build/e2e-driver/", "build/e2e-sdk/", "build/joint-cd-",
-                "build/parallel-d-native/", "core/build/classes/java/main/", "fabric/build/")
-    assert all(name.startswith(prefixes) for name in original.namelist())
-    original.extractall()
-report = {"qualification": "ARCHIVE_RECOVERY_ONLY", "original_artifact": 15639467156,
-          "original_archive_sha256": expected, "original_identity": identity}
-(evidence / "archive-recovery.json").write_text(json.dumps(report, indent=2) + "\n")
-print(json.dumps(report))
-PY
-  exit 0
-fi
 python3 - <<'PY' | tee "$J04_ROOT/request.log"
 from pathlib import Path
 import json
@@ -58,6 +25,7 @@ print(json.dumps(request))
 PY
 python3 e2e/joint_cd/prerequisites.py --stage J04 --require-qualified-a10-i00-c08-d11 | tee "$J04_ROOT/prerequisites.log"
 python3 e2e/joint_cd/contracts/verify_contract.py --contract e2e/joint_cd/contracts | tee "$J04_ROOT/contracts.log"
+cc_j04_mode=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/verification-request.json"))["purpose"])')
 cc_j04_init=()
 cc_j04_tasks=()
 if [ "$cc_j04_mode" = "full-conversation" ]; then

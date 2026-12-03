@@ -35,13 +35,17 @@ def get_marker(native):
     return state, json.loads(state["marker"])
 
 
-def native_witnesses(cut, ids, captured):
-    src_pos, dst_pos = POSITIONS
-    vanilla = saved_chunk(cut/"region/r.0.0.mca", 0, 0, cut/"region-read.json")
-    checks = [next(be for be in vanilla["block_entities"] if [be["x"],be["y"],be["z"]] == list(pos))
-              for pos in (src_pos,dst_pos)]
+def native_witnesses(cut, ids, captured, positions=POSITIONS, native_stock=(6, 3, 6)):
+    chunks = {}
+    for x, _, z in positions:
+        cx, cz = x // 16, z // 16
+        if (cx, cz) not in chunks:
+            chunks[cx, cz] = saved_chunk(cut/f"region/r.{cx//32}.{cz//32}.mca", cx, cz,
+                                         cut/f"region-{cx}-{cz}.json")["block_entities"]
+    checks = [next(be for be in chunks[x//16, z//16] if (be["x"],be["y"],be["z"]) == (x,y,z))
+              for x,y,z in positions]
     dim = "minecraft:overworld"
-    addresses = [f"chest:{dim}/"+",".join(map(str, pos)) for pos in (src_pos,dst_pos)]
+    addresses = [f"chest:{dim}/"+",".join(map(str, pos)) for pos in positions]
     actor = next(row for row in captured["observed"]["actors"] if row["uuid"] == ids["entity"])
     x, _, z = actor["pos"]
     cx, cz = math.floor(x/16), math.floor(z/16)
@@ -56,7 +60,7 @@ def native_witnesses(cut, ids, captured):
         saved = frame(x,z)
         present = sum(entity_id(row) == UUID(ids["entity"]) for row in saved["Entities"])
         require(present == int([x,z] == trail["current"]), "Torn native carrier membership")
-    require([units(checks[0],"Items"), units(villager,"Inventory"), units(checks[1],"Items")] == [6,3,6],
+    require((units(checks[0],"Items"), units(villager,"Inventory"), units(checks[1],"Items")) == native_stock,
             "Saved participant vectors differ")
     addresses.append(f"actor:{dim}/"+ids["entity"])
     return dict(zip(addresses, checks+[villager]))

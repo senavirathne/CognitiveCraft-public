@@ -6,10 +6,11 @@ import os
 import re
 
 from docs_check import audit as docs_audit
-from full_conversation_client import A, B, BARREL, CHAT, CHEST, DONATION, DONOR, HOSTILE, LOGS, PAIR, PLANKS, STICKS, UNREGISTERED, WRONG
+from full_conversation_client import (A, B, ASSISTANCE_OUTPUT, BARREL, CHAT, CHEST, DONATION, DONOR, HOSTILE,
+                                      LOGS, PAIR, PLANKS, STICKS, UNREGISTERED, WRONG)
 from ownership import audit as ownership_audit
 from prerequisites import CONTRACT, HERE, digest, read, require, text, validate_j01, validate_j04
-from review_courier_saves import entity_id, get_marker, profile as courier_profile
+from review_courier_saves import entity_id, get_marker, native_witnesses, profile as courier_profile
 from verify import MODULES, gradle_identities, invocation_label, json_lines, path_hash, percentiles, python_cases, xml_cases
 from verify_j01 import binding_members, connected as connected_registration, metadata, native as registration, phase as client_phase
 from verify_j02 import binds, canonical, connected as connected_logistics, journal, native as logistics, regressions, saved_chunk
@@ -116,7 +117,7 @@ def assistance(e, plan):
         require(w == world and row["state"] == "WAITING" and row["attempts"] == []
                 and q["question_id"] == question and q["blocker"]["requirements"][0]["missing"] == demand
                 and all(row[k] == first[k] for k in ("id", "request", "allowance"))
-                and count(e.frame("S03", label), BARREL, STICKS) == 0, "Claim or wrong stock altered original credit")
+                and count(e.frame("S03", label), ASSISTANCE_OUTPUT, STICKS) == 0, "Claim or wrong stock altered original credit")
     clicks = e.by_kind("material-click")
     require([(x["target"], x["item"]) for x in clicks] == [(list(CHEST),"minecraft:dirt"), (list(WRONG),PLANKS),
                                                           (list(CHEST),PLANKS), (list(CHEST),PLANKS)]
@@ -134,17 +135,54 @@ def assistance(e, plan):
     require(all(end[k] == first[k] for k in ("id", "submission", "request", "allowance"))
             and end["state"] == "SUCCEEDED" and end["assistance"]["dialogue"]["phase"] == "CLOSED"
             and count(e.frame("S04", "supplied"), CHEST, PLANKS) == 2
-            and count(e.frame("S04", "completed"), BARREL, STICKS) == 4, "A failed to resume and deliver from exact native supply")
+            and count(e.frame("S04", "completed"), ASSISTANCE_OUTPUT, STICKS) == 4, "A failed to resume and deliver from exact native supply")
     save = e.root / "S04/save"
     saved = saved_chunk(save / "region/r.0.0.mca", 0, 0, save / "vanilla-read.json")
     boxes = {(r["x"],r["y"],r["z"]):r for r in saved["block_entities"]}
-    require(sum(s["count"] for s in boxes[BARREL]["Items"] if s["id"] == STICKS) == 4, "Original sticks absent on disk")
+    require(sum(s["count"] for s in boxes[ASSISTANCE_OUTPUT]["Items"] if s["id"] == STICKS) == 4, "Original sticks absent on disk")
     path = e.root / "server/game/world/data/cognitivecraft/recipe-evidence/phases.jsonl"
     effects = recipe(end, world, path, plan)
     require(len([c for c in e.by_kind("resolved-dialogue") if c["input"] == "Make four sticks using oak planks."]) == 1,
             "A second original production submission was used")
     return {k: "REFUSED_EXPECTED" if k == "S05" else "PASS"
             for k in ("S01","S02","S03","S04","S05","S06","S18")}, effects
+
+
+def saved_donation(e, root):
+    world, live = activity(e.story("S08", "live", "jobs.jsonl"), root)
+    cut = e.root / "S08/first-save"
+    saved_world, saved = activity(cut / "state.jsonl", root)
+    final_world, final = activity(e.story("S08", "settled", "jobs.jsonl"), root)
+    original, = live["attempts"]
+    finished, = final["attempts"]
+    require(world == saved_world == final_world and live == saved and original["credited"] == 0
+            and finished["credited"] == 4 and all(live[k] == final[k] for k in ("id","request","allowance","usage","generation"))
+            and all(original[k] == finished[k] for k in ("id","worker","usage","allowance","effects")),
+            "Donation did not settle its original A Job and allowance")
+    intents, results = journal(cut / "phases.jsonl", world)
+    entries = [(token, intent, results[token]) for token, intent in intents.items() if intent["root"] == root]
+    require([intent["phase"] for _,intent,_ in entries] == ["WITHDRAW", "DEPOSIT"], "Donation replayed or omitted a native effect")
+    carrier = {"entity":e.entities[B]}
+    actual = native_witnesses(cut, carrier, {"observed":e.frame("S08", "live")}, (DONOR, DONATION), (0,0,4))
+    witnesses, result_digests = {}, []
+    for token, intent, result in entries:
+        binds(intent, live, original)
+        require(result["status"] == "APPLIED" and len(result["after"]) == 2, "Donation lacks a native result")
+        result_digests.append(digest(canonical(result)))
+        for participant in result["after"]:
+            witnesses[participant["address"]] = (participant, token, result["intent"], result_digests[-1])
+    require(set(actual) == set(witnesses), "Missing native donation participant")
+    for address, native in actual.items():
+        participant, token, intent_digest, result_digest = witnesses[address]
+        state, marker = get_marker(native)
+        require(state["incarnation"] == participant["incarnation"] and state["revision"] == participant["revision"]
+                and marker["effect"] == digest(token.encode()) and marker["intent"] == intent_digest
+                and marker["result"] == result_digest and marker["phase"] == "RESULT", "Donation participant save does not match")
+    proof = digest("|".join(("native-logistics-saves/1", world, root, original["id"], str(live["generation"]),
+                             entries[0][1]["choice"], ",".join(result_digests))).encode())
+    require(finished["terminal"]["completion"] == {"id":"journal-saved:"+proof,"scope":root+":"+original["id"],
+                                                  "validatorVersion":"native-logistics-saves/1"}, "Wrong A donation proof")
+    return final
 
 
 def storage(e):
@@ -159,7 +197,7 @@ def storage(e):
         require(job["state"] == "SUCCEEDED" and bound["mode"] == "COME"
                 and bound["destination"]["storage"] == ids[target], "Role move was retargeted")
     before, after = (e.frame("S08", sample) for sample in ("before","settled"))
-    _, gift = activity(e.story("S08","settled","jobs.jsonl"), ids["gift"])
+    gift = saved_donation(e, ids["gift"])
     require([count(before,DONOR,LOGS),count(before,DONATION,LOGS),count(after,DONOR,LOGS),count(after,DONATION,LOGS)]
             == [4,0,0,4] and gift["attempts"][0]["credited"] == 4
             and gift["request"]["principal"] == e.players[B], "Deposit-only native donation did not settle the original Job")
@@ -226,11 +264,15 @@ def mobility(e):
     _, closed = activity(e.story("S12","expired","jobs.jsonl"), ids["disconnect"])
     a, b = follow["attempts"][0], closed["attempts"][0]
     band = e.frame("S12","band")
+    stopped = e.frame("S12", "stopped")
+    moving = e.frame("S12", "moving-before-disconnect")
     for leg in ("leg-one","leg-two","leg-three","disconnected"):
         measured_motion(read(e.root/"S12"/(leg+".json")),entity)
     require(follow["state"] == "CANCELLED" and closed["state"] == "FAILED"
             and all(r["usage"]["ELAPSED_TICKS"] <= 1200 and r["usage"].get("TRAVEL_BLOCKS",0) <= 128 for r in (a,b))
             and 2 <= math.dist(actor(band,entity)["pos"],band["players"][A]["pos"]) <= 4
+            and not actor(stopped,entity)["controlled"] and actor(moving,entity)["controlled"]
+            and math.dist(actor(stopped,entity)["pos"], actor(moving,entity)["pos"]) >= .4
             and A not in e.frame("S12","disconnected")["players"], "Follow termination, identity or travel limit differs")
     return {key:"PASS" for key in ("S11","S12")}
 
