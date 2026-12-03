@@ -410,8 +410,8 @@ def storage(h):
     sample = h.root / "j04-chunk-sample.json"
     suite.atomic(watch, {"story":"S10"})
     for player in (A, B):
-        h.walk(player, (5,201,14), reach=.7)
-        h.walk(player, (5,201,38), reach=.7)
+        h.walk(player, (7,201,14), reach=.6)
+        h.walk(player, (7,201,38), reach=.6)
     h.wait(lambda: "type=single" in block(h, PAIR), "Native single chest in the separate region")
     paired = h.register_chat(A, PAIR, 'Register this chest as "Pair Control".')
     h.grant(A, paired, "inspect", A)
@@ -465,14 +465,10 @@ def motion(h, label, duration, original=None):
 
 
 def mobility(h):
-    # Keep the test observer on both sides of the turn while the actor travels south.
-    suite.atomic(h.root / "observation-area.json", {"minX":0,"maxX":16,"footY":201,"minZ":0,"maxZ":23})
     h.fixture("mobility")
     h.console([
         *CLEAR_ARENA,
-        "fill 9 201 11 9 202 11 minecraft:stone",
-        "fill 0 200 16 18 200 24 minecraft:stone",
-        "fill 2 201 16 17 205 16 minecraft:air",
+        "fill 9 201 7 9 202 7 minecraft:stone",
         "tp PlayerA 2.5 201 9.5 180 0",
     ])
     h.gameplay()
@@ -494,26 +490,26 @@ def mobility(h):
     h.wait(lambda: h.actor() and 2 <= math.dist(h.actor()["pos"], h.snapshot()["players"][A]["pos"]) <= 4,
            "Native follow reached the target band")
     h.frame("S12", "band")
-    def crossed(leg, axis, edge):
+    def crossed(leg, clearance):
         snapshot = h.snapshot()
         current = snapshot["players"][A]["jobs"].get(following)
         suite.require(current and current["state"] == "ACTIVE",
                       f"Follow became terminal on {leg}: " + str(current and current.get("reason")))
         actor = next(row for row in snapshot["actors"] if row["uuid"] == h.entities[A])
-        return actor["pos"][axis] >= edge
+        return clearance(actor["pos"])
 
-    for label, target, axis, edge in (("leg-one", (15,201,9), 0, 11.1),
-                                      ("leg-two", (15,201,20), 2, 15.1),
-                                      ("leg-three", (8,201,20), 2, 15.1)):
+    for label, target, clearance in (("leg-one", (15,201,9), lambda pos: pos[0] >= 11.1),
+                                      ("leg-two", (15,201,1), lambda pos: pos[2] <= 6),
+                                      ("leg-three", (8,201,1), lambda pos: pos[2] <= 6)):
         h.walk(A, target, reach=.55)
         motion(h, f"S12/{label}.json", 25)
-        h.wait(lambda: crossed(label, axis, edge), "Native villager cleared the obstacle before the next action", 15)
+        h.wait(lambda: crossed(label, clearance), "Native villager cleared the obstacle before the next action", 15)
     h.say(A, "Stop.", r"^Conversation cancellation requested=true root=" + following)
     h.wait_job(A, following, "CANCELLED")
     h.frame("S12", "stopped")
     last = h.actor()["pos"]
     disconnected = h.move_job(A, "Follow me.", resolves=False)
-    h.walk(A, (3,201,20), reach=.7)
+    h.walk(A, (3,201,1), reach=.7)
     h.wait(lambda: (actor := h.actor()) and actor["controlled"] and math.dist(last, actor["pos"]) >= .4,
            "Original follow moving before the caller disconnects")
     h.frame("S12", "moving-before-disconnect")
@@ -537,7 +533,10 @@ def handoff(h):
         "tp PlayerA 2.5 201 10.5 180 0",
         f'data modify entity {h.entities[A]} Inventory set value [{{id:"{LOGS}",count:9}}]',
         f'data modify entity {h.entities["Bob"]} Inventory set value [{{id:"{LOGS}",count:1}}]',
+        f'j04-fixture hold-recipient {h.entities["Bob"]}',
     ])
+    h.wait(lambda: "J04 native stationary recipient " + h.entities["Bob"] in h.server_log(),
+           "Stable native handoff recipient prepared")
     h.gameplay()
     h.frame("S15", "before")
     root = h.move_job(A, "Hand four oak logs you carry to Bob.", resolves=False)
@@ -643,7 +642,8 @@ def main():
     p.add_argument("--profile", choices=PROFILES, required=True)
     p.add_argument("--seed", type=int, required=True)
     args = p.parse_args()
-    h = FullConversationClient(args.root, args.skills, args.seed, args.fixture if args.profile == "storage" else None)
+    fixture = args.fixture if args.profile in ("storage", "handoff") else None
+    h = FullConversationClient(args.root, args.skills, args.seed, fixture)
     try:
         PROFILES[args.profile](h)
     finally:

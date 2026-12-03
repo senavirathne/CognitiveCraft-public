@@ -282,10 +282,10 @@ def mobility(e):
     expired = e.frame("S12", "expired-offline")
     legs = {leg:measured_motion(read(e.root/"S12"/(leg+".json")),entity)
             for leg in ("leg-one","leg-two","leg-three","disconnected")}
-    require(e.frame("S12","before")["blocks"]["9,201,11"] == "Block{minecraft:stone}"
-            and all(point[2] < 10.5 for point in legs["leg-one"])
+    require(e.frame("S12","before")["blocks"]["9,201,7"] == "Block{minecraft:stone}"
+            and all(point[2] > 8.5 for point in legs["leg-one"])
             and all(point[0] > 10.5 for point in legs["leg-two"])
-            and all(point[2] > 14.5 for point in legs["leg-three"]), "Native route did not go around the obstacle")
+            and all(point[2] < 6.5 for point in legs["leg-three"]), "Native route did not go around the obstacle")
     require(follow["state"] == "CANCELLED" and closed["state"] == "FAILED" and original_expiry == closed
             and all(r["usage"]["ELAPSED_TICKS"] <= 1200 and r["usage"].get("TRAVEL_BLOCKS",0) <= 128 for r in (a,b))
             and 2 <= math.dist(actor(band,entity)["pos"],band["players"][A]["pos"]) <= 4
