@@ -1,6 +1,7 @@
 """Collect one original native courier across real server restarts."""
 import argparse
 import os
+import math
 import re
 from pathlib import Path
 import shutil
@@ -47,12 +48,24 @@ class SavedCourierClient(LogisticsOwnerClient):
                                           "Conversation logistics admitted=true root=")), None),
                          "Production conversation admitted the original courier")
         root = re.search(r"root=(" + suite.UUID_PATTERN + ")", text)[1]
-        journal = self.root / "server/game/world/data/cognitivecraft/jobs/v1/state.jsonl"
-        def read_original():
-            if journal.is_file():
-                return next((row for row in suite.completed_jsonl(journal)[1:] if row["id"] == root), None)
-        original = self.wait(read_original, "Original durable courier submission")
+        original = self.wait(lambda: self.original_job(root), "Original durable courier submission")
         return root, original["submission"]
+
+    def original_job(self, root):
+        journal = self.root / "server/game/world/data/cognitivecraft/jobs/v1/state.jsonl"
+        if journal.is_file():
+            return next((row for row in suite.completed_jsonl(journal)[1:] if row["id"] == root), None)
+
+    def wait_credit(self, player, root, credit, timeout):
+        def accounted():
+            row = self.original_job(root)
+            return row and row["state"] == "SUCCEEDED" and row["attempts"][-1]["credited"] == credit
+
+        self.wait(accounted, "Original A Job acknowledged credit " + str(credit), timeout)
+        result = self.status(player, root)
+        suite.require(result["state"] == "SUCCEEDED" and result["settled"] == str(credit),
+                      "Connected status disagrees with durable courier credit")
+        return result
 
     def vector(self, state=None):
         state = state or self.snapshot()
@@ -108,11 +121,13 @@ def collect(h, case, conversation=False):
         'setblock 15 201 8 minecraft:barrel{Items:[{Slot:0b,id:"minecraft:oak_log",count:2}]}',
         f'data modify entity {h.entities[A]} Inventory set value [{{id:"{ITEM}",count:3}}]',
         "setblock 2 201 4 minecraft:air", "setblock 15 201 4 minecraft:air",
-        "tp PlayerA 2.5 201 10.5 180 0", "tp PlayerB 15.5 201 10.5 180 0",
+        "tp PlayerA 2.5 201 10.5 180 29", "tp PlayerB 15.5 201 9.8 180 41",
     ])
     h.wait(lambda: h.vector() == [10, 3, 2], "Native starting inventory for the original transfer")
     h.console(["deop PlayerA", "deop PlayerB"], lifecycle=True)
     h.wait(lambda: all("enroll" not in h.client_snapshot(p)["tree"]["kernel"] for p in (A, B)), "Ordinary connected principals")
+    h.wait(lambda: math.dist(h.client_snapshot(B)["pos"], (15.5,201,9.8)) < .15,
+           "Recipient's client synchronized its clear native approach")
     h.actions_active = True
     source = h.register(A, CHEST, "register chest materials Original source", r"^Storage selection=.*type=chest")
     dest = h.register(B, BARREL, "register barrel output Original destination", r"^Storage selection=.*type=barrel")
@@ -130,8 +145,7 @@ def collect(h, case, conversation=False):
                  "ingress": "conversation" if conversation else "typed"})
     h.command(B, ROOT_COMMAND + "status " + root, suite.DENIED_PATTERN)
     h.wait(lambda: h.vector() == [6, 3, 6], "Native transfer preserved the carrier's original inventory", 75)
-    live = h.wait(lambda: (status if (status := h.status(A, root))["state"] == "SUCCEEDED" else None),
-                  "Original A owner acknowledged the live transfer", 30)
+    live = h.wait_credit(A, root, 0, 30)
     suite.require(live["settled"] == live["fulfilled"] == "0" and live["evidence"].startswith("journal-awaiting-saves:"),
                   "Live result must carry no saved settlement")
     h.capture("live.json", {"original": live})
@@ -146,8 +160,7 @@ def collect(h, case, conversation=False):
     h.wait(lambda: h.vector() == [6, 3, 6], "Saved native stock restored across participants")
 
     if case == "original-saved":
-        settled = h.wait(lambda: (row if (row := h.status(A, root))["settled"] == "4" else None),
-                         "A durably settled the original native transfer", 75)
+        settled = h.wait_credit(A, root, 4, 75)
     else:
         h.quiet(tick_count=100)
         settled = h.status(A, root)

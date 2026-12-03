@@ -230,7 +230,11 @@ def storage(e):
     require(all("type=single" in samples[k]["blocks"][pair] for k in ("single","opened","split","reloaded"))
             and any("type="+t in samples["paired"]["blocks"][pair] for t in ("left","right"))
             and not samples["unloaded"]["arenaLoaded"] and pair not in samples["unloaded"]["blocks"]
-            and samples["reloaded"]["arenaLoaded"], "Native pair, split, or chunk lifecycle evidence missing")
+            and samples["unloaded"]["players"] == {} and samples["reloaded"]["arenaLoaded"]
+            and set(samples["reloaded"]["players"]) == {A,B}
+            and len({samples[k]["pid"] for k in ("split","unloaded","reloaded")}) == 1
+            and samples["split"]["gameTick"] < samples["unloaded"]["gameTick"] < samples["reloaded"]["gameTick"],
+            "Native pair, split, or live server chunk lifecycle evidence missing")
     require(e.story("S20","before","storage.json").read_bytes() == e.story("S20","refused","storage.json").read_bytes()
             and sum("Unsupported Inventory" in c["text"] for c in e.chat) == 4
             and count(e.frame("S20","before"),DONOR,LOGS) == count(e.frame("S20","refused"),DONOR,LOGS) == 4
@@ -262,18 +266,22 @@ def mobility(e):
             "Come used a changing player position or missing route")
     _, follow = activity(e.story("S12","stopped","jobs.jsonl"), ids["follow"])
     _, closed = activity(e.story("S12","expired","jobs.jsonl"), ids["disconnect"])
+    _, original_expiry = activity(e.story("S12","expired-offline","jobs.jsonl"), ids["disconnect"])
     a, b = follow["attempts"][0], closed["attempts"][0]
     band = e.frame("S12","band")
     stopped = e.frame("S12", "stopped")
     moving = e.frame("S12", "moving-before-disconnect")
+    expired = e.frame("S12", "expired-offline")
     for leg in ("leg-one","leg-two","leg-three","disconnected"):
         measured_motion(read(e.root/"S12"/(leg+".json")),entity)
-    require(follow["state"] == "CANCELLED" and closed["state"] == "FAILED"
+    require(follow["state"] == "CANCELLED" and closed["state"] == "FAILED" and original_expiry == closed
             and all(r["usage"]["ELAPSED_TICKS"] <= 1200 and r["usage"].get("TRAVEL_BLOCKS",0) <= 128 for r in (a,b))
             and 2 <= math.dist(actor(band,entity)["pos"],band["players"][A]["pos"]) <= 4
             and not actor(stopped,entity)["controlled"] and actor(moving,entity)["controlled"]
             and math.dist(actor(stopped,entity)["pos"], actor(moving,entity)["pos"]) >= .4
-            and A not in e.frame("S12","disconnected")["players"], "Follow termination, identity or travel limit differs")
+            and A not in e.frame("S12","disconnected")["players"] and A not in expired["players"]
+            and expired["gameTick"] > e.frame("S12","disconnected")["gameTick"],
+            "Follow termination, identity or travel limit differs")
     return {key:"PASS" for key in ("S11","S12")}
 
 

@@ -29,6 +29,7 @@ class FullConversationClient(PlayerAssistanceClient):
         super().__init__(root, skills, "candidate")
         self.fixture_seed = seed
         self.native_fixture = fixture
+        self.next_command_tick = {}
         self.storage_file = self.root / "server/game/world/data/cognitivecraft/storage/v1/metadata.current.json"
         self.env.update(CC_J02_NATIVE_LOGISTICS="true", CC_J04_CONVERSATION="true",
                         COGNITIVECRAFT_E2E_SNAPSHOT_TICKS="1")
@@ -39,6 +40,9 @@ class FullConversationClient(PlayerAssistanceClient):
             write_properties(self)
             props = game / "server.properties"
             props.write_text(re.sub(r"(?m)^level-seed=.*$", f"level-seed={self.fixture_seed}", props.read_text()))
+            if self.family == "J04-storage":
+                with props.open("a") as properties:
+                    properties.write("pause-when-empty-seconds=0\n")
             shutil.copytree(self.skills, game / "world/data/cognitivecraft/skills/v1")
             if self.native_fixture is not None:
                 (game / "mods").mkdir()
@@ -57,6 +61,12 @@ class FullConversationClient(PlayerAssistanceClient):
             log.write(result.stdout + result.stderr)
         suite.require(result.returncode == 0, "Compose " + " ".join(args) + ": " + result.stderr[-2500:])
         return result
+
+    def command(self, player, text, expected, timeout=30):
+        ready = self.next_command_tick.get(player, 0)
+        self.wait(lambda: self.snapshot()["gameTick"] >= ready, "Ordinary Minecraft command cooldown")
+        self.next_command_tick[player] = self.snapshot()["gameTick"] + 21
+        return super().command(player, text, expected, timeout)
 
     def say(self, player, words, expected, address="Ada"):
         return self.command(player, CHAT + f"{address} {words}", expected)
@@ -151,6 +161,7 @@ class FullConversationClient(PlayerAssistanceClient):
             SavedCourierClient.capture_disk(self, archive)
         for client in (A, B):
             self.stop(client)
+        self.next_command_tick.clear()
         self.start("server")
         self.start(A)
         self.start(B)
@@ -327,8 +338,6 @@ def storage(h):
         "setblock 9 201 3 minecraft:air",
         "item replace entity PlayerA weapon.mainhand with minecraft:iron_axe",
         "item replace entity PlayerB weapon.mainhand with minecraft:chest 3",
-        "fill 0 200 14 20 200 118 minecraft:stone",
-        "fill 3 201 16 6 205 16 minecraft:air",
         "setworldspawn 4 201 108",
         "tp PlayerA 2.5 201 10.5 180 0", "tp PlayerB 15.5 201 10.5 180 0",
     ])
@@ -402,13 +411,13 @@ def storage(h):
     h.lookup(A, 'Go to "Pair Control".', ABSENT)
     h.frame("S10", "split")
     for player in (A, B):
-        h.walk(player, (4,201,13), reach=.7)
-        h.walk(player, (4,201,108))
+        h.disconnect(player)
     h.wait(lambda: not h.snapshot()["arenaLoaded"] and not block(h, PAIR), "Original chunk actually unloaded", 65)
     h.frame("S10", "unloaded")
     for player in (A, B):
-        h.walk(player, (4,201,13))
-    h.wait(lambda: h.snapshot()["arenaLoaded"] and "type=single" in block(h, PAIR), "Original chunk actually reloaded")
+        h.start(player)
+    h.wait(lambda: (frame := h.snapshot())["arenaLoaded"] and set(frame["players"]) == {A,B}
+           and "type=single" in block(h, PAIR), "Original chunk actually reloaded with both principals")
     h.lookup(A, 'Go to "Pair Control".', ABSENT)
     h.frame("S10", "reloaded")
 
@@ -482,6 +491,9 @@ def mobility(h):
     h.disconnect(A)
     motion(h, "S12/disconnected.json", 30)
     h.frame("S12", "disconnected")
+    h.wait(lambda: (row := h.job(disconnected)) and row["state"] == "FAILED",
+           "Original follow ended after the caller stayed disconnected", 18)
+    h.frame("S12", "expired-offline")
     h.start(A)
     h.wait_job(A, disconnected, "FAILED")
     h.frame("S12", "expired")
