@@ -15,6 +15,24 @@ CONTRACT = "e1e97de64c8c8934d51b47bba143a1fccb49e9fedb8882380fc5cdd3fe008cb3"
 SCHEMA = "99901b31634957fa8d1c3ebeaa668a5ab4297139a98a015bde81f7e5b89c6589"
 CI = "5d687fc1502a583336383785ec136eeab0c1c9e7fd9aae681f0cda2ad62825bc"
 J00 = HERE / "j01-predecessor.json"
+J04_PIN = {
+    "stage": "J04",
+    "gate_status": "OWNED_GATES_PASS",
+    "source_sha": "56167d669839fdb4eebe6bee1d43f2af78bd45b9",
+    "tree_sha": "63a650cf415e7af68d0957ea90ceb1f41b07444a",
+    "jar_sha256": "fbbe9c578be7ead97e3a939976b49d735e49872b1b6ea8a7ca448c26a8acbb8a",
+    "docs_sha": "4e3fae867448a72fd6a78001b04309f2769971c2",
+    "docs_tree": "d1acf4eefad9c4fbc9b61baddf4544a23adae48d",
+    "docs_report_sha": "16eff03da311929e49964e8e2f6b4a9e02f4edfa",
+    "docs_input_sha": "c400ed90cf429b513e2179cec87f51db871bd68e",
+    "workflow_run": 47057811068,
+    "attempt": 1,
+    "artifact_id": 15697593781,
+    "artifact_sha256": "a9dae68dbc1cca36cd0582abbb0392c7d461b51373f8f408be5372f12e55b327",
+    "regression_artifact_id": 15697034951,
+    "regression_artifact_sha256": "a83e1788245b32f83daeccb6b1f32fc146472fd2e89af4afeb4194272bdda128",
+    "receipt_sha256": "41b746551823a541a0b27a841c3d79cb80ebfcb51444f69b69130a016cafe430"
+}
 
 
 def require(condition, detail):
@@ -132,14 +150,24 @@ def validate_j04(root=ROOT):
     return pin
 
 
+def validate_j05(root=ROOT):
+    pin = read(HERE / "j05-predecessor.json")
+    require(pin == J04_PIN
+            and text("rev-parse", pin["source_sha"] + "^{tree}", root=root) == pin["tree_sha"]
+            and is_ancestor(pin["source_sha"], "HEAD", root), "Exact qualified J04 handoff required.")
+    return pin
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lock", type=Path, default=LOCK)
-    parser.add_argument("--stage", required=True, choices=("J00", "J01", "J02", "J03", "J04"))
+    parser.add_argument("--stage", required=True, choices=("J00", "J01", "J02", "J03", "J04", "J05"))
     parser.add_argument("--require-qualified-a10-i00-c08-d11", action="store_true")
     args = parser.parse_args()
     lock_path = LOCK if args.lock == Path("integration-lock.json") else args.lock
     validate(lock_path)
+    if args.stage == "J05":
+        print("Verified the qualified J04 handoff", validate_j05()["source_sha"])
     if args.stage == "J04":
         print("Verified the qualified J03 handoff", validate_j04()["source_sha"])
     if args.stage == "J03":

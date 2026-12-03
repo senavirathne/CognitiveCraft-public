@@ -1,0 +1,529 @@
+{
+  "schema": 1,
+  "stage": "J05",
+  "source": "56167d669839fdb4eebe6bee1d43f2af78bd45b9",
+  "specification": "37fbf49e2aec4eddb3c7600217e585a1b349e48f",
+  "participants": {
+    "registration": [
+      "storage"
+    ],
+    "courier": [
+      "source",
+      "carrier",
+      "destination"
+    ],
+    "handoff": [
+      "sender",
+      "recipient"
+    ],
+    "assistance": [
+      "source_planks",
+      "destination_sticks"
+    ]
+  },
+  "cuts": {
+    "J05-REG-01": {
+      "profile": "registration",
+      "point": "registration-before-marker",
+      "save": [],
+      "before": [
+        3
+      ],
+      "live": [
+        3
+      ],
+      "restored": [
+        3
+      ],
+      "credit": 0,
+      "disposition": "PENDING_OR_ABSENT"
+    },
+    "J05-REG-02": {
+      "profile": "registration",
+      "point": "registration-marker-written",
+      "save": [],
+      "before": [
+        3
+      ],
+      "live": [
+        3
+      ],
+      "restored": [
+        3
+      ],
+      "credit": 0,
+      "disposition": "UNVERIFIED"
+    },
+    "J05-REG-03": {
+      "profile": "registration",
+      "point": "registration-marker-written",
+      "save": [
+        "storage"
+      ],
+      "before": [
+        3
+      ],
+      "live": [
+        3
+      ],
+      "restored": [
+        3
+      ],
+      "credit": 0,
+      "disposition": "UNVERIFIED"
+    },
+    "J05-REG-04": {
+      "profile": "registration",
+      "point": "registration-metadata-acknowledged",
+      "save": [
+        "storage"
+      ],
+      "before": [
+        3
+      ],
+      "live": [
+        3
+      ],
+      "restored": [
+        3
+      ],
+      "credit": 0,
+      "disposition": "REVALIDATED"
+    },
+    "J05-WDR-01": {
+      "profile": "courier",
+      "point": "withdraw-before-mutation",
+      "save": [],
+      "before": [
+        10,
+        3,
+        2
+      ],
+      "live": [
+        10,
+        3,
+        2
+      ],
+      "restored": [
+        10,
+        3,
+        2
+      ],
+      "credit": 0,
+      "disposition": "NO_EFFECT"
+    },
+    "J05-WDR-02": {
+      "profile": "courier",
+      "point": "withdraw-before-result-write",
+      "save": [],
+      "before": [
+        10,
+        3,
+        2
+      ],
+      "live": [
+        6,
+        7,
+        2
+      ],
+      "restored": [
+        10,
+        3,
+        2
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-WDR-03": {
+      "profile": "courier",
+      "point": "withdraw-result-acknowledged",
+      "save": [],
+      "before": [
+        10,
+        3,
+        2
+      ],
+      "live": [
+        6,
+        7,
+        2
+      ],
+      "restored": [
+        10,
+        3,
+        2
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-WDR-04": {
+      "profile": "courier",
+      "point": "withdraw-result-acknowledged",
+      "save": [
+        "source"
+      ],
+      "before": [
+        10,
+        3,
+        2
+      ],
+      "live": [
+        6,
+        7,
+        2
+      ],
+      "restored": [
+        6,
+        3,
+        2
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-WDR-05": {
+      "profile": "courier",
+      "point": "withdraw-result-acknowledged",
+      "save": [
+        "carrier"
+      ],
+      "before": [
+        10,
+        3,
+        2
+      ],
+      "live": [
+        6,
+        7,
+        2
+      ],
+      "restored": [
+        10,
+        7,
+        2
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-WDR-06": {
+      "profile": "courier",
+      "point": "withdraw-result-acknowledged",
+      "save": [
+        "source",
+        "carrier"
+      ],
+      "before": [
+        10,
+        3,
+        2
+      ],
+      "live": [
+        6,
+        7,
+        2
+      ],
+      "restored": [
+        6,
+        7,
+        2
+      ],
+      "credit": 0,
+      "disposition": "CUSTODY_ONLY"
+    },
+    "J05-DEP-01": {
+      "profile": "courier",
+      "point": "deposit-before-mutation",
+      "save": [],
+      "before": [
+        6,
+        7,
+        2
+      ],
+      "live": [
+        6,
+        7,
+        2
+      ],
+      "restored": [
+        6,
+        7,
+        2
+      ],
+      "credit": 0,
+      "disposition": "CUSTODY_ONLY"
+    },
+    "J05-DEP-02": {
+      "profile": "courier",
+      "point": "deposit-before-result-write",
+      "save": [],
+      "before": [
+        6,
+        7,
+        2
+      ],
+      "live": [
+        6,
+        3,
+        6
+      ],
+      "restored": [
+        6,
+        7,
+        2
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-DEP-03": {
+      "profile": "courier",
+      "point": "deposit-result-acknowledged",
+      "save": [],
+      "before": [
+        6,
+        7,
+        2
+      ],
+      "live": [
+        6,
+        3,
+        6
+      ],
+      "restored": [
+        6,
+        7,
+        2
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-DEP-04": {
+      "profile": "courier",
+      "point": "deposit-result-acknowledged",
+      "save": [
+        "carrier"
+      ],
+      "before": [
+        6,
+        7,
+        2
+      ],
+      "live": [
+        6,
+        3,
+        6
+      ],
+      "restored": [
+        6,
+        3,
+        2
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-DEP-05": {
+      "profile": "courier",
+      "point": "deposit-result-acknowledged",
+      "save": [
+        "destination"
+      ],
+      "before": [
+        6,
+        7,
+        2
+      ],
+      "live": [
+        6,
+        3,
+        6
+      ],
+      "restored": [
+        6,
+        7,
+        6
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-DEP-06": {
+      "profile": "courier",
+      "point": "settlement-acknowledged",
+      "save": [
+        "carrier",
+        "destination"
+      ],
+      "before": [
+        6,
+        7,
+        2
+      ],
+      "live": [
+        6,
+        3,
+        6
+      ],
+      "restored": [
+        6,
+        3,
+        6
+      ],
+      "credit": 4,
+      "disposition": "SETTLED"
+    },
+    "J05-HND-01": {
+      "profile": "handoff",
+      "point": "handoff-before-mutation",
+      "save": [],
+      "before": [
+        9,
+        1
+      ],
+      "live": [
+        9,
+        1
+      ],
+      "restored": [
+        9,
+        1
+      ],
+      "credit": 0,
+      "disposition": "NO_EFFECT"
+    },
+    "J05-HND-02": {
+      "profile": "handoff",
+      "point": "handoff-before-result-write",
+      "save": [],
+      "before": [
+        9,
+        1
+      ],
+      "live": [
+        5,
+        5
+      ],
+      "restored": [
+        9,
+        1
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-HND-03": {
+      "profile": "handoff",
+      "point": "handoff-result-acknowledged",
+      "save": [
+        "sender"
+      ],
+      "before": [
+        9,
+        1
+      ],
+      "live": [
+        5,
+        5
+      ],
+      "restored": [
+        5,
+        1
+      ],
+      "credit": 0,
+      "disposition": "UNKNOWN"
+    },
+    "J05-HND-04": {
+      "profile": "handoff",
+      "point": "settlement-acknowledged",
+      "save": [
+        "sender",
+        "recipient"
+      ],
+      "before": [
+        9,
+        1
+      ],
+      "live": [
+        5,
+        5
+      ],
+      "restored": [
+        5,
+        5
+      ],
+      "credit": 4,
+      "disposition": "SETTLED"
+    },
+    "J05-WAIT-01": {
+      "profile": "assistance",
+      "point": "assistance-before-waiting-write",
+      "save": [],
+      "before": [
+        0,
+        0
+      ],
+      "live": [
+        0,
+        0
+      ],
+      "restored": [
+        0,
+        0
+      ],
+      "credit": 0,
+      "disposition": "NO_DURABLE_QUESTION"
+    },
+    "J05-WAIT-02": {
+      "profile": "assistance",
+      "point": "assistance-before-question-delivery",
+      "save": [],
+      "before": [
+        0,
+        0
+      ],
+      "live": [
+        0,
+        0
+      ],
+      "restored": [
+        0,
+        0
+      ],
+      "credit": 0,
+      "disposition": "ORIGINAL_QUESTION"
+    },
+    "J05-WAIT-03": {
+      "profile": "assistance",
+      "point": "assistance-before-reobservation",
+      "save": [],
+      "before": [
+        0,
+        0
+      ],
+      "live": [
+        0,
+        0
+      ],
+      "restored": [
+        0,
+        0
+      ],
+      "credit": 0,
+      "disposition": "REOBSERVATION_REQUIRED"
+    },
+    "J05-WAIT-04": {
+      "profile": "assistance",
+      "point": "assistance-continuation-acknowledged",
+      "save": [],
+      "before": [
+        2,
+        0
+      ],
+      "live": [
+        2,
+        0
+      ],
+      "restored": [
+        2,
+        0
+      ],
+      "credit": 0,
+      "disposition": "ORIGINAL_CONTINUATION"
+    }
+  }
+}

@@ -187,5 +187,53 @@
   "status": "VERIFIED_PREREQUISITES",
   "design_docs_sha": "37fbf49e2aec4eddb3c7600217e585a1b349e48f",
   "integration_docs_branch": "docs/qualified-ab-conversation-logistics",
-  "schema_sha256": "99901b31634957fa8d1c3ebeaa668a5ab4297139a98a015bde81f7e5b89c6589"
+  "schema_sha256": "99901b31634957fa8d1c3ebeaa668a5ab4297139a98a015bde81f7e5b89c6589",
+  "j05_native_boundary_sites": {
+    "registration": {
+      "path": "fabric/src/main/java/dev/aivillages/fabric/storage/StorageRegistration.java",
+      "owner": "StorageRegistration$Registration",
+      "before_marker": "writeMarker entry with ACKNOWLEDGED prepared binding",
+      "marker_live": "writeMarker before StorageRegistry.acknowledgeBinding after native marker write",
+      "both_acknowledged": "report return with ACKNOWLEDGED registry write and verified native binding"
+    },
+    "withdrawal": {
+      "path": "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java",
+      "owner": "FabricLogisticsRuntime$Run",
+      "before": "mutate entry after the original PREPARED future and authorization check",
+      "after": "mutate before scheduling NativeRecipeJournal.result",
+      "acknowledged": "acknowledge entry after the original result future completes"
+    },
+    "deposit": {
+      "path": "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java",
+      "owner": "FabricLogisticsRuntime$Run",
+      "before": "mutate entry after the original PREPARED future and authorization check",
+      "after": "mutate before scheduling NativeRecipeJournal.result",
+      "acknowledged": "acknowledge entry after the original result future completes"
+    },
+    "handoff": {
+      "path": "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java",
+      "owner": "FabricLogisticsRuntime$Run",
+      "before": "mutate entry after the original PREPARED future and authorization check",
+      "after": "mutate before scheduling NativeRecipeJournal.result",
+      "acknowledged": "acknowledge entry after the original result future completes"
+    },
+    "saved_settlement": {
+      "path": "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java",
+      "owner": "FabricLogisticsRuntime",
+      "settled": "step observes original A Job's durable native-logistics-saves/1 completion after loading all participant saves"
+    },
+    "assistance": {
+      "path": "fabric/src/main/java/dev/aivillages/fabric/FabricPlayerAssistance.java",
+      "owner": "FabricPlayerAssistance",
+      "waiting_before_publication": "consider before JobLifecycleStore.waitForAssistance",
+      "waiting_before_delivery": "notify before ServerPlayer.sendSystemMessage with committed original question",
+      "before_reobservation": "reply before FabricProductionActivities.observe after current reply authorization",
+      "continuation_acknowledged": "notify before ServerPlayer.sendSystemMessage after A accepts the original continuation"
+    },
+    "native_save": {
+      "reference": "e2e/parallel_a/java/dev/aivillages/fabric/RuntimeADepositProbe.java",
+      "block": "ServerChunkCache.save(true)",
+      "actor": "PersistentEntitySectionManager native entity-storage save"
+    }
+  }
 }
