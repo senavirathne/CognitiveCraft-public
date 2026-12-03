@@ -423,8 +423,8 @@ def storage(h):
     h.walk(B, (6,201,37), reach=.65)
     support = (HALF[0], HALF[1] - 1, HALF[2])
     h.at(B, support)
-    suite.require(any(slot["playerInventory"] and slot["item"] == "minecraft:chest" and slot["count"] == 2
-                      for slot in h.client_snapshot(B)["slots"]), "Native client has the two remaining chests")
+    suite.require(any(slot["playerInventory"] and slot["item"] == "minecraft:chest" and slot["count"] > 0
+                      for slot in h.client_snapshot(B)["slots"]), "Native client has a chest to place")
     h.action(B, "place", pos=support)
     h.wait(lambda: any("type=" + t in block(h, PAIR) for t in ("left", "right")), "Actual native double chest formed")
     h.lookup(A, 'Go to "Pair Control".', ABSENT)

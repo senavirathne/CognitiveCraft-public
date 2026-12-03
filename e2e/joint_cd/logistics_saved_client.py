@@ -59,12 +59,16 @@ class SavedCourierClient(LogisticsOwnerClient):
     def wait_credit(self, player, root, credit, timeout):
         def accounted():
             row = self.original_job(root)
-            return row and row["state"] == "SUCCEEDED" and row["attempts"][-1]["credited"] == credit
+            if not row or row["state"] != "SUCCEEDED" or row["attempts"][-1]["credited"] != credit:
+                return False
+            # The durable write can finish before the server publishes its current Job view.
+            current = self.snapshot()["players"].get(player, {}).get("jobs", {}).get(root)
+            return current and current["state"] == "SUCCEEDED" and current["fulfilled"] == credit
 
-        self.wait(accounted, "Original A Job acknowledged credit " + str(credit), timeout)
+        self.wait(accounted, "Durable and live original A Job show credit " + str(credit), timeout)
         result = self.status(player, root)
         suite.require(result["state"] == "SUCCEEDED" and result["settled"] == str(credit),
-                      "Connected status disagrees with durable courier credit")
+                      f"Connected status disagrees with original courier credit {credit}: {result}")
         return result
 
     def vector(self, state=None):
