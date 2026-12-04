@@ -28,6 +28,9 @@ def commit(root, sha):
         name, email, moment, zone = re.fullmatch(key + r" (.*) <(.*)> (\d+) ([+-]\d{4})", line).groups()
         value[key] = {"name": name, "email": email, "date": _utc(int(moment))}
         value["timezone"] = zone
+    signature = header.split("\ngpgsig ", 1)
+    if len(signature) == 2:
+        value["signature"] = "gpgsig " + signature[1] + "\n"  # the last header: a signed commit keeps its bytes
     value["message"] = message  # docs_check.commit_object restores the stripped final newline
     return value
 
@@ -38,7 +41,7 @@ def _utc(moment):
 
 def tree(root, sha):
     rows = text("ls-tree", sha, root=root).splitlines()
-    return [[mode, name, oid] for mode, _, oid, name in (re.split(r"\s+", row, 3) for row in rows)]
+    return [[mode, name, oid] for mode, _, oid, name in (re.split(r"\s+", row, maxsplit=3) for row in rows)]
 
 
 def snapshot(root, ref, predecessor, files):

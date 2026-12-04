@@ -26,7 +26,7 @@ def commit_object(commit):
         return f"{key} {who['name']} <{who['email']}> {moment} {commit['timezone']}\n"
 
     lines = [f"tree {commit['tree']}\n", *(f"parent {sha}\n" for sha in commit["parents"]),
-             identity("author"), identity("committer"), "\n", commit["message"]]
+             identity("author"), identity("committer"), commit.get("signature", ""), "\n", commit["message"]]
     content = "".join(lines).encode()
     for candidate in (content, content + b"\n"):
         if git_object("commit", candidate) == commit["sha"]:
