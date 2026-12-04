@@ -1,4 +1,5 @@
 import copy, json, os, tempfile, unittest
+from unittest import mock
 from pathlib import Path
 from zipfile import ZipFile
 from common import HERE, REPO, RELEASE, BASE, git
@@ -24,6 +25,16 @@ class NativePackagingTest(unittest.TestCase):
             descriptor['entrypoints']['main'].append('dev.aivillages.fabric.storage.UnrequestedInitializer')
             with ZipFile(jar,'w') as z:z.writestr('fabric.mod.json',json.dumps(descriptor))
             with self.assertRaisesRegex(ValueError,'entrypoints'):inspect_release(jar)
+    def test_joint_candidate_expects_its_own_descriptors(self):
+        with tempfile.TemporaryDirectory() as d:
+            jar=Path(d)/'release.jar'
+            with ZipFile(jar,'w') as z:
+                for name in ('fabric.mod.json','ai-villages.mixins.json'):
+                    z.writestr(name,git('show','HEAD:fabric/src/main/resources/'+name).replace('${version}','0.1.0'))
+            with mock.patch.dict(os.environ,{'GITHUB_REF':'refs/heads/integration/qualified-ab-conversation-logistics'}):inspect_release(jar)
+            if git('show','HEAD:fabric/src/main/resources/fabric.mod.json')!=git('show',BASE+':fabric/src/main/resources/fabric.mod.json'):
+                with mock.patch.dict(os.environ,{'GITHUB_REF':'refs/heads/other'}):
+                    with self.assertRaisesRegex(ValueError,'entrypoints'):inspect_release(jar)
     def test_actual_built_release_and_fixture_are_separate(self):
         if not RELEASE.exists():
             if os.getenv('CC_D_REQUIRE_BUILT')=='1':self.fail('mandatory release build missing')

@@ -22,6 +22,11 @@ SEED = 20261029
 PARTICIPANTS = ("PlayerA", "PlayerB")
 
 
+def stopped(positions, tolerance=0.001):
+    """True once the two latest client positions are the same point."""
+    return len(positions) >= 2 and all(abs(a - b) <= tolerance for a, b in zip(positions[-1], positions[-2]))
+
+
 class NoCoordinateRegistrationClient(suite.Harness):
     def start(self, component):
         if component == "server" and not (self.root / "server/game/server.properties").exists():
@@ -40,6 +45,12 @@ class NoCoordinateRegistrationClient(suite.Harness):
         return result
 
     def at(self, player, target):
+        # A walk stops the keys but the player still slides; aim only once it stands still.
+        positions = []
+        def settled():
+            positions.append(self.client_snapshot(player)["pos"])
+            return stopped(positions) or None
+        self.wait(settled, "Ordinary player stopped moving " + player)
         before = self.snapshot()["tick"]
         self.action(player, "look", pos=list(target))
         self.wait(lambda: self.snapshot()["tick"] >= before + 10, "Server received look packets")

@@ -12,14 +12,20 @@ def fixture_descriptor(value):
     require(value.get('entrypoints') == {'fabric-gametest':ENTRIES},'non-D or automatic fixture entrypoint')
     require(value.get('mixins') == ['parallel-d.mixins.json','parallel-d-save-fixture.mixins.json'],'wrong fixture mixins')
 
+def descriptor_source():
+    # J06: the joint candidate's descriptors register peer mixins; e2e/joint_cd/ownership.py audits them.
+    from ownership import joint_candidate
+    return 'HEAD' if joint_candidate() else BASE
+
 def inspect_release(path):
     with ZipFile(path) as archive:
         names = archive.namelist(); require(len(names) == len(set(names)),'duplicate release ZIP entries')
         for name in names:
             require(not any(x in name.lower() for x in ('e2e','gametest','testauthority','parallel-d.mixins','storagemetadataprobe','storagetestsupport','storageaclsequenceprobe','storagepolicytestsupport','storageresolutionprobe','storageresolutiontestsupport')),'test authority in release: '+name)
-        expected = git('show',BASE+':fabric/src/main/resources/fabric.mod.json').replace('${version}','0.1.0')
+        source = descriptor_source()
+        expected = git('show',source+':fabric/src/main/resources/fabric.mod.json').replace('${version}','0.1.0')
         require(archive.read('fabric.mod.json').decode().strip() == expected.strip(),'production entrypoints/descriptor changed')
-        require(archive.read('ai-villages.mixins.json').decode().strip() == git('show',BASE+':fabric/src/main/resources/ai-villages.mixins.json').strip(),'production mixins changed')
+        require(archive.read('ai-villages.mixins.json').decode().strip() == git('show',source+':fabric/src/main/resources/ai-villages.mixins.json').strip(),'production mixins changed')
     return names
 
 def inspect_fixture(path):
