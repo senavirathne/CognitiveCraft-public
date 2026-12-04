@@ -14,9 +14,9 @@ def compatibility_source(integration):
     if not integration:
         return "impl/activity-production-planning", None
     import os
-    from parallel_i00.identity import BRANCH, PRODUCTION, candidate, sha256
+    from parallel_i00.identity import PRODUCTION, candidate, event_branch, sha256
 
-    return BRANCH, candidate(os.environ.get("GITHUB_SHA"), sha256(PRODUCTION))
+    return event_branch(), candidate(os.environ.get("GITHUB_SHA"), sha256(PRODUCTION))
 
 
 def settled_owner(view):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import re
 import struct
@@ -22,6 +23,13 @@ FORBIDDEN = (b"net/minecraft/", b"net/fabricmc/", b"dev/aivillages/fabric/",
              b"dev/aivillages/core/kernel/storage/", b"dev/aivillages/core/kernel/logistics/",
              b"dev/aivillages/core/kernel/mobility/")
 PEER_BRANCHES = ("storage-mobility-logistics", "activity-runtime-recovery", "qualified-ab-conversation-logistics")
+# J06 reruns the C gates on the joint candidate, which descends from the C08 BRANCH_READY source.
+JOINT_REF = "refs/heads/integration/qualified-ab-conversation-logistics"
+QUALIFIED = "e99aecbc84081fe85e3316c50a1cca375e2a342e"
+
+
+def joint_candidate():
+    return os.environ.get("GITHUB_REF") == JOINT_REF
 
 
 def allowed(path, docs=False):
@@ -81,6 +89,13 @@ def worktree(root, current, docs=False):
         p = root / path
         if path in skip and not p.exists():
             continue  # Explicit sparse index; the complete frozen tree was separately compared above.
+        if mode == "120000":  # A recorded symlink, as the joint candidate tracks; compare its target bytes.
+            check(p.is_symlink(), "tracked symlink replaced: " + path)
+            content = os.readlink(p).encode()
+            check(hashlib.sha1(b"blob " + str(len(content)).encode() + b"\0" + content).hexdigest() == sha,
+                  "uncommitted symlink target: " + path)
+            checked += 1
+            continue
         check(p.is_file() and not p.is_symlink(), "missing/symlink tracked path: " + path)
         content = p.read_bytes()
         actual = hashlib.sha1(b"blob " + str(len(content)).encode() + b"\0" + content).hexdigest()
@@ -122,19 +137,27 @@ def audit(root=ROOT, docs_root=None, static_only=False):
     exceptions = {f["path"]: f["after_sha256"] for f in ci["files"]}
     check(digest(root / "e2e/parallel_c/design-freeze.json") == FREEZE, "external freeze manifest mismatch")
     base, head = tree(root, BASE), tree(root, "HEAD")
-    # Per-commit audit uses the same exact workflow exception, including its object bytes.
-    subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", BASE, "HEAD"], check=True)
-    for row in git(root, "rev-list", "--parents", BASE + "..HEAD").splitlines():
-        parts = row.split(); check(len(parts) == 2, "peer/A merge after frozen base")
-        audit_trees(base, tree(root, parts[0]), exceptions=exceptions, root=root)
-    audit_trees(base, head, exceptions=exceptions, root=root)
-    # Catch imported peer history even when that commit changes only an allowed path.
-    new = set(git(root, "rev-list", BASE + "..HEAD").split())
-    for ref in git(root, "for-each-ref", "--format=%(refname)").splitlines():
-        if any(branch in ref for branch in PEER_BRANCHES):
-            check(not new.intersection(git(root, "rev-list", ref, "^" + BASE).split()), "imported peer/A commit: " + ref)
+    corrections = None
+    if joint_candidate():
+        # The joint candidate merges peers by design; e2e/joint_cd/ownership.py audits that merge.
+        subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", QUALIFIED, "HEAD"], check=True)
+        qualified = tree(root, QUALIFIED)
+        corrections = sorted(p for p in qualified.keys() | head.keys() if allowed(p) and qualified.get(p) != head.get(p))
+        new = set(git(root, "rev-list", QUALIFIED + "..HEAD").split())
+    else:
+        # Per-commit audit uses the same exact workflow exception, including its object bytes.
+        subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", BASE, "HEAD"], check=True)
+        for row in git(root, "rev-list", "--parents", BASE + "..HEAD").splitlines():
+            parts = row.split(); check(len(parts) == 2, "peer/A merge after frozen base")
+            audit_trees(base, tree(root, parts[0]), exceptions=exceptions, root=root)
+        audit_trees(base, head, exceptions=exceptions, root=root)
+        # Catch imported peer history even when that commit changes only an allowed path.
+        new = set(git(root, "rev-list", BASE + "..HEAD").split())
+        for ref in git(root, "for-each-ref", "--format=%(refname)").splitlines():
+            if any(branch in ref for branch in PEER_BRANCHES):
+                check(not new.intersection(git(root, "rev-list", ref, "^" + BASE).split()), "imported peer/A commit: " + ref)
     checked = worktree(root, head)
-    for f in ci["files"]:
+    for f in ci["files"] if corrections is None else ():  # The joint lock records the composed workflow bytes.
         check(digest(root / f["path"]) == f["after_sha256"], "frozen trigger patch absent: " + f["path"])
     hashes = contract_hashes(root / "e2e/parallel_c/contracts")
     check(docs_root is not None, "separate frozen docs checkout required")
@@ -143,13 +166,15 @@ def audit(root=ROOT, docs_root=None, static_only=False):
     audit_trees(tree(docs_root, DOCS_BASE), tree(docs_root, "HEAD"), docs=True)
     docs_checked = worktree(docs_root, tree(docs_root, "HEAD"), docs=True)
     check(contract_hashes(docs_root / DOC_PREFIX / "contracts") == hashes, "source/docs contract bytes differ")
-    for path in (root / "core/src/main/java").rglob("*.java"):
+    # On the joint candidate, peer domains are legitimately composed; isolate the C domain itself.
+    domain = "dev/aivillages/core/" + ("kernel/interaction/" if corrections is not None else "")
+    for path in (root / "core/src/main/java" / domain).rglob("*.java"):
         text = path.read_bytes()
         for prefix in FORBIDDEN:
             check(re.search(rb"\bimport\s+(?:static\s+)?" + re.escape(prefix.replace(b"/", b".")), text) is None,
                   "core import outside domain: " + str(path))
     blocks = []; compiled = 0
-    classes = list((root / "core/build/classes/java/main").rglob("*.class"))
+    classes = list((root / "core/build/classes/java/main" / domain).rglob("*.class"))
     if not classes:
         blocks.append("core/build/classes/java/main: target-JDK compiled dependency audit unavailable")
     for path in classes:
@@ -160,7 +185,7 @@ def audit(root=ROOT, docs_root=None, static_only=False):
             names = jar.namelist(); check(len(names) == len(set(names)), "duplicate release JAR entries")
             check(not any("e2e" in name.lower() or "parallelcfixture" in name.lower() for name in names), "fixture in release JAR")
             for name in names:
-                if name.startswith("dev/aivillages/core/") and name.endswith(".class"):
+                if name.startswith(domain) and name.endswith(".class"):
                     constant_pool(jar.read(name))
     else:
         blocks.append("fabric/build/libs/ai-villages-0.1.0.jar: release packaging audit unavailable")
@@ -168,6 +193,7 @@ def audit(root=ROOT, docs_root=None, static_only=False):
             "static_status": "PASS", "base_sha": BASE, "docs_base_sha": DOCS_BASE,
             "baseline_files": len(base), "worktree_files": checked, "docs_worktree_files": docs_checked,
             "source_commits_after_base": len(new), "compiled_core_classes": compiled,
+            "joint_corrections": corrections,
             "contract_sha256": CONTRACT, "blocked": blocks, "scope": "STATIC_ONLY" if static_only else "COMPLETE"}
 
 

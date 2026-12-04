@@ -9,6 +9,8 @@ from recovery_fixture import native_saved
 from lifecycle_cases import contexts,LIVE_CASES,DEATH_CASES,HANDOFF_CASES,disposition,handoff
 from suite import ROOT,atomic,read,require,reconnect_players,DENIED_PATTERN
 from generalization_support import LOG,BIRCH,AXE,PLANK,STICK,coord,Inconclusive
+# The I00 integration and the joint candidate that descends from it run the integrated assertions.
+INTEGRATION_BRANCHES=('integration/activity-runtime-production','integration/qualified-ab-conversation-logistics')
 from generalization import receipts
 from baseline import native_process
 from deposits import manifest
@@ -451,7 +453,7 @@ def handoff_case(h,seed,template,kind):
             h.save_checkpoint();value['restart']=h.restart(hard=True);h.quiet(60)
             require(job(h,value['run'])==final,'Restart replayed or changed the completed handoff')
             denied['obsoleteGeneration']=h.command('PlayerA',command,'handoff=false')
-            if read(h.root/'metadata.json')['sourceBranch']=='integration/activity-runtime-production':
+            if read(h.root/'metadata.json')['sourceBranch'] in INTEGRATION_BRANCHES:
                 value['lateOriginalReport']=h.observation('late-original-report',root=final['id'],
                         principal=h.players['PlayerA'],revision=value['originalAtCut']['revision'])
                 h.quiet(40)

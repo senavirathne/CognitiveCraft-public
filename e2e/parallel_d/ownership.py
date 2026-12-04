@@ -77,15 +77,30 @@ def docs_parity(root):
     for p in source.rglob('*'):
         if p.is_file(): require((docs/p.relative_to(source)).read_bytes() == p.read_bytes(),'source/docs contract bytes differ')
 
+# J06 reruns the D gates on the joint candidate, which descends from the D11 BRANCH_READY source.
+JOINT_REF='refs/heads/integration/qualified-ab-conversation-logistics'
+QUALIFIED='456d41b5e7223205c4a80ce14567fada23d136bd'
+
+def joint_candidate():
+    return os.environ.get('GITHUB_REF') == JOINT_REF
+
 def audit(base=BASE,docs_base=DOCS_BASE,docs_root=None,require_built=False):
     require(base == BASE and docs_base == DOCS_BASE,'floating or unknown baseline')
     git('merge-base','--is-ancestor',base,'HEAD')
-    require(not git('rev-list','--min-parents=2',base+'..HEAD'),'peer/A merge introduced')
+    joint=joint_candidate()
     manifest=HERE/'ci-freeze/trigger-patch-manifest.json'; require(sha(manifest) == CI_MANIFEST,'CI freeze changed')
     ci=read(manifest); require(sha(HERE/'ci-freeze/minimal-push-triggers.patch') == ci['patch_sha256'],'CI patch changed')
     baseline=inventory(REPO,base);candidate=inventory(REPO,'HEAD')
-    check_changes(baseline,candidate,{r['path'] for r in ci['files']})
-    for path,entry in baseline.items():
+    corrections=None
+    if joint:
+        # The joint candidate merges peers by design; e2e/joint_cd/ownership.py audits that merge.
+        git('merge-base','--is-ancestor',QUALIFIED,'HEAD')
+        qualified=inventory(REPO,QUALIFIED)
+        corrections=sorted(p for p in qualified.keys()|candidate.keys() if allowed(p) and qualified.get(p)!=candidate.get(p))
+    else:
+        require(not git('rev-list','--min-parents=2',base+'..HEAD'),'peer/A merge introduced')
+        check_changes(baseline,candidate,{r['path'] for r in ci['files']})
+    for path,entry in ({} if joint else baseline).items():
         p=REPO/path;require(p.is_file() and not p.is_symlink(),'protected file removed/type changed: '+path)
         actual=hashlib.sha256(p.read_bytes()).hexdigest()
         if path in {r['path'] for r in ci['files']}:
@@ -109,7 +124,8 @@ def audit(base=BASE,docs_base=DOCS_BASE,docs_root=None,require_built=False):
         require(all(after.get(p)==v for p,v in before.items()),'protected documentation changed')
         require(all(p.startswith('docs/implementation/parallel-d/') for p in after.keys()-before.keys()),'unowned new docs')
         docs_parity(docs_root);docs_pin=git('rev-parse','HEAD',root=docs_root)
-    return {'scope':'D_OWNERSHIP','protected_files':len(baseline),'core_class_files':classes,'docs_sha':docs_pin,'contract_sha256':CONTRACT}
+    return {'scope':'D_OWNERSHIP','protected_files':len(baseline),'core_class_files':classes,'docs_sha':docs_pin,'contract_sha256':CONTRACT,
+            'joint_corrections':corrections}
 
 if __name__ == '__main__':
     p=argparse.ArgumentParser();p.add_argument('--base',default=BASE);p.add_argument('--docs-base',default=DOCS_BASE)

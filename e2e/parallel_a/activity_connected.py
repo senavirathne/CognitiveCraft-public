@@ -2,7 +2,7 @@
 import argparse,json,shutil,time,traceback,uuid
 from pathlib import Path
 from claims_connected import ClaimsHarness
-from lifecycle_connected import checkpoint,starting_checkpoint
+from lifecycle_connected import INTEGRATION_BRANCHES,checkpoint,starting_checkpoint
 from recovery_seed import start as retained_seed
 from recovery_native import one as original_case,restart_after_cut
 from recovery_controls import unsaved
@@ -90,7 +90,7 @@ def runtime_case(h,seed,name):
                     allowance=before['remaining'],revision=before['revision'],generation=before['generation'],artifact=h.hashes['cognitivecraft:deliver_oak_logs'])
             require(denied_prepare['change']['code']=='REJECTED' and denied_prepare['change']['reason']=='AUTHORITY_DENIED','Foreign writer was not refused by actual Jobs boundary')
             result.update(denied=denied,deniedPrepare=denied_prepare,after=h.view(root));require(all(result['after'][k]==before[k] for k in ('revision','generation','confirmedCredit','checkpoints','currentStep','cumulativeUsage','originalDeadline') if k in before),'Denied writer changed authoritative progress')
-            if read(h.root/'metadata.json')['sourceBranch']=='integration/activity-runtime-production':
+            if read(h.root/'metadata.json')['sourceBranch'] in INTEGRATION_BRANCHES:
                 result['invalidProposals']={kind:h.runtime_rpc('invalid-prepare',root,kind=kind,
                         artifact=h.hashes['cognitivecraft:deliver_oak_logs']) for kind in ('primitive','allowance','deadline')}
                 require(all(v['change']['code']=='REJECTED' and v['snapshotUnchanged']

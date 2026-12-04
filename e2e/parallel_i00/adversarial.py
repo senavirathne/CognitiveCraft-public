@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 
-from .identity import BRANCH, ROOT, candidate, sha256, verify_metadata
+from .identity import ROOT, event_branch, candidate, sha256, verify_metadata
 
 
 # Source: docs/implementation/parallel-activity/README.md at 88bc5d2f49da49a9b436c9981eaf075d202f92c2.
@@ -191,7 +191,7 @@ def observer_audit(raw, identity):
     if sha256(server / "ai-villages-0.1.0.jar") != identity["productionSha256"]:
         raise ValueError("Installed native production JAR differs")
     expected = {
-        "sourceCommit": identity["source"], "sourceTree": identity["tree"], "sourceBranch": BRANCH,
+        "sourceCommit": identity["source"], "sourceTree": identity["tree"], "sourceBranch": event_branch(),
         "releaseSha256": identity["productionSha256"], "observerSha256": observer, "profile": "B01",
         "configurationSha256": sha256(raw / "configuration-manifest.json"), **identity["ci"],
     }

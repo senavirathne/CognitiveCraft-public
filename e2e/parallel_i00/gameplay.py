@@ -13,7 +13,8 @@ from campaigns.crafting.generator import AXE, STICK, COMMANDS
 from campaigns.crafting.harness import CraftingHarness, coord
 from suite import atomic, read, require
 
-BRANCH_REF = "refs/heads/integration/activity-runtime-production"
+from .identity import event_branch
+
 BASELINE = "ea7de8000b2b484b885576c34ed5358274936ce9"
 PRODUCTION = ROOT / "fabric/build/libs/ai-villages-0.1.0.jar"
 NEW_PLANKS = tuple(f"minecraft:{material}_planks" for material in (
@@ -145,7 +146,7 @@ def witness_identity(metadata, source, jar, profile):
             and metadata.get("i00Profile") == profile, "Wrong native runtime or profile")
     require((metadata.get("binaries", {}).get("production") or {}).get("sha256") == jar,
             "Native production copy identity differs")
-    require(ci.get("GITHUB_REF") == BRANCH_REF and os.environ.get("GITHUB_REF") == BRANCH_REF,
+    require(ci.get("GITHUB_REF") == os.environ.get("GITHUB_REF") == "refs/heads/" + event_branch(),
             "Qualification requires the isolated integration branch")
     for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
         require(os.environ.get(key) and ci.get(key) == os.environ[key], f"Wrong native event {key}")
