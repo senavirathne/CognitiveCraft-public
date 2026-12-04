@@ -122,6 +122,15 @@ def verify_build(directory, pins, expected_jar=None):
     return xml_cases(paths, identities)
 
 
+def unregistered_owned_cases(added, expected, joint):
+    """C's branch: the new cases are exactly the registry. Joint candidate: peers add their own cases,
+    so every registered case must be present and C's own test classes may hold no unregistered case."""
+    if not joint:
+        return added != expected
+    owned = {case.split("#", 1)[0] for case in expected}
+    return not expected <= added or any(case.split("#", 1)[0] in owned for case in added - expected)
+
+
 def metric(rows, planned):
     counts = {outcome: sum(r["outcome"] == outcome for r in rows.values()) for outcome in ("PASS", "FAIL", "REFUSED_EXPECTED", "INCONCLUSIVE")}
     return {"planned": planned, "executed": len(rows), "passed": counts["PASS"], "failed": counts["FAIL"],
@@ -180,7 +189,9 @@ def qualify(root, stage, source, tree, jar, docs_root=None):
     registered_unit = registry["unit_cases"] + registry.get("regression_unit_cases", [])
     expected_unit = {case["xml_id"] for case in registered_unit}
     check(len(expected_unit) == len(registered_unit), "duplicate unit registry case")
-    check(set(unit) - set(baseline) == expected_unit, "missing/unregistered owned Java case")
+    from ownership import joint_candidate
+    check(not unregistered_owned_cases(set(unit) - set(baseline), expected_unit, joint_candidate()),
+          "missing/unregistered owned Java case")
     check(len(baseline) == registry["baseline_module_cases"], "frozen baseline count changed")
     python = xml_cases([root / "python/python.xml"])
     registered_python = registry["python_cases"] + registry.get("regression_python_cases", [])

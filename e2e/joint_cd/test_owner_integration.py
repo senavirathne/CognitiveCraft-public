@@ -11,15 +11,15 @@ sys.path.insert(0, str(E2E))
 from parallel_i00 import identity  # noqa: E402
 
 
-def owner_audit(folder):
-    """Import one owner's ownership module in isolation from the other owner's same-named modules."""
+def owner_audit(folder, module_name="ownership"):
+    """Import one owner's module in isolation from the other owner's same-named modules."""
     import importlib.util
     path = E2E / folder
     for name in ("common", "ownership", "packaging"):
         sys.modules.pop(name, None)
     sys.path.insert(0, str(path))
     try:
-        spec = importlib.util.spec_from_file_location(folder + "_ownership", path / "ownership.py")
+        spec = importlib.util.spec_from_file_location(folder + "_" + module_name, path / (module_name + ".py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -71,6 +71,25 @@ class PeerOwnerJointModeTest(unittest.TestCase):
         lock = __import__("json").loads((Path(__file__).parent / "integration-lock.json").read_text())["required"]
         self.assertEqual(owner_audit("parallel_c").QUALIFIED, lock["C08"]["source_sha"])
         self.assertEqual(owner_audit("parallel_d").QUALIFIED, lock["D11"]["source_sha"])
+
+
+class CUnitRegistryTest(unittest.TestCase):
+    """C's frozen unit registry is exact on C's branch; on the joint candidate it binds C's own test classes."""
+    EXPECTED = {"c.Kernel#a()", "c.Kernel#b()"}
+
+    def problem(self, added, joint):
+        return owner_audit("parallel_c", "verify").unregistered_owned_cases(set(added), self.EXPECTED, joint)
+
+    def test_branch_mode_stays_exact(self):
+        self.assertFalse(self.problem(self.EXPECTED, joint=False))
+        self.assertTrue(self.problem(self.EXPECTED | {"d.Storage#x()"}, joint=False))
+
+    def test_joint_mode_allows_peer_cases(self):
+        self.assertFalse(self.problem(self.EXPECTED | {"d.Storage#x()", "j.Joint#y()"}, joint=True))
+
+    def test_joint_mode_still_needs_every_c_case_and_no_unregistered_c_case(self):
+        self.assertTrue(self.problem({"c.Kernel#a()", "d.Storage#x()"}, joint=True))
+        self.assertTrue(self.problem(self.EXPECTED | {"c.Kernel#c()"}, joint=True))
 
 
 if __name__ == "__main__":

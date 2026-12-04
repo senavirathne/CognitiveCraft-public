@@ -407,8 +407,10 @@ def main():
     final.add_argument("--docs-root", type=Path)
     final.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.command in ("collect", "review"):
+        args.root = args.root.resolve()  # children and decoders run in other working directories
     if args.command == "collect":
-        COLLECT[args.part](args.root.resolve())  # children run in other cwds, e.g. the J03 baseline checkout
+        COLLECT[args.part](args.root)
     elif args.command == "review":
         record = review_part(args.part, args.root)
         _write(args.root / "review.json", record)
