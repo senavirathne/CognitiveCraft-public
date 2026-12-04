@@ -408,7 +408,7 @@ def main():
     final.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "collect":
-        COLLECT[args.part](args.root)
+        COLLECT[args.part](args.root.resolve())  # children run in other cwds, e.g. the J03 baseline checkout
     elif args.command == "review":
         record = review_part(args.part, args.root)
         _write(args.root / "review.json", record)

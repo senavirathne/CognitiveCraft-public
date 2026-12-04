@@ -15,6 +15,8 @@ import net.minecraft.world.level.pathfinder.Path;
 
 /** Inert public native navigation port. A/J02 owns ticks, actor custody and charging; no hooks or Jobs. */
 public final class MinecraftNavigationAdapter {
+    /** Mirrors vanilla GroundPathNavigation.canUpdatePath: no path can be created mid-air. */
+    static boolean pathDeferred(boolean onGround,boolean inLiquid,boolean passenger){return !onGround && !inLiquid && !passenger;}
     public record Control(Actor identity,boolean authorized,Limits remaining,long deadline){public Control{Objects.requireNonNull(identity);Objects.requireNonNull(remaining);}}
     @FunctionalInterface public interface Authority { Control observe(Actor requested,long serverTick); }
     private final ServerLevel level;private final Mob actor;private final Authority authority;
@@ -101,6 +103,8 @@ public final class MinecraftNavigationAdapter {
                 int search=(int)Math.ceil(Math.min(session.remainingTravel(),Math.max(16,feet().distance(goal().endpoint())*2+8)));
                 boolean completeSearch=regionLoaded(search+8);
                 Path path=actor.getNavigation().createPath(BlockPos.containing(goal().endpoint().x(),goal().endpoint().y(),goal().endpoint().z()),0,search);
+                // Vanilla ground navigation returns no path while airborne; retry after landing, within the same allowance.
+                if(path==null && pathDeferred(actor.onGround(),actor.isInLiquid(),actor.isPassenger())){diagnostic="native_path=deferred,on_ground=false";return result;}
                 if(path==null || !path.canReach() || path.getNodeCount()<1){diagnostic="native_path="+(path==null?"null":path.toString())+",on_ground="+actor.onGround()+",entity_ticks="+actor.tickCount;return stop(completeSearch?Blocker.UNREACHABLE:Blocker.UNLOADED);}
                 pathNodes=path.getNodeCount();if(pathNodes>256)return stop(Blocker.TRAVEL_LIMIT);pathLength=0;Point previous=feet();
                 for(int i=0;i<pathNodes;i++){BlockPos p=path.getNodePos(i);Point node=point(p.getX()+.5,p.getY(),p.getZ()+.5);if(!loaded(node))return stop(Blocker.UNLOADED);if(!safe(node))return stop(Blocker.COLLISION);pathLength+=previous.distance(node);previous=node;}

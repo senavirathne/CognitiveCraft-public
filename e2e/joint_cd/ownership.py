@@ -54,6 +54,11 @@ J06_OWNER_AMENDMENT = {
     # and re-pin A's regenerated three-admission seed.
     "e2e/parallel_c/ci_host.py", "e2e/parallel_d/compose.yml", "e2e/parallel_c/ci/ModelDockerfile",
     "e2e/parallel_a/recovery_seed.py", "e2e/parallel_i00/pinned_fixture.py", ".github/workflows/joint-cd-seed.yml",
+    # J06 movement fixes: A's travel meter ignores jump height; D's route waits for an airborne citizen to land.
+    FABRIC + "MovementTravel.java", FABRIC + "FabricGatewayWorld.java",
+    FABRIC + "logistics/MinecraftNavigationAdapter.java",
+    "fabric/src/test/java/dev/aivillages/fabric/MovementTravelTest.java",
+    "fabric/src/test/java/dev/aivillages/fabric/logistics/MinecraftNavigationAdapterTest.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

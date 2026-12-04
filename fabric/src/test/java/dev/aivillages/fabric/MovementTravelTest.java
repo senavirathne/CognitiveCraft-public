@@ -36,4 +36,17 @@ final class MovementTravelTest {
         var overflow=new MovementTravel(0,Integer.MIN_VALUE,0,0);overflow.observe(1,Integer.MAX_VALUE,0,0);
         assertEquals(2,overflow.charge());
     }
+    @Test void jumpInPlaceChargesNothing() {
+        var travel=new MovementTravel(0,0,0,0);
+        travel.observe(1,0,1,0,false);travel.observe(2,0,1,0,false);travel.observe(3,0,0,0,true);
+        assertEquals(0,travel.charge());assertTrue(travel.drained());
+    }
+    @Test void stepUpChargesOnLandingAndFallsChargeEachLevel() {
+        var up=new MovementTravel(0,0,0,0);
+        up.observe(1,0,1,0,false);up.observe(2,1,1,0,true);
+        assertEquals(1,up.charge());assertEquals(0,up.charge());
+        var down=new MovementTravel(0,0,3,0);
+        down.observe(1,0,2,0,false);down.observe(2,0,1,0,false);down.observe(3,0,0,0,true);
+        assertEquals(1,down.charge());assertEquals(1,down.charge());assertEquals(1,down.charge());assertTrue(down.drained());
+    }
 }

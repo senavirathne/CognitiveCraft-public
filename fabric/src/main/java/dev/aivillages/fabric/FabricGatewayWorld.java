@@ -476,7 +476,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
     private void observeTravel(Villager v) {
         MovementTravel measured=movementTravel.get(v.getUUID());
         if(measured!=null) {
-            BlockPos p=v.blockPosition();measured.observe(tick(),p.getX(),p.getY(),p.getZ());
+            BlockPos p=v.blockPosition();measured.observe(tick(),p.getX(),p.getY(),p.getZ(),v.onGround());
         }
     }
     private long sampleTravel(Villager v) {
