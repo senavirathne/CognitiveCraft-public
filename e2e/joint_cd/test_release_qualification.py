@@ -1,8 +1,13 @@
 """J06-P01: the release decision refuses incomplete, mixed or stale evidence."""
 import copy
+import hashlib
+import json
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 
-from qualification import COLLECT, OWNERS, qualify, release_decision
+from qualification import COLLECT, OWNERS, d11_owner, headless_jar_difference, qualify, reconcile_jar, release_decision
 
 SOURCE = {"source_sha": "a" * 40, "tree_sha": "b" * 40, "jar_sha256": "c" * 64, "workflow_run": 7, "attempt": 1}
 
@@ -131,6 +136,60 @@ class QualifyTest(unittest.TestCase):
         rows[2]["source_sha"] = "f" * 40
         result = qualify(rows, owners(), BUILD, DOCS)
         self.assertIn("Mixed sources: J05", result["release"]["reasons"])
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+LOOM = "Manifest-Version: 1.0\r\nFabric-Loom-Version: 1.18.1\r\nFabric-Minecraft-Version: 26.3\r\n\r\n"
+BARE = "Manifest-Version: 1.0\r\n\r\n"
+
+
+class HeadlessJarTest(unittest.TestCase):
+    """C builds its JAR without Loom; only Loom's manifest attributes may differ from the release JAR."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+
+    def jar(self, name, manifest, classes=b"class"):
+        path = self.folder / name
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("META-INF/MANIFEST.MF", manifest)
+            archive.writestr("dev/A.class", classes)
+        return path
+
+    def test_loom_manifest_attributes_are_the_only_allowed_difference(self):
+        self.assertIsNone(headless_jar_difference(self.jar("r.jar", LOOM), self.jar("c.jar", BARE)))
+
+    def test_changed_class_is_a_difference(self):
+        self.assertIn("dev/A.class", headless_jar_difference(self.jar("r.jar", LOOM), self.jar("c.jar", BARE, b"other")))
+
+    def test_non_loom_manifest_attribute_is_a_difference(self):
+        owner = self.jar("c.jar", "Manifest-Version: 1.0\r\nMain-Class: x\r\n\r\n")
+        self.assertIn("MANIFEST", headless_jar_difference(self.jar("r.jar", LOOM), owner))
+
+    def test_reconciled_owner_reports_the_release_jar_and_keeps_its_own(self):
+        release, owner = self.jar("r.jar", LOOM), self.jar("c.jar", BARE)
+        record = reconcile_jar({"jar_sha256": sha(owner)}, owner, release)
+        self.assertEqual(record["jar_sha256"], sha(release))
+        self.assertEqual(record["jar_reconciliation"]["owner_jar_sha256"], sha(owner))
+
+    def test_jar_other_than_the_owner_recorded_is_not_credited(self):
+        release, owner = self.jar("r.jar", LOOM), self.jar("c.jar", BARE)
+        self.assertEqual(reconcile_jar({"jar_sha256": "x"}, owner, release)["jar_sha256"], "x")
+
+    def test_unreconciled_owner_keeps_its_jar_so_release_blocks(self):
+        release, owner = self.jar("r.jar", LOOM), self.jar("c.jar", BARE, b"other")
+        self.assertEqual(reconcile_jar({"jar_sha256": sha(owner)}, owner, release)["jar_sha256"], sha(owner))
+        self.assertEqual(reconcile_jar({"jar_sha256": "x"}, self.folder / "absent.jar", release)["jar_sha256"], "x")
+
+
+class OwnerFilesTest(unittest.TestCase):
+    def test_incomplete_d11_handoff_is_missing_evidence(self):
+        folder = Path(tempfile.mkdtemp())
+        (folder / "qualified.json").write_text(json.dumps({"gate_status": "BRANCH_READY"}))
+        self.assertIsNone(d11_owner(folder / "qualified.json"))
 
 
 if __name__ == "__main__":

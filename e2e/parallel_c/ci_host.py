@@ -80,7 +80,7 @@ def main():
                "--volume", str(docs) + ":/work/CognitiveCraft-Documentation-C:ro",
                "--env", "GRADLE_USER_HOME=/work/source/build/parallel-c-cache/gradle",
                "--env", "COGNITIVECRAFT_C_IMAGE_ID=" + image["Id"]]
-    for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA", "GITHUB_REPOSITORY", "GITHUB_ACTIONS"):
+    for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_SHA", "GITHUB_REF", "GITHUB_REPOSITORY", "GITHUB_ACTIONS"):
         command += ["--env", key + "=" + os.environ[key]]
     # Reuse a healthy pinned shared service; otherwise start the independently pinned CI model container.
     from live_provider import ENV as model_keys

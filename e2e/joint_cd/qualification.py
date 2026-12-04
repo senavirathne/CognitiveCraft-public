@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import traceback
+import zipfile
 
 OWNERS = ("I00", "C08", "D11", "J01", "J02", "J03", "J04", "J05", "J06")
 IDENTITY = ("source_sha", "tree_sha", "jar_sha256", "workflow_run", "attempt")
@@ -273,6 +274,50 @@ def d11_record(result, environment, jar):
             "suites": suites}
 
 
+MANIFEST = "META-INF/MANIFEST.MF"
+
+
+def _manifest(archive):
+    lines = archive.read(MANIFEST).decode("utf-8").replace("\r\n", "\n").splitlines()
+    return {line for line in lines if line}
+
+
+def headless_jar_difference(release_jar, owner_jar):
+    """None when the owner JAR is the release JAR built without Loom: same entries and bytes, and a
+    manifest lacking only Loom's Fabric-* build attributes. Otherwise the first difference."""
+    with zipfile.ZipFile(release_jar) as release, zipfile.ZipFile(owner_jar) as owner:
+        names = release.namelist()
+        if names != owner.namelist():
+            return "Entry lists differ"
+        for name in names:
+            if name != MANIFEST and release.read(name) != owner.read(name):
+                return "Entry differs: " + name
+        extra = _manifest(release) - _manifest(owner)
+        if _manifest(owner) - _manifest(release) or any(not line.startswith("Fabric-") for line in extra):
+            return "MANIFEST.MF differs beyond Loom attributes"
+    return None
+
+
+def reconcile_jar(record, owner_jar, release_jar):
+    """Credit an owner's headless JAR to the release JAR only when they are entry-identical; record both."""
+    from verify import path_hash
+    if (not Path(owner_jar).is_file() or path_hash(owner_jar) != record.get("jar_sha256")
+            or headless_jar_difference(release_jar, owner_jar) is not None):
+        return record
+    return {**record, "jar_sha256": path_hash(release_jar),
+            "jar_reconciliation": {"owner_jar_sha256": path_hash(owner_jar),
+                                   "difference": "MANIFEST.MF lacks Loom's Fabric-* build attributes"}}
+
+
+def d11_owner(qualified):
+    """D11's hand-off is three files; any missing file is missing evidence, never a crash."""
+    folder = Path(qualified).parent
+    if not all((folder / name).is_file() for name in ("qualified.json", "environment.json", "release.sha256")):
+        return None
+    return d11_record(_read(qualified), _read(folder / "environment.json"),
+                      (folder / "release.sha256").read_text().split()[0])
+
+
 def build_record(build, ident):
     return {**{k: ident[k] for k in IDENTITY}, "qualified": build["status"] == "PASS",
             "suites": {name: normalize(value) for name, value in build["suites"].items()}}
@@ -374,13 +419,13 @@ def main():
         _write(args.out, record)
         raise SystemExit(0 if record["status"] == "PASS" else 1)
     else:
-        result = qualify_artifacts(args.artifacts, args.docs_root)
+        result = qualify_artifacts(args.artifacts, args.docs_root, _tools().ROOT / "fabric/build/libs/ai-villages-0.1.0.jar")
         _write(args.out, result)
         print(json.dumps({k: result[k] for k in ("gate_status", "release", "parts")}, indent=2))
         raise SystemExit(0 if result["gate_status"] == "OWNED_GATES_PASS" else 1)
 
 
-def qualify_artifacts(artifacts, docs_root):
+def qualify_artifacts(artifacts, docs_root, release_jar):
     """Read every downloaded review; an absent owner stays absent, so the decision blocks on it."""
     owners = {}
     i00 = _one(artifacts, "i00-qualification-*/qualification.json")
@@ -392,11 +437,10 @@ def qualify_artifacts(artifacts, docs_root):
                                    _read(endurance) if endurance else {})
     c08 = _one(artifacts, "j06-owner-c08-*/ci-result.json")
     if c08 is not None:
-        owners["C08"] = c08_record(_read(c08))
+        owners["C08"] = reconcile_jar(c08_record(_read(c08)), c08.parent / "production.jar", release_jar)
     d11 = _one(artifacts, "j06-owner-d11-*/qualified.json")
-    if d11 is not None:
-        owners["D11"] = d11_record(_read(d11), _read(d11.parent / "environment.json"),
-                                   (d11.parent / "release.sha256").read_text().split()[0])
+    if d11 is not None and (record := d11_owner(d11)) is not None:
+        owners["D11"] = record
     reviews = [_read(path) for path in sorted(Path(artifacts).glob("j06-review-*/review.json"))]
     build = _read(_one(artifacts, "j06-build-review-*/build-review.json"))
     return qualify(reviews, owners, build, docs_record(docs_root))

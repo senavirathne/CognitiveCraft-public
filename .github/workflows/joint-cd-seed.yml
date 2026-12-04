@@ -1,0 +1,73 @@
+name: J06 regenerate the expired A three-admission seed
+# The pinned seed artifact expired. This reruns A's own seed step on its own source, unchanged.
+# J06 then pins the new artifact's ID and archive SHA-256; read_seed still checks every admission.
+on:
+  push:
+    branches: [integration/qualified-ab-conversation-logistics]
+    paths:
+      - e2e/joint_cd/seed-request.json
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: joint-cd-seed-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  seed:
+    name: Genuine three-material admissions at A source d1968aac
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      JAVA_TOOL_OPTIONS: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: d1968aacaf2672854f78825e05c4f89698f35c02
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - name: A's module build
+        run: bash gradlew --no-daemon --continue --stacktrace :core:test :providers:test :fabric:test :fabric:build
+      - name: A's native preparation
+        run: |
+          python3 e2e/runtime.py prepare
+          python3 e2e/runtime.py compile
+          python3 e2e/parallel_a/prepare.py
+          python3 e2e/parallel_a/source_audit.py --out build/parallel-a/source-audit --native
+          python3 e2e/parallel_a/storage_hook_audit.py --root build/parallel-a/source-audit
+      - name: A's recovery track; it stops by design after the genuine admissions
+        run: |
+          python3 tools/needle/install.py build/needle
+          python3 e2e/parallel_a/recovery_native.py --root build/parallel-a/native-a06-recovery || true
+      - name: Require a clean source and three admitted materials
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/parallel-a/native-a06-recovery")
+          metadata = json.loads((root / "metadata.json").read_text())
+          admission = json.loads((root / "independent-admissions.json").read_text())
+          assert metadata["sourceCommit"] == "d1968aacaf2672854f78825e05c4f89698f35c02" and metadata["dirty"] is False
+          items = sorted(a["item"] for a in admission["admissions"] if a["status"] == "PASS")
+          assert items == ["minecraft:birch_log", "minecraft:oak_log", "minecraft:wheat"], items
+          assert (root / "genuinely-admitted-seed-game/world").is_dir()
+          print("seed admissions", items)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: joint-cd-seed-three-admissions-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+          path: build/parallel-a/native-a06-recovery/

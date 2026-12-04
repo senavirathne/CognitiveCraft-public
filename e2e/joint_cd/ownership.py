@@ -50,6 +50,10 @@ J06_OWNER_AMENDMENT = {
     "e2e/parallel_i00/identity.py", "e2e/parallel_i00/gameplay.py", "e2e/parallel_i00/adversarial.py",
     "e2e/parallel_b/guards.py", "e2e/parallel_a/activity_connected.py", "e2e/parallel_a/lifecycle_connected.py",
     "e2e/parallel_c/ownership.py", "e2e/parallel_d/ownership.py",
+    # J06 CI repairs: pass GITHUB_REF to C/D containers, build llama.cpp without the remote UI,
+    # and re-pin A's regenerated three-admission seed.
+    "e2e/parallel_c/ci_host.py", "e2e/parallel_d/compose.yml", "e2e/parallel_c/ci/ModelDockerfile",
+    "e2e/parallel_a/recovery_seed.py", "e2e/parallel_i00/pinned_fixture.py", ".github/workflows/joint-cd-seed.yml",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

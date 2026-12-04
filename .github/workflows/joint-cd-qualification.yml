@@ -1348,6 +1348,9 @@ jobs:
           mkdir -p build/j06-owner/c08
           result=$(ls build/e2e/parallel-c/ci-*/ci-result.json | head -n 1)
           cp "$result" build/j06-owner/c08/ci-result.json
+          if test -f fabric/build/libs/ai-villages-0.1.0.jar; then
+            cp fabric/build/libs/ai-villages-0.1.0.jar build/j06-owner/c08/production.jar
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -1410,9 +1413,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build/d02-baseline
-          gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/12804582507/zip > build/d02-baseline/qualified-d01.zip
-          python3 e2e/parallel_d/baseline.py --archive build/d02-baseline/qualified-d01.zip
+          python3 e2e/joint_cd/d01_rebuild.py --out build/d02-baseline
       - name: Prepare established Docker runtime and record immutable image identities
         shell: bash
         run: |
