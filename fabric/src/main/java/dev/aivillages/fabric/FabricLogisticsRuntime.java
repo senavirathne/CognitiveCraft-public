@@ -75,6 +75,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
     private final LogisticsRuntimeAdapter owner;
     private final Map<Mode, ArtifactRef> methods = LogisticsRuntimeAdapter.compileMethods();
     private final Map<UUID, Run> live = new LinkedHashMap<>();
+    private final Set<UUID> unopened = new LinkedHashSet<>();
     private final Map<UUID, ServerPlayer> admittedPlayers = new LinkedHashMap<>();
     private final UUID epoch = UUID.randomUUID();
     private long lastTick = -1;
@@ -152,6 +153,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         var rows = jobs.snapshot().jobs();
         if (jobs.ready()) admittedPlayers.keySet().removeIf(id -> rows.stream().noneMatch(row -> row.id().equals(id)
                 && (row.state() == Jobs.State.READY || row.state() == Jobs.State.ACTIVE)));
+        if (jobs.ready()) unopened.removeIf(id -> rows.stream().noneMatch(row -> row.id().equals(id) && !row.state().terminal()));
         for (var run : List.copyOf(live.values())) run.step();
         if (jobs.ready() && tick % 20 == 0 && !rows.isEmpty()) {
             settlementCursor %= rows.size();
@@ -171,8 +173,15 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         for (var job : jobs.snapshot().jobs()) {
             var invocation = LogisticsInvocation.of(job.request().request());
             if (invocation == null || live.containsKey(job.id())) continue;
+            if (job.state() == Jobs.State.CANCELLING && unopened.contains(job.id())) {
+                // Cancelled after this process assigned it and before a native run opened: no effect can exist.
+                var closed = owner.closeUnopened(job);
+                if (closed.accepted() || closed.reason() != Reason.STORAGE_UNAVAILABLE) unopened.remove(job.id());
+                return;
+            }
             if (job.state() == Jobs.State.READY) {
                 var change = owner.assign(job);
+                if (change.accepted()) unopened.add(job.id());
                 if (!change.accepted() && change.reason() != Reason.STORAGE_UNAVAILABLE && change.reason() != Reason.STALE_OBSERVATION)
                     jobs.transition(job.id(), job.guard(), Jobs.State.FAILED, change.reason(), job.origin());
                 return;
@@ -180,6 +189,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             if (job.state() == Jobs.State.ACTIVE && job.current() != null) {
                 try {
                     var run = new Run(owner.open(job), invocation);
+                    unopened.remove(job.id());
                     live.put(job.id(), run);
                     run.step();
                 } catch (IllegalStateException stopping) {
@@ -198,6 +208,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
     @Override public void close() {
         for (var run : live.values()) run.stopNative();
         live.clear();
+        unopened.clear();
         admittedPlayers.clear();
     }
 

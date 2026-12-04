@@ -42,6 +42,8 @@ J05_COMPOSITION = {
     *(FABRIC + name + ".java" for name in (
         "NativeCutPoints", "FabricLogisticsRuntime", "FabricPlayerAssistance", "storage/StorageRegistration")),
     "fabric/src/test/java/dev/aivillages/fabric/NativeCutPointsTest.java",
+    KERNEL + "LogisticsRuntimeAdapter.java",
+    "core/src/test/java/dev/aivillages/core/kernel/LogisticsRuntimeAdapterTest.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

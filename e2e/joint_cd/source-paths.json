@@ -206,6 +206,11 @@
       "e2e/joint_cd/run_j05.py",
       "e2e/joint_cd/verify_j05.py",
       "e2e/joint_cd/qualification_j05.sh"
+    ],
+    "Cancellation before a native run opens": [
+      "core/src/main/java/dev/aivillages/core/kernel/LogisticsRuntimeAdapter.java",
+      "core/src/test/java/dev/aivillages/core/kernel/LogisticsRuntimeAdapterTest.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java"
     ]
   }
 }

@@ -144,6 +144,20 @@ public final class LogisticsRuntimeAdapter {
         return active.computeIfAbsent(job.id(), ignored -> new AttemptOwner(job));
     }
 
+    /** Closes an assigned attempt that was cancelled before any native run opened it, with zero effects. */
+    public Change closeUnopened(Job observed) {
+        if (LogisticsInvocation.of(observed.request().request()) == null || active.containsKey(observed.id()))
+            return rejected(Reason.STALE_OBSERVATION);
+        var job = jobs.query(observed.id(), observed.origin());
+        var attempt = job.current();
+        if (job.state() != State.CANCELLING || attempt == null || !attempt.open() || attempt.effects() != 0 || attempt.uncertain()
+                || !attempt.executions().isEmpty() || job.generation() != observed.generation())
+            return rejected(Reason.STALE_OBSERVATION);
+        var report = new Report(attempt.id(), job.generation(), 0, Map.of(), List.of(),
+                new Execution(ExecutionStatus.CANCELLED, Reason.CANCELLED, 0, null));
+        return jobs.recordExecutionResult(job.id(), job.guard(), report, job.origin());
+    }
+
     private static Change rejected(Reason reason) { return new Change(Code.REJECTED, null, reason, 0); }
 
     private static UUID identity(String kind, UUID original, int ordinal) {

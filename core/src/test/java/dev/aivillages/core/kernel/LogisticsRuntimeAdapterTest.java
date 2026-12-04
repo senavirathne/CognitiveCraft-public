@@ -132,6 +132,28 @@ class LogisticsRuntimeAdapterTest {
         assertFalse(owner.current());
     }
 
+    @Test void cancellationBeforeTheNativeRunOpensClosesTheAssignedAttemptWithoutEffects() {
+        var f = new Owner();
+        var accepted = f.runtime.submit(UUID.randomUUID(), f.request, f.origin, f.seen, ONE_EFFECT);
+        f.jobs.tick();
+        assertTrue(f.runtime.assign(f.jobs.query(accepted.job().id(), f.origin)).accepted());
+        f.jobs.tick();
+        var assigned = f.jobs.query(accepted.job().id(), f.origin);
+        assertFalse(f.runtime.closeUnopened(assigned).accepted(), "An active assignment is not closed");
+        assertTrue(f.jobs.cancel(assigned.id(), assigned.guard(), f.origin).accepted());
+        f.jobs.tick();
+        var cancelling = f.jobs.query(assigned.id(), f.origin);
+        assertEquals(State.CANCELLING, cancelling.state());
+        assertThrows(IllegalStateException.class, () -> f.runtime.open(cancelling));
+
+        assertTrue(f.runtime.closeUnopened(cancelling).accepted());
+        f.jobs.tick();
+        var closed = f.jobs.query(assigned.id(), f.origin);
+        assertEquals(State.CANCELLED, closed.state());
+        assertEquals(0, closed.current().effects());
+        assertEquals(0, closed.current().credited());
+    }
+
     @Test void onlyExplicitStoredVersionAndPrivateNativeCompilerCanUseTheBinding() {
         var f = new Owner();
         var encoded = RequestCodec.encode(f.request);
