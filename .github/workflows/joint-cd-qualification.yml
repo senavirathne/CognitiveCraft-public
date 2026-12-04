@@ -23,6 +23,7 @@ jobs:
       J02_ROOT: build/e2e/joint-cd/J02
       J03_ROOT: build/e2e/joint-cd/J03
       J04_ROOT: build/e2e/joint-cd/J04
+      J05_ROOT: build/e2e/joint-cd/J05
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -39,7 +40,7 @@ jobs:
           from pathlib import Path
           request = json.loads(Path("e2e/joint_cd/verification-request.json").read_bytes())
           stage = request["stage"]
-          assert stage in {"J00", "J01", "J02", "J03", "J04"}
+          assert stage in {"J00", "J01", "J02", "J03", "J04", "J05"}
           assert set(request) == {"stage", "purpose", "docs_sha", "nonce"}
           assert isinstance(request["nonce"], str) and 1 <= len(request["nonce"]) <= 128
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -195,6 +196,30 @@ jobs:
           path: |
             build/e2e/joint-cd/J04/identity.json
             build/e2e/joint-cd/J04/regressions/
+
+      - name: Collect and verify the J05 save cuts and adversarial clients
+        if: steps.stage.outputs.stage == 'J05'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+          CC_J05_MATERIALIZE_DOCS: 'true'
+        run: bash e2e/joint_cd/qualification_j05.sh
+
+      - name: Retain the exact J05 candidate and raw cut evidence
+        if: always() && steps.stage.outputs.stage == 'J05'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: joint-cd-J05-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            build/e2e/joint-cd/J05/
+            build/e2e-sdk/integrity.json
+            build/e2e-driver/client.jar
+            build/e2e-driver/observer.jar
+            build/joint-cd-crash-native/joint-cd-crash-fixtures.jar
+            fabric/build/libs/ai-villages-0.1.0.jar
 
       - name: Qualify J01 with the release JAR, native GameTests and two connected clients
         if: steps.stage.outputs.stage == 'J01'

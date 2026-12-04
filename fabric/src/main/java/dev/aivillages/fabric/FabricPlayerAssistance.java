@@ -64,7 +64,9 @@ final class FabricPlayerAssistance {
         long travel=frame.stock().stream().filter(row -> address.equals(row.location().container()))
                 .mapToLong(row -> row.travelCost()).max().orElse(frame.recipes().getFirst().allowance().travel());
         var wait=AssistanceRuntimeAdapter.open(root,frame,actual.identity(),actual.capacity(),travel,actual.inventoryRevision(),world.tick(),items);
-        return wait!=null && jobs.waitForAssistance(root.id(),root.guard(),root.origin(),wait,() -> notify(root,null)).accepted();
+        if (wait==null) return false;
+        cut(NativeCutPoints.Point.ASSISTANCE_BEFORE_WAITING_WRITE,root);
+        return jobs.waitForAssistance(root.id(),root.guard(),root.origin(),wait,() -> notify(root,null)).accepted();
     }
 
     boolean tick(Jobs.Job root) {
@@ -96,6 +98,7 @@ final class FabricPlayerAssistance {
 
         Snapshot frame;
         ProductionActivityPlanner.Decision decision;
+        cut(NativeCutPoints.Point.ASSISTANCE_BEFORE_REOBSERVATION,root);
         try {
             frame=production.observe(root);
             decision=production.propose(root,frame);
@@ -143,8 +146,18 @@ final class FabricPlayerAssistance {
         var root=jobs.query(before.id(),before.origin());
         var player=online(root);
         if (observeSource(root,player)==null) return;
-        if (message==null && root.waitingForAssistance()) message=question(root);
-        if (message!=null) player.sendSystemMessage(Component.literal(message));
+        var point=NativeCutPoints.Point.ASSISTANCE_CONTINUATION_ACKNOWLEDGED;
+        if (message==null && root.waitingForAssistance()) {
+            message=question(root);
+            point=NativeCutPoints.Point.ASSISTANCE_BEFORE_QUESTION_DELIVERY;
+        }
+        if (message==null) return;
+        cut(point,root);
+        player.sendSystemMessage(Component.literal(message));
+    }
+
+    private static void cut(NativeCutPoints.Point point, Jobs.Job root) {
+        NativeCutPoints.reach(point,root.id(),root.current()==null ? null : root.current().id(),root.generation());
     }
 
     private ServerPlayer online(Jobs.Job root) {

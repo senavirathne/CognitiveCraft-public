@@ -183,5 +183,29 @@
       "e2e/joint_cd/j04-plan.json",
       "e2e/joint_cd/qualification_j04.sh"
     ]
+  },
+  "J05": {
+    "A-owned native cut observation seam": [
+      "fabric/src/main/java/dev/aivillages/fabric/NativeCutPoints.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java",
+      "fabric/src/main/java/dev/aivillages/fabric/storage/StorageRegistration.java",
+      "fabric/src/main/java/dev/aivillages/fabric/FabricPlayerAssistance.java",
+      "fabric/src/test/java/dev/aivillages/fabric/NativeCutPointsTest.java"
+    ],
+    "Test-only crash witness fixture": [
+      "e2e/joint_cd/native/j05/java/dev/aivillages/fabric/IntegratedCrashBoundaryFixture.java",
+      "e2e/joint_cd/native/j05/fixture.init.gradle",
+      "e2e/joint_cd/native/j05/compose.yml"
+    ],
+    "Campaigns, oracle and qualification": [
+      "e2e/joint_cd/cut_contracts.json",
+      "e2e/joint_cd/crash_campaign.py",
+      "e2e/joint_cd/adversarial.py",
+      "e2e/joint_cd/oracle.py",
+      "e2e/joint_cd/test_crash_oracle.py",
+      "e2e/joint_cd/run_j05.py",
+      "e2e/joint_cd/verify_j05.py",
+      "e2e/joint_cd/qualification_j05.sh"
+    ]
   }
 }

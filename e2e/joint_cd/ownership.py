@@ -6,7 +6,7 @@ import re
 import subprocess
 from zipfile import ZipFile
 
-from prerequisites import CI, CONTRACT, HERE, LOCK, ROOT, digest, git, read, require, text, validate, validate_j01, validate_j02, validate_j03, validate_j04
+from prerequisites import CI, CONTRACT, HERE, LOCK, ROOT, digest, git, read, require, text, validate, validate_j01, validate_j02, validate_j03, validate_j04, validate_j05
 
 COMPONENT_PATHS = {
     "C08": (
@@ -37,6 +37,11 @@ J04_COMPOSITION = {
         "storage/StorageIncarnationAdapter", "storage/StorageRegistration")),
     "core/src/test/java/dev/aivillages/core/kernel/LogisticsRuntimeAdapterTest.java",
     "core/src/test/java/dev/aivillages/core/kernel/interaction/InteractionRoutingTest.java",
+}
+J05_COMPOSITION = {
+    *(FABRIC + name + ".java" for name in (
+        "NativeCutPoints", "FabricLogisticsRuntime", "FabricPlayerAssistance", "storage/StorageRegistration")),
+    "fabric/src/test/java/dev/aivillages/fabric/NativeCutPointsTest.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
@@ -164,26 +169,30 @@ def release_check(jar, stage="J00"):
         require(not any(re.search(r"(?i)(e2e|gametest|parallel[-_](c|d)|joint/CombinedCompilationTest)", name)
                         for name in names), "Test-only authority entered the release JAR.")
         require(not any("StorageRegistrationCommandTest" in name for name in names), "A registration fixture entered the release.")
-        if stage in {"J01", "J02", "J03", "J04"}:
+        if stage in {"J01", "J02", "J03", "J04", "J05"}:
             require("ai-villages-storage.mixins.json" in names
                     and b'"ai-villages-storage.mixins.json"' in package.read("fabric.mod.json")
                     and "dev/aivillages/fabric/storage/StorageRegistration.class" in names,
                     "The release does not install the production storage composition.")
-        if stage in {"J02", "J03", "J04"}:
+        if stage in {"J02", "J03", "J04", "J05"}:
             require({"dev/aivillages/fabric/FabricLogisticsRuntime.class",
                      "dev/aivillages/core/kernel/LogisticsRuntimeAdapter.class"} <= set(names)
                     and not any("IntegratedLogisticsGameTests" in name or "LogisticsRuntimeAdapterTest" in name for name in names),
                     "J02 production classes missing or fixture authority entered the release.")
 
-        if stage in {"J03", "J04"}:
+        if stage in {"J03", "J04", "J05"}:
             require({"dev/aivillages/fabric/FabricPlayerAssistance.class",
                      "dev/aivillages/core/kernel/interaction/AssistanceRuntimeAdapter.class"} <= set(names)
                     and not any("J03AdmittedMethodFixture" in name or "AssistanceRuntimeAdapterTest" in name for name in names),
                     "J03 production classes missing or test authority present.")
-        if stage == "J04":
+        if stage in {"J04", "J05"}:
             require("dev/aivillages/fabric/FabricConversation.class" in names
                     and not any("J04ClientFixture" in name or "InteractionRoutingTest" in name for name in names),
                     "J04 production composition missing or fixture authority present.")
+        if stage == "J05":
+            require("dev/aivillages/fabric/NativeCutPoints.class" in names
+                    and not any("IntegratedCrashBoundaryFixture" in name or "NativeCutPointsTest" in name for name in names),
+                    "J05 cut extension point missing or crash fixture authority present.")
         require(package.read("fabric.mod.json") == (ROOT / "fabric/build/resources/main/fabric.mod.json").read_bytes(),
                 "The packaged descriptor differs from the established build input.")
     result = subprocess.check_output(["python3", "-c",
@@ -197,7 +206,7 @@ def audit(lock_path=LOCK, jar=None, stage="J00"):
     sources = {stage: row["source_sha"] for stage, row in lock["required"].items()}
     baseline = tree_at(sources["B08"])
     i00 = tree_at(sources["I00"])
-    base_ref = validate_j01()["source_sha"] if stage in {"J01", "J02", "J03", "J04"} else "HEAD"
+    base_ref = validate_j01()["source_sha"] if stage in {"J01", "J02", "J03", "J04", "J05"} else "HEAD"
     current = tree_at(base_ref)
     c08 = tree_at(sources["C08"])
     d11 = tree_at(sources["D11"])
@@ -233,35 +242,43 @@ def audit(lock_path=LOCK, jar=None, stage="J00"):
     merge_parents = [line.split()[2:] for line in text("rev-list", "--first-parent", "--min-parents=2", "--parents",
                                                      "--reverse", sources["I00"] + "..HEAD").splitlines()]
     require(merge_parents == [[sources["C08"]], [sources["D11"]]], "Exact C08 then D11 merge ancestry is required.")
-    if stage in {"J01", "J02", "J03", "J04"}:
-        tip = tree_at(validate_j02()["source_sha"] if stage in {"J02", "J03", "J04"} else "HEAD")
+    if stage in {"J01", "J02", "J03", "J04", "J05"}:
+        tip = tree_at(validate_j02()["source_sha"] if stage in {"J02", "J03", "J04", "J05"} else "HEAD")
         for path in sorted(delta(current, tip)):
             joint = path.startswith("e2e/joint_cd/") and not path.startswith((
                 "e2e/joint_cd/contracts/", "e2e/joint_cd/ci-freeze/"))
             require(path in tip and tip[path][0] == current.get(path, ("100644", ""))[0]
                     and (joint or path in J01_COMPOSITION or path.startswith(J01_STORAGE)),
                     "J01 changed a protected path or file mode: " + path)
-    if stage in {"J02", "J03", "J04"}:
-        candidate = tree_at(validate_j03()["source_sha"] if stage in {"J03", "J04"} else "HEAD")
+    if stage in {"J02", "J03", "J04", "J05"}:
+        candidate = tree_at(validate_j03()["source_sha"] if stage in {"J03", "J04", "J05"} else "HEAD")
         for path in sorted(delta(tip, candidate)):
             require(path in J02_OWNED_FILES and path in candidate and candidate[path][0] == tip.get(path, ("100644", ""))[0],
                     "J02 changed a protected path or file mode: " + path)
 
-    if stage in {"J03", "J04"}:
-        head = tree_at(validate_j04()["source_sha"] if stage == "J04" else "HEAD")
+    if stage in {"J03", "J04", "J05"}:
+        head = tree_at(validate_j04()["source_sha"] if stage in {"J04", "J05"} else "HEAD")
         for path in sorted(delta(candidate, head)):
             joint = path.startswith("e2e/joint_cd/") and not path.startswith((
                 "e2e/joint_cd/contracts/", "e2e/joint_cd/ci-freeze/"))
             require(path in head and head[path][0] == candidate.get(path, ("100644", ""))[0]
                     and (joint or path in J03_COMPOSITION or path == WORKFLOW), "J03 changed a protected path: " + path)
-    if stage == "J04":
-        current = tree_at("HEAD")
+    if stage in {"J04", "J05"}:
+        current = tree_at(validate_j05()["source_sha"] if stage == "J05" else "HEAD")
         for path in sorted(delta(head, current)):
             joint = path.startswith("e2e/joint_cd/") and not path.startswith((
                 "e2e/joint_cd/contracts/", "e2e/joint_cd/ci-freeze/"))
             require(path in current and current[path][0] == head.get(path, ("100644", ""))[0]
                     and (joint or path in J04_COMPOSITION or path == WORKFLOW),
                     "J04 changed a protected path: " + path)
+    if stage == "J05":
+        head, current = current, tree_at("HEAD")
+        for path in sorted(delta(head, current)):
+            joint = path.startswith("e2e/joint_cd/") and not path.startswith((
+                "e2e/joint_cd/contracts/", "e2e/joint_cd/ci-freeze/"))
+            require(path in current and current[path][0] == head.get(path, ("100644", ""))[0]
+                    and (joint or path in J05_COMPOSITION or path == WORKFLOW),
+                    "J05 changed a protected path: " + path)
     require(not text("status", "--porcelain", "--untracked-files=no"), "Tracked checkout differs from candidate.")
     for path in (ROOT / "core/src/main/java").rglob("*.java"):
         require(re.search(rb"(?m)^\s*import\s+(?:static\s+)?(?:net\.minecraft|net\.fabricmc|dev\.aivillages\.fabric)",
@@ -273,7 +290,7 @@ def audit(lock_path=LOCK, jar=None, stage="J00"):
 def main():
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("--lock", type=Path, default=LOCK)
-    arguments.add_argument("--stage", choices=("J00", "J01", "J02", "J03", "J04"), required=True)
+    arguments.add_argument("--stage", choices=("J00", "J01", "J02", "J03", "J04", "J05"), required=True)
     arguments.add_argument("--docs-root", type=Path, required=True)
     arguments.add_argument("--contract-sha256", default=CONTRACT)
     arguments.add_argument("--jar", type=Path)

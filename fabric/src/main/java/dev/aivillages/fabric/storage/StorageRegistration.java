@@ -1,5 +1,6 @@
 package dev.aivillages.fabric.storage;
 
+import dev.aivillages.fabric.NativeCutPoints;
 import dev.aivillages.core.kernel.Contracts.TrustedContext;
 import dev.aivillages.core.kernel.Contracts.ContainerRef;
 import dev.aivillages.core.kernel.interaction.AssistanceRuntimeAdapter.Source;
@@ -534,8 +535,10 @@ public final class StorageRegistration implements AutoCloseable {
             nativeStorage.updateMetadata(snapshot);
             var row = snapshot.records().get(storage);
             if (!registryAllowsBind(row)) throw new SecurityException("Storage selection changed before marker write");
+            NativeCutPoints.reach(NativeCutPoints.Point.REGISTRATION_BEFORE_MARKER, storage, null, row.generation());
             written = nativeCall(actor, storage, () -> nativeStorage.write(plan));
             marked = StorageSelection.capture(actor.player(), nativeStorage);
+            NativeCutPoints.reach(NativeCutPoints.Point.REGISTRATION_MARKER_WRITTEN, storage, null, row.generation());
             return registry.acknowledgeBinding(actor.caller(), snapshot.revision(), storage, row.revision(), written.wire(),
                     offer.draft().assignOwnerRole() ? offer.draft().role() : null);
         }
@@ -545,6 +548,7 @@ public final class StorageRegistration implements AutoCloseable {
                 return "Storage registration " + (storage == null ? "refused" : "UNVERIFIED=" + storage) + ": " + ack.status();
             var row = store.snapshot().records().get(ack.storage());
             if (!live(actor, row)) return "Storage registration UNVERIFIED=" + storage;
+            NativeCutPoints.reach(NativeCutPoints.Point.REGISTRATION_METADATA_ACKNOWLEDGED, storage, null, row.generation());
             return "Storage registered=" + storage + " adapter=" + row.adapterId()
                     + " revision=" + row.revision() + " generation=" + row.generation()
                     + " metadata_revision=" + ack.revision() + " state=VERIFIED_LIVE";

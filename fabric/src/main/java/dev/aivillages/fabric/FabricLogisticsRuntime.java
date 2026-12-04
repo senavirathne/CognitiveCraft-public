@@ -159,6 +159,8 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             if (LogisticsRuntimeAdapter.needsSavedSettlement(pending)) {
                 var change = owner.settleSaved(pending);
                 if (change.accepted()) {
+                    NativeCutPoints.reach(NativeCutPoints.Point.SETTLEMENT_ACKNOWLEDGED, pending.id(),
+                            pending.current().id(), pending.generation());
                     GatewayControl.releaseByEntity(pending.responsible().entityId(), pending.current().id());
                     var recipient = LogisticsInvocation.of(pending.request().request()).recipient();
                     if (recipient != null) GatewayControl.releaseByEntity(recipient.entityId(), pending.current().id());
@@ -316,6 +318,14 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
 
     private record NativeMember(StorageBindingRules.Binding binding, UUID incarnation, Permission operation) { }
     private enum Phase { SOURCE_ROUTE, DESTINATION_ROUTE, WITHDRAW, DEPOSIT }
+    private enum Transfer { WITHDRAW, DEPOSIT, HANDOFF }
+    private enum Boundary {
+        BEFORE_MUTATION, BEFORE_RESULT_WRITE, RESULT_ACKNOWLEDGED;
+
+        NativeCutPoints.Point point(Transfer transfer) {
+            return NativeCutPoints.Point.valueOf(transfer.name() + "_" + name());
+        }
+    }
     private record Stopped(ExecutionStatus status, Reason reason, String evidence) { }
 
     private final class Run {
@@ -696,6 +706,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         }
 
         void mutate() {
+            cut(Boundary.BEFORE_MUTATION);
             guardStorage();
             var before = participants();
             var observedBefore = FabricRecipeParticipants.evidence(before);
@@ -741,10 +752,17 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             uncertain = status == NativeRecipeJournal.Status.UNCERTAIN;
             var result = new NativeRecipeJournal.Result(intent.token(), intent.digest(), status, after, permit.usage().snapshot());
             mutating = true;
+            cut(Boundary.BEFORE_RESULT_WRITE);
             io = CompletableFuture.supplyAsync(() -> {
                 try { return journal.result(result); }
                 catch (IOException failed) { throw new UncheckedIOException(failed); }
             }, writer);
+        }
+
+        /** Reports the current transfer phase's boundary to the native cut observer. */
+        void cut(Boundary boundary) {
+            NativeCutPoints.reach(boundary.point(phase == Phase.WITHDRAW ? Transfer.WITHDRAW
+                    : destination == null ? Transfer.HANDOFF : Transfer.DEPOSIT), job.id(), attempt, job.generation());
         }
 
         private Villager participant(FabricRecipeParticipants.Capture capture) {
@@ -815,6 +833,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
 
         void acknowledge() {
             var result = io.join().result();
+            cut(Boundary.RESULT_ACKNOWLEDGED);
             if (!release() || !jobs.ready()) return;
             var checkpoint = permit.checkpoint();
             if (!checkpoint.accepted()) { fail(checkpoint.reason()); return; }

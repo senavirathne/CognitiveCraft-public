@@ -66,12 +66,15 @@ def run(root, baseline_package):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("run",))
-    parser.add_argument("--stage", choices=("J00", "J01", "J02", "J03", "J04"), required=True)
+    parser.add_argument("--stage", choices=("J00", "J01", "J02", "J03", "J04", "J05"), required=True)
     parser.add_argument("--built", action="store_true", required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--baseline-package", type=Path, default=BASELINE_PACKAGE)
     args = parser.parse_args()
-    if args.stage == "J04":
+    if args.stage == "J05":
+        from run_j05 import run as run_j05
+        run_j05(args.root.resolve())
+    elif args.stage == "J04":
         from run_j04 import run as run_j04
         run_j04(args.root.resolve())
     elif args.stage == "J03":

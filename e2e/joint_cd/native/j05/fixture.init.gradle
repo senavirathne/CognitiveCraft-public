@@ -1,0 +1,20 @@
+gradle.projectsEvaluated {
+    def fabric = gradle.rootProject.project(':fabric')
+    def root = gradle.rootProject.projectDir
+    def compiled = fabric.tasks.register('compileJointCdCrashNative', JavaCompile) {
+        source = fileTree(new File(root, 'e2e/joint_cd/native/j05/java')) { include '**/*.java' }
+        classpath = fabric.sourceSets.gameTest.compileClasspath
+        destinationDirectory = new File(root, 'build/joint-cd-crash-native/classes')
+        options.release = 25
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-proc:none']
+        dependsOn fabric.tasks.named('classes')
+    }
+    fabric.tasks.register('jointCdCrashNativeJar', Jar) {
+        dependsOn compiled
+        archiveFileName = 'joint-cd-crash-fixtures.jar'
+        destinationDirectory = new File(root, 'build/joint-cd-crash-native')
+        from compiled.flatMap { it.destinationDirectory }
+        from new File(root, 'e2e/joint_cd/native/j05/resources')
+    }
+}
