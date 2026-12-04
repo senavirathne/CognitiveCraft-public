@@ -8,11 +8,17 @@ import posixpath
 import re
 import shutil
 
-from prerequisites import HERE, ROOT, read, require, text, validate_j01, validate_j02, validate_j03, validate_j04, validate_j05
+from prerequisites import HERE, ROOT, read, require, text, validate_j01, validate_j02, validate_j03, validate_j04, validate_j05, validate_j06
+import subprocess
+import json
 
 PREFIX = "docs/implementation"
 OWNED = PREFIX + "/joint-cd"
 SNAPSHOT = HERE / "docs-snapshot.json"
+# J06 alone merges these shared destinations; the snapshot proves their blobs, the local audit their content.
+SHARED = ("AGENT_DOCUMENTATION_INDEX.md", "blueprint-manifest.yaml", "README.md", "docs/01_architecture_and_stack.md",
+          "docs/07_architectural_invariants.md", "docs/08_behavioral_flows_and_state_machines.md",
+          "docs/18_current_implementation_status.md", "docs/19_resource_and_cooperation_roadmap.md")
 
 
 def git_object(kind, data):
@@ -66,8 +72,8 @@ def validated_snapshot(stage="J00"):
                 "J02 documentation did not start at the exact qualified J01 handoff.")
     if stage == "J03":
         require(snapshot["commit"]["parents"] == [validate_j03()["docs_sha"]], "J03 docs must descend from exact J02.")
-    if stage in ("J04", "J05"):
-        predecessor = (validate_j04 if stage == "J04" else validate_j05)()["docs_sha"]
+    if stage in ("J04", "J05", "J06"):
+        predecessor = {"J04": validate_j04, "J05": validate_j05, "J06": validate_j06}[stage]()["docs_sha"]
         chain = [snapshot["commit"], *snapshot["ancestors"]]
         require(2 <= len(chain) <= 12 and chain[-1]["sha"] == predecessor,
                 stage + " documentation must descend from the exact predecessor docs handoff.")
@@ -81,6 +87,14 @@ def validated_snapshot(stage="J00"):
         require("/" not in name and name not in (".", ".."), "Unsafe documentation filename.")
         require(resolve(snapshot, OWNED + "/" + name) == ("100644", git_object("blob", content.encode())),
                 "Documentation file differs from its Git blob: " + name)
+    if stage == "J06":
+        audited = snapshot["audit"]
+        require(audited.get("status") == "PASS" and audited.get("documentationCommit") == snapshot["commit"]["sha"]
+                and audited.get("documentationTree") == snapshot["commit"]["tree"],
+                "J06 documentation needs a passing full audit of this exact commit.")
+        require(audited.get("index_blob") == resolve(snapshot, SHARED[0])[1], "Stale documentation index.")
+        for path in SHARED:
+            resolve(snapshot, path)
     contract_tree = text("rev-parse", "HEAD:e2e/joint_cd/contracts")
     for owner in ("joint-cd", "parallel-c", "parallel-d"):
         require(resolve(snapshot, PREFIX + "/" + owner + "/contracts") == ("040000", contract_tree),
@@ -88,7 +102,7 @@ def validated_snapshot(stage="J00"):
     return snapshot
 
 
-def audit(root, materialize=False, stage="J00"):
+def audit(root, materialize=False, stage="J00", run_existing_audit=False):
     snapshot = validated_snapshot(stage)
     if materialize:
         require(not root.exists(), "Refusing to replace a documentation checkout.")
@@ -111,23 +125,39 @@ def audit(root, materialize=False, stage="J00"):
             if link.startswith(("https://", "#")):
                 continue
             target = posixpath.normpath(posixpath.join(OWNED, link.split("#", 1)[0]))
-            require(target.startswith(PREFIX + "/"), "Documentation link left its approved scope.")
+            require(target.startswith(PREFIX + "/") or stage == "J06", "Documentation link left its approved scope.")
             resolve(snapshot, target)
             checked += 1
+    if stage == "J06" and (root / ".git").exists() and run_existing_audit:
+        # A real checkout reruns the existing full audit; a materialized one relies on the recorded local audit.
+        result = json.loads(subprocess.run(["python3", "-B", "tools/validate_documentation.py", "--require-clean"],
+                                           cwd=root, check=True, capture_output=True, text=True).stdout)
+        require(result["status"] == "PASS" and result["documentationCommit"] == snapshot["commit"]["sha"],
+                "The full documentation audit did not pass on the exact commit.")
     require(read(ROOT / "e2e/joint_cd/source-paths.json") == read(root / OWNED / "source-paths.json"),
             "The owner path map differs across source and documentation.")
-    return {"docs_sha": snapshot["commit"]["sha"], "docs_tree": snapshot["commit"]["tree"],
-            "links_checked": checked, "owned_files_checked": len(snapshot["files"])}
+    result = {"docs_sha": snapshot["commit"]["sha"], "docs_tree": snapshot["commit"]["tree"],
+              "links_checked": checked, "owned_files_checked": len(snapshot["files"])}
+    if stage == "J06":
+        result.update(full_index=resolve(snapshot, SHARED[0])[1], global_manifest=resolve(snapshot, SHARED[1])[1],
+                      shared_destinations=len(SHARED), audit=snapshot["audit"]["status"])
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs-root", type=Path, required=True)
-    parser.add_argument("--stage", choices=("J00", "J01", "J02", "J03", "J04", "J05"), required=True)
+    parser.add_argument("--stage", choices=("J00", "J01", "J02", "J03", "J04", "J05", "J06"), required=True)
     parser.add_argument("--owned-prefix", choices=(OWNED,), default=OWNED)
     parser.add_argument("--materialize", action="store_true")
+    parser.add_argument("--full-index", action="store_true", help="J06: prove the merged shared index blob")
+    parser.add_argument("--global-manifest", action="store_true", help="J06: prove the global manifest blob")
+    parser.add_argument("--run-existing-audit", action="store_true",
+                        help="J06: rerun tools/validate_documentation.py on a real checkout")
     args = parser.parse_args()
-    print(audit(args.docs_root, args.materialize, args.stage))
+    require(args.stage == "J06" or not (args.full_index or args.global_manifest or args.run_existing_audit),
+            "Shared documentation checks belong to J06.")
+    print(audit(args.docs_root, args.materialize, args.stage, args.run_existing_audit))
 
 
 if __name__ == "__main__":

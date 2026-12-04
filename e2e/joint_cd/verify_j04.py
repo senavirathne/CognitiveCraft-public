@@ -400,6 +400,50 @@ def performance(root):
     return percentiles([(b["time"]-a["time"])/(b["tick"]-a["tick"]) for a,b in zip(data,data[1:])])
 
 
+def profile_evidence(root, ident, pin, plan, old, image):
+    """The frozen J04 profiles, courier controls and per-tick bound against the J03 baseline."""
+    base = ClientEvidence(root/"baseline",pin,image,plan["world_seeds"]["assistance"])
+    clients = {profile:ClientEvidence(root/"clients"/profile,ident,image,plan["world_seeds"][profile]) for profile in plan["profiles"]}
+    runtime = {profile:performance(e.root) for profile,e in clients.items()}
+    previous = performance(base.root)
+    require(all(row["p99"] <= max(150,3*previous["p99"]) for row in runtime.values()),"Common native tick bound exceeded")
+    help, store, move, recipient = (clients[k] for k in ("assistance","storage","mobility","handoff"))
+    stories, original = assistance(help,old)
+    for group in (storage(store),mobility(move),handoff(recipient),interruption(clients["contention"],"S16","cancelled"),
+                  interruption(clients["restart"],"S17","restored"),PrivacyAndFallbackClient.verify(help,store,recipient)):
+        require(not stories.keys() & group.keys(),"Replayed J04 story identity")
+        stories.update(group)
+    courier = {k:courier_profile(root/"courier"/k,k) for k in ("original-saved","same-count-edited")}
+    require(all(row["ingress"]=="conversation" for row in courier.values()),"Typed input replaced production conversation")
+    stories["S14"] = courier["original-saved"]["result"]
+    expected_stories = {s["id"]: "REFUSED_EXPECTED" if s["id"] in {"S05","S20"} else "PASS" for s in plan["stories"]}
+    require(stories == expected_stories,"Mandatory J04 story absent or failed")
+    return stories, courier, original, runtime, previous
+
+
+def regression_evidence(reg, ident, old, j02, image):
+    """The affected J03, J02 and J01 native and connected schedules and the D policy regressions."""
+    older = reg/"j02-regression"
+    require((older/"d-storage-policy-regressions.log").read_text().count(" ... ok\n")==8,"D policy regressions missing")
+    _,events,_ = client_phase(reg/"client-candidate",ident,ident,{"seeds":old["seeds"],"client_regression":old["performance"]},image)
+    _,old_events,_ = client_phase(older/"client-candidate",ident,ident,j02,image)
+    earlier = older/"j01-registration-regression"
+    plan1 = read(HERE/"j01-plan.json")
+    _,_,base1 = client_phase(earlier/"client-baseline",validate_j01(),ident,plan1,image)
+    meta1, events1, perf1 = client_phase(earlier/"client-candidate",ident,ident,plan1,image)
+    require(perf1["p99"] <= max(150, 3*base1["p99"]), "Frozen J01 native performance bound exceeded")
+    checks={
+        "J03-native":native_assistance(reg/"gametest",ident,old,image),
+        "J03-clients":connected_assistance(reg/"client-candidate",events,old),
+        "J02-native":logistics(older/"gametest",ident,j02,image),
+        "J02-clients":connected_logistics(older/"client-candidate",ident,old_events,j02),
+        "J01-native":registration(earlier/"gametest",ident,plan1,image),
+        "J01-clients":connected_registration(earlier/"client-candidate",meta1,events1,plan1),
+        "D":regressions(older,ident,j02),
+    }
+    return checks
+
+
 def verify(root, source, tree, jar, docs_root):
     pin, plan, old, j02, j00 = validate_j04(), *(read(HERE/name) for name in (
         "j04-plan.json","j03-plan.json","j02-plan.json","stage-plan.json"))
@@ -424,41 +468,8 @@ def verify(root, source, tree, jar, docs_root):
     image = read(root/"runtime-image.json")[0]["Id"]
     require(any(j00["frozen_native_image"].split("@")[1] in v for v in read(root/"base-image.json")[0]["RepoDigests"]),
             "Frozen Minecraft Docker image differs")
-    base = ClientEvidence(root/"baseline",pin,image,plan["world_seeds"]["assistance"])
-    clients = {profile:ClientEvidence(root/"clients"/profile,ident,image,plan["world_seeds"][profile]) for profile in plan["profiles"]}
-    runtime = {profile:performance(e.root) for profile,e in clients.items()}
-    previous = performance(base.root)
-    require(all(row["p99"] <= max(150,3*previous["p99"]) for row in runtime.values()),"Common native tick bound exceeded")
-    help, store, move, recipient = (clients[k] for k in ("assistance","storage","mobility","handoff"))
-    stories, original = assistance(help,old)
-    for group in (storage(store),mobility(move),handoff(recipient),interruption(clients["contention"],"S16","cancelled"),
-                  interruption(clients["restart"],"S17","restored"),PrivacyAndFallbackClient.verify(help,store,recipient)):
-        require(not stories.keys() & group.keys(),"Replayed J04 story identity")
-        stories.update(group)
-    courier = {k:courier_profile(root/"courier"/k,k) for k in ("original-saved","same-count-edited")}
-    require(all(row["ingress"]=="conversation" for row in courier.values()),"Typed input replaced production conversation")
-    stories["S14"] = courier["original-saved"]["result"]
-    expected_stories = {s["id"]: "REFUSED_EXPECTED" if s["id"] in {"S05","S20"} else "PASS" for s in plan["stories"]}
-    require(stories == expected_stories,"Mandatory J04 story absent or failed")
-    reg = root/"regressions"
-    older = reg/"j02-regression"
-    require((older/"d-storage-policy-regressions.log").read_text().count(" ... ok\n")==8,"D policy regressions missing")
-    _,events,_ = client_phase(reg/"client-candidate",ident,ident,{"seeds":old["seeds"],"client_regression":old["performance"]},image)
-    _,old_events,_ = client_phase(older/"client-candidate",ident,ident,j02,image)
-    earlier = older/"j01-registration-regression"
-    plan1 = read(HERE/"j01-plan.json")
-    _,_,base1 = client_phase(earlier/"client-baseline",validate_j01(),ident,plan1,image)
-    meta1, events1, perf1 = client_phase(earlier/"client-candidate",ident,ident,plan1,image)
-    require(perf1["p99"] <= max(150, 3*base1["p99"]), "Frozen J01 native performance bound exceeded")
-    checks={
-        "J03-native":native_assistance(reg/"gametest",ident,old,image),
-        "J03-clients":connected_assistance(reg/"client-candidate",events,old),
-        "J02-native":logistics(older/"gametest",ident,j02,image),
-        "J02-clients":connected_logistics(older/"client-candidate",ident,old_events,j02),
-        "J01-native":registration(earlier/"gametest",ident,plan1,image),
-        "J01-clients":connected_registration(earlier/"client-candidate",meta1,events1,plan1),
-        "D":regressions(older,ident,j02),
-    }
+    stories, courier, original, runtime, previous = profile_evidence(root, ident, pin, plan, old, image)
+    checks = regression_evidence(root/"regressions", ident, old, j02, image)
     raw={p.relative_to(root).as_posix():path_hash(p) for p in sorted(root.rglob("*"))
          if p.is_file() and p.name not in {"qualified.json","post-build-audit.log"} and not p.name.endswith(".lock")
          and ("game" not in p.relative_to(root).parts or p.suffix in {".jar",".log",".properties",".jsonl",".mca",".json"})}

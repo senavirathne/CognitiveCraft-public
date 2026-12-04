@@ -158,14 +158,41 @@ def validate_j05(root=ROOT):
     return pin
 
 
+J05_PIN = {
+    "stage": "J05",
+    "gate_status": "OWNED_GATES_PASS",
+    "source_sha": "d414ad4378767498be6f775edc0ec01858936f58",
+    "tree_sha": "5ad8b59571f97fd6cda3db4e08b65d595357001a",
+    "jar_sha256": "c558d65333731bbd1951df9f650e2473516583352b42bf00b9a258547f7445c4",
+    "fixture_sha256": "378867ec5216c0bbb0530bf1feeff5c6829901239600727cf7bc6af6f4ac6dc3",
+    "docs_sha": "5250e56b36c392e5ae64b9cbb4d4e89ad5175b42",
+    "docs_report_sha": "c0c9c078157b02e1c3ee0269226ad8818f489f51",
+    "docs_input_sha": "dc74baf52c960871cfd72153edb85b4b9abacbac",
+    "workflow_run": None,
+    "attempt": None,
+    "execution": "LOCAL_DOCKER",
+    "receipt_sha256": "40a2c2fc8e02c935dae825e6a7cb690688cb6bdbe6c396710c4caea58a60c6ab"
+}
+
+
+def validate_j06(root=ROOT):
+    pin = read(HERE / "j06-predecessor.json")
+    require(pin == J05_PIN
+            and text("rev-parse", pin["source_sha"] + "^{tree}", root=root) == pin["tree_sha"]
+            and is_ancestor(pin["source_sha"], "HEAD", root), "Exact qualified J05 handoff required.")
+    return pin
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lock", type=Path, default=LOCK)
-    parser.add_argument("--stage", required=True, choices=("J00", "J01", "J02", "J03", "J04", "J05"))
+    parser.add_argument("--stage", required=True, choices=("J00", "J01", "J02", "J03", "J04", "J05", "J06"))
     parser.add_argument("--require-qualified-a10-i00-c08-d11", action="store_true")
     args = parser.parse_args()
     lock_path = LOCK if args.lock == Path("integration-lock.json") else args.lock
     validate(lock_path)
+    if args.stage == "J06":
+        print("Verified the qualified J05 handoff", validate_j06()["source_sha"])
     if args.stage == "J05":
         print("Verified the qualified J04 handoff", validate_j05()["source_sha"])
     if args.stage == "J04":

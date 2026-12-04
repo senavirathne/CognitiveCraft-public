@@ -11,7 +11,9 @@ import re
 from pathlib import Path
 from datetime import datetime, timezone
 
-from docs_check import OWNED, PREFIX
+import subprocess
+
+from docs_check import OWNED, PREFIX, SHARED
 from prerequisites import HERE, git, text
 
 CONTRACT_OWNERS = ("joint-cd", "parallel-c", "parallel-d")
@@ -44,7 +46,7 @@ def tree(root, sha):
     return [[mode, name, oid] for mode, _, oid, name in (re.split(r"\s+", row, maxsplit=3) for row in rows)]
 
 
-def snapshot(root, ref, predecessor, files):
+def snapshot(root, ref, predecessor, files, shared=()):
     head = commit(root, text("rev-parse", ref, root=root))
     ancestors, current = [], head
     while current["sha"] != predecessor:
@@ -54,7 +56,7 @@ def snapshot(root, ref, predecessor, files):
         ancestors.append(current)
     owned = {name: git("show", f"{head['sha']}:{OWNED}/{name}", root=root).decode("utf-8") for name in files}
     paths = [OWNED + "/" + name for name in files]
-    paths += [f"{PREFIX}/{owner}/contracts" for owner in CONTRACT_OWNERS]
+    paths += [f"{PREFIX}/{owner}/contracts" for owner in CONTRACT_OWNERS] + list(shared)
     for name, content in owned.items():
         if name.endswith(".md"):
             paths += [posixpath.normpath(posixpath.join(OWNED, link.split("#", 1)[0]))
@@ -72,15 +74,27 @@ def snapshot(root, ref, predecessor, files):
     return {"commit": head, "ancestors": ancestors, "trees": trees, "files": owned}
 
 
+def full_audit(root, sha):
+    """Run the existing local documentation audit on the exact clean commit and keep its whole report."""
+    if text("rev-parse", "HEAD", root=root) != sha:
+        raise SystemExit("The full audit runs on the snapshot commit only.")
+    report = json.loads(subprocess.run(["python3", "-B", "tools/validate_documentation.py", "--require-clean"],
+                                       cwd=root, check=True, capture_output=True, text=True).stdout)
+    report["index_blob"] = text("rev-parse", sha + ":AGENT_DOCUMENTATION_INDEX.md", root=root)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs-root", type=Path, required=True)
-    parser.add_argument("--stage", choices=("J05",), required=True)
+    parser.add_argument("--stage", choices=("J05", "J06"), required=True)
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--predecessor", required=True, help="docs_sha of the qualified predecessor handoff")
     parser.add_argument("--file", action="append", required=True)
     args = parser.parse_args()
-    value = snapshot(args.docs_root, args.ref, args.predecessor, args.file)
+    value = snapshot(args.docs_root, args.ref, args.predecessor, args.file, SHARED if args.stage == "J06" else ())
+    if args.stage == "J06":
+        value["audit"] = full_audit(args.docs_root, value["commit"]["sha"])
     target = HERE / (args.stage.lower() + "-docs-snapshot.json")
     target.write_text(json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8")
     print(target, value["commit"]["sha"])

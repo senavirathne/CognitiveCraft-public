@@ -212,7 +212,7 @@ def verify(root, source, tree, jar, docs_root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=("J00", "J01", "J02", "J03", "J04", "J05"), required=True)
+    parser.add_argument("--stage", choices=("J00", "J01", "J02", "J03", "J04", "J05", "J06"), required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--tree", required=True)
@@ -220,7 +220,10 @@ def main():
     parser.add_argument("--docs-root", type=Path, default=ROOT.parent / "CognitiveCraft-Documentation-J")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.stage == "J05":
+    if args.stage == "J06":
+        from qualification import qualify_local
+        report = qualify_local(args.root.resolve(), args.source, args.tree, args.jar, args.docs_root)
+    elif args.stage == "J05":
         from verify_j05 import verify as verify_j05
         report = verify_j05(args.root.resolve(), args.source, args.tree, args.jar, args.docs_root)
     elif args.stage == "J04":
@@ -238,8 +241,8 @@ def main():
     else:
         report = verify(args.root, args.source, args.tree, args.jar, args.docs_root)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({k: report[k] for k in ("stage", "gate_status", "source_sha", "tree_sha", "jar_sha256",
-                                            "module_tests", "required_cases")}, indent=2))
+    print(json.dumps({k: report.get(k) for k in ("stage", "gate_status", "source_sha", "tree_sha", "jar_sha256",
+                                                "module_tests", "required_cases", "release")}, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 name: Joint C/D qualification
+# J06 runs owner gates as parallel jobs on one build: a user-directed deviation from one sequential job.
 on:
   push:
     branches: [integration/qualified-ab-conversation-logistics]
-    paths: [e2e/joint_cd/verification-request.json]
+    paths: [e2e/joint_cd/verification-request.json, e2e/joint_cd/qualification-request.json]
 
 permissions:
   contents: read
@@ -13,7 +14,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  select:
+    name: Select the requested joint gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      j06: ${{ steps.request.outputs.j06 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run J06 only when this push changes the release qualification request
+        id: request
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          path = "e2e/joint_cd/qualification-request.json"
+          changed = subprocess.run(["git", "diff", "--name-only", os.environ["BEFORE"], os.environ["GITHUB_SHA"]],
+                                   capture_output=True, text=True)
+          j06 = changed.returncode == 0 and path in changed.stdout.split()
+          if j06:
+              request = json.loads(Path(path).read_bytes())
+              assert set(request) == {"stage", "contract_sha256", "campaign", "nonce"}
+              assert request["stage"] == "J06" and request["campaign"] == "cumulative-joint-release"
+              assert request["contract_sha256"] == "e1e97de64c8c8934d51b47bba143a1fccb49e9fedb8882380fc5cdd3fe008cb3"
+              assert isinstance(request["nonce"], str) and 1 <= len(request["nonce"]) <= 128
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("j06=" + str(j06).lower(), file=output)
+          PY
+
   qualification:
+    needs: select
+    if: needs.select.outputs.j06 != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -304,3 +341,1197 @@ jobs:
             fabric/build/resources/main/fabric.mod.json
             fabric/build/libs/ai-villages-0.1.0.jar
             fabric/build/libs/ai-villages-0.1.0-gametest.jar
+
+  build:
+    name: J06 one production build, module tests and isolated instruments
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      J06_ROOT: build/e2e/joint-cd/J06
+      J00_DOCS: ../CognitiveCraft-Documentation-J
+      PYTHONDONTWRITEBYTECODE: '1'
+    outputs:
+      production_sha256: ${{ steps.bundle.outputs.production_sha256 }}
+      source_tree: ${{ steps.bundle.outputs.source_tree }}
+      full: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact J05 handoff, contract and combined ownership before building
+        run: |
+          set -euo pipefail
+          mkdir -p "$J06_ROOT"
+          python3 e2e/joint_cd/prerequisites.py --stage J06 --require-qualified-a10-i00-c08-d11 | tee "$J06_ROOT/prerequisites.log"
+          python3 e2e/joint_cd/contracts/verify_contract.py --contract e2e/joint_cd/contracts | tee "$J06_ROOT/contracts.log"
+          python3 e2e/joint_cd/docs_check.py --stage J06 --docs-root "$J00_DOCS" --materialize --full-index --global-manifest --run-existing-audit | tee "$J06_ROOT/docs-input.log"
+          python3 e2e/joint_cd/ownership.py --stage J06 --docs-root "$J00_DOCS" | tee "$J06_ROOT/pre-build-audit.log"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - name: Build the one release and every isolated fixture; run all module and owner Python suites
+        run: |
+          set -euo pipefail
+          python3 -c 'from e2e.parallel_i00.bundle import identity; print(identity())'
+          bash gradlew --no-daemon --stacktrace --no-build-cache \
+            -I e2e/parallel_d/native/fixture.init.gradle -I e2e/joint_cd/native/fixture.init.gradle \
+            -I e2e/joint_cd/native/j02/fixture.init.gradle -I e2e/joint_cd/native/j03/fixture.init.gradle \
+            -I e2e/joint_cd/native/j04/fixture.init.gradle -I e2e/joint_cd/native/j05/fixture.init.gradle \
+            :core:test :providers:test :fabric:test :fabric:build :fabric:gameTestJar \
+            :fabric:parallelDNativeJar :fabric:jointCdNativeJar :fabric:jointCdLogisticsNativeJar \
+            :fabric:jointCdAssistanceNativeJar :fabric:jointCdConversationNativeJar :fabric:jointCdCrashNativeJar
+          for cc_module in core providers fabric; do
+            mkdir -p "$J06_ROOT/module-xml/$cc_module"
+            cp "$cc_module/build/test-results/test"/TEST-*.xml "$J06_ROOT/module-xml/$cc_module/"
+          done
+          sha256sum fabric/build/libs/ai-villages-0.1.0.jar | tee "$J06_ROOT/release.sha256"
+          python3 -m unittest discover -s e2e -p 'test_*.py'
+          python3 -m unittest discover -s e2e/parallel_a -p 'test_*.py'
+          python3 -m unittest discover -s e2e/parallel_b -p 'test_*.py'
+          python3 -m unittest discover -s e2e/parallel_i00 -p 'test_*.py'
+          python3 -m unittest discover -s e2e/campaigns/crafting -p 'test_*.py'
+          python3 -m unittest discover -s e2e/campaigns/world -p 'test_*.py'
+          python3 e2e/parallel_b/campaign_contracts.py verify
+          python3 -m unittest discover -s e2e/joint_cd -p 'test_*.py' -v 2>&1 | tee "$J06_ROOT/python.log"
+          python3 e2e/joint_cd/qualification.py build-review --module-xml "$J06_ROOT/module-xml" \
+            --python-log "$J06_ROOT/python.log" --out build/j06/build-review.json
+      - name: Prepare official Minecraft and compile isolated instruments
+        run: |
+          python3 e2e/runtime.py prepare
+          python3 e2e/runtime.py compile
+          mkdir -p build/i00-instruments/{a,b,endurance,joint}
+          python3 e2e/parallel_a/prepare.py
+          cp build/e2e-driver/observer.jar build/i00-instruments/a/observer.jar
+          python3 -m e2e.parallel_i00.endurance_prepare
+          cp build/e2e-driver/observer.jar build/i00-instruments/endurance/observer.jar
+          cp build/e2e-driver/observer-baseline.jar build/e2e-driver/observer.jar
+          python3 scripts/campaign-crafting/prepare.py
+          python3 e2e/parallel_b/prepare_diagnostics.py
+          cp build/e2e-driver/observer.jar build/i00-instruments/b/observer.jar
+          python3 e2e/parallel_b/prepare_diagnostics.py --i00-fixtures
+          cp build/e2e-driver/observer.jar build/i00-instruments/joint/observer.jar
+          python3 tools/needle/install.py build/needle
+      - name: Bind all binary, instrument and module evidence to this event
+        id: bundle
+        run: python3 -m e2e.parallel_i00.bundle export
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: i00-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            build/i00-bundle.json
+            build/e2e-driver/client.jar
+            build/e2e-sdk/integrity.json
+            build/i00-instruments/
+            build/parallel-i00/endurance-observer/integrity.json
+            build/parallel-a/observer-adaptation.json
+            build/b-diagnostics/integrity.json
+            build/i00-recipe-fixtures/integrity.json
+            build/campaign-crafting-oracle/integrity.json
+            build/needle/
+            fabric/build/libs/ai-villages-0.1.0.jar
+            fabric/build/libs/ai-villages-0.1.0-gametest.jar
+            core/build/test-results/test/TEST-*.xml
+            providers/build/test-results/test/TEST-*.xml
+            fabric/build/test-results/test/TEST-*.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: j06-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            build/e2e/joint-cd/J06/
+            build/parallel-d-native/parallel-d-fixtures.jar
+            build/joint-cd-native/joint-cd-fixtures.jar
+            build/joint-cd-logistics-native/joint-cd-logistics-fixtures.jar
+            build/joint-cd-assistance-native/joint-cd-assistance-fixtures.jar
+            build/joint-cd-conversation-native/joint-cd-conversation-fixtures.jar
+            build/joint-cd-crash-native/joint-cd-crash-fixtures.jar
+            core/build/classes/java/main/
+            fabric/build/resources/main/fabric.mod.json
+            fabric/build/libs/ai-villages-0.1.0.jar
+            fabric/build/libs/ai-villages-0.1.0-gametest.jar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: j06-build-review-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: build/j06/build-review.json
+
+  j06-part:
+    name: J06 joint schedule ${{ matrix.part }}
+    needs: [select, build]
+    if: needs.select.outputs.j06 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [j03-chain, j04-stories, j05-cuts, j05-adversarial]
+    env:
+      J06_ROOT: build/e2e/joint-cd/J06/${{ matrix.part }}
+      J06_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: j06-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the one release and prepare the established Docker runtime
+        run: |
+          set -euo pipefail
+          echo "$J06_JAR_SHA256  fabric/build/libs/ai-villages-0.1.0.jar" | sha256sum --check
+          rm -rf build/e2e/joint-cd/J06
+          python3 e2e/runtime.py prepare
+          python3 e2e/runtime.py compile
+          cc_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
+          docker pull "$cc_base_image"
+          docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble
+          docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" \
+            -f e2e/Dockerfile -t cognitivecraft-e2e:java25 .
+          echo "CC_J00_RUNTIME_IMAGE_ID=$(docker image inspect --format '{{.Id}}' cognitivecraft-e2e:java25)" >> "$GITHUB_ENV"
+          mkdir -p build/e2e/joint-cd
+          gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15454556723/zip > build/e2e/joint-cd/j02-package.zip
+          gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15521914681/zip > build/e2e/joint-cd/j03-package.zip
+          gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/15315781746/zip > build/e2e/joint-cd/i00-method-seed.zip
+      - name: Collect the raw native and connected frames
+        id: collect
+        run: python3 e2e/joint_cd/qualification.py collect --part "${{ matrix.part }}" --root "$J06_ROOT"
+      - name: Independently review the frames against the exact candidate
+        if: ${{ !cancelled() }}
+        run: |
+          python3 e2e/joint_cd/qualification.py review --part "${{ matrix.part }}" --root "$J06_ROOT"
+          echo "$J06_JAR_SHA256  fabric/build/libs/ai-villages-0.1.0.jar" | sha256sum --check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: j06-raw-${{ matrix.part }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+          path: ${{ env.J06_ROOT }}/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: j06-review-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: ${{ env.J06_ROOT }}/review.json
+
+  j06-qualify:
+    name: J06 independent release decision for this exact candidate
+    needs: [select, build, j06-part, c08, d11, qualify]
+    if: ${{ !cancelled() && needs.select.outputs.j06 == 'true' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      J06_ROOT: build/e2e/joint-cd/J06
+      J00_DOCS: ../CognitiveCraft-Documentation-J
+      J06_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: j06-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{i00-qualification-*,i00-review-endurance-*,j06-owner-*,j06-review-*,j06-build-review-*}'
+          path: build/j06-downloads
+      - name: Reconcile every owner review and decide release
+        run: |
+          set -euo pipefail
+          echo "$J06_JAR_SHA256  fabric/build/libs/ai-villages-0.1.0.jar" | sha256sum --check
+          ls build/j06-downloads
+          python3 e2e/joint_cd/docs_check.py --stage J06 --docs-root "$J00_DOCS" --materialize --full-index --global-manifest --run-existing-audit | tee "$J06_ROOT/docs-final.log"
+          result=0
+          python3 e2e/joint_cd/qualification.py qualify --artifacts build/j06-downloads --docs-root "$J00_DOCS" \
+            --out "$J06_ROOT/qualified.json" || result=$?
+          python3 e2e/joint_cd/ownership.py --stage J06 --docs-root "$J00_DOCS" \
+            --jar fabric/build/libs/ai-villages-0.1.0.jar | tee "$J06_ROOT/post-build-audit.log"
+          sha256sum "$J06_ROOT/qualified.json"
+          exit "$result"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: joint-cd-J06-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 90
+          if-no-files-found: warn
+          path: |
+            build/e2e/joint-cd/J06/
+            build/j06-downloads/
+
+  smoke:
+    name: Connected native Docker bootstrap
+    needs: [select, build]
+    if: needs.select.outputs.j06 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      I00_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: i00-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact candidate and start real server and clients
+        run: |
+          python3 -m e2e.parallel_i00.bundle verify --jar-sha256 "$I00_JAR_SHA256" --observer a
+          python3 e2e/runtime.py prepare
+          docker version
+          docker compose version
+          python3 e2e/suite.py --profile smoke --topology compose --root build/e2e/i00/bootstrap
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i00-bootstrap-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+          path: build/e2e/i00/bootstrap/
+
+  fixed-wheat:
+    name: Native fixed-stock wheat with original 32-block allowance
+    needs: [select, build]
+    if: ${{ needs.select.outputs.j06 == 'true' && (needs.build.outputs.full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      I00_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+      WHEAT_ROOT: build/e2e/i00/fixed-wheat
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: i00-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the exact candidate and prepare Minecraft and its connected client
+        run: |
+          python3 -m e2e.parallel_i00.bundle verify --jar-sha256 "$I00_JAR_SHA256" --observer a
+          python3 e2e/runtime.py prepare
+      - name: Admit a real wheat method and replay three units under the original travel allowance
+        id: native-wheat
+        run: python3 -m e2e.parallel_i00.fixed_wheat run --root "$WHEAT_ROOT"
+      - name: Independently verify the original request, native custody and allowance
+        if: ${{ !cancelled() && steps.native-wheat.outcome != 'skipped' }}
+        run: |
+          python3 -m e2e.parallel_i00.fixed_wheat review --root "$WHEAT_ROOT" \
+            --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i00-review-fixed-wheat-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: build/e2e/i00/fixed-wheat/review.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i00-fixed-wheat-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+          path: build/e2e/i00/fixed-wheat/
+
+  b-compatibility:
+    name: Native B recipe, saved reuse and interference regressions
+    needs: [select, build]
+    if: needs.select.outputs.j06 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      I00_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+      B_ROOT: build/e2e/i00/b-compatibility
+      COGNITIVECRAFT_B_QUALIFICATION_PROJECT: cc-i00-b-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: i00-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the one candidate and prepare the real Minecraft SDK
+        id: prepare
+        run: |
+          python3 -m e2e.parallel_i00.bundle verify --jar-sha256 "$I00_JAR_SHA256" --observer b
+          python3 e2e/runtime.py prepare
+      - name: Native host recipe, production, placement and bread regressions
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          python3 e2e/parallel_b/run_hosts.py --root "$B_ROOT/hosts" --built --keep-going \
+            --entrypoint dev.aivillages.fabric.GeneralizedRecipeChoiceGameTests \
+            --entrypoint dev.aivillages.fabric.OriginalInputCustodyGameTests \
+            --entrypoint dev.aivillages.fabric.ConcretePlankChoiceGameTests \
+            --entrypoint dev.aivillages.fabric.PlankVariantGameTests \
+            --entrypoint dev.aivillages.fabric.PlanningChoiceHostGameTests \
+            --entrypoint dev.aivillages.fabric.BirchPlankEffectGameTests \
+            --entrypoint dev.aivillages.fabric.OakPlankEffectGameTests \
+            --entrypoint dev.aivillages.fabric.RecipeLandingGameTests \
+            --entrypoint dev.aivillages.fabric.StickEffectGameTests \
+            --entrypoint dev.aivillages.fabric.AxeEffectGameTests \
+            --entrypoint dev.aivillages.fabric.TableEffectGameTests \
+            --entrypoint dev.aivillages.fabric.PlacementEffectGameTests \
+            --entrypoint dev.aivillages.fabric.ParallelBLegacyBreadGameTests \
+            --entrypoint dev.aivillages.fabric.OakLogEffectGameTests \
+            --entrypoint dev.aivillages.fabric.BirchLogEffectGameTests
+      - name: Exact quantity and capacity controls with a connected Minecraft client
+        id: quantities
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          python3 e2e/parallel_b/quantity_native.py --integration --root "$B_ROOT/quantity"
+          python3 e2e/parallel_b/native_audit.py --root "$B_ROOT/quantity"
+      - name: Same-JAR, same-world method reuse, native hard kill and corrupt evidence controls
+        if: ${{ !cancelled() && steps.quantities.outcome == 'success' }}
+        run: |
+          python3 e2e/parallel_b/native_qualification.py --integration --root "$B_ROOT/harness" --seed-root "$B_ROOT/quantity"
+          python3 e2e/parallel_b/native_audit.py --root "$B_ROOT/harness"
+          python3 -m e2e.parallel_i00.adversarial audit-observer --root "$B_ROOT/harness" --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" --out "$B_ROOT/harness/adversarial-review.json"
+      - name: Native 22-case legacy diagnostics and independent replay
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          python3 e2e/parallel_b/diagnostics.py --root "$B_ROOT/diagnostics"
+          python3 e2e/parallel_b/native_audit.py --root "$B_ROOT/diagnostics"
+          python3 e2e/parallel_b/verify_diagnostics.py "$B_ROOT/diagnostics" "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" e2e/parallel_b/diagnostic-matrix.json
+      - name: Real second client, strict mutation window and shared/private method reuse
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          python3 e2e/parallel_b/interference_native.py --root "$B_ROOT/interference"
+          python3 e2e/parallel_b/native_audit.py --root "$B_ROOT/interference"
+      - name: Exercise and independently review integrated custody and saved continuation
+        if: ${{ !cancelled() && needs.build.outputs.full == 'true' && steps.quantities.outcome == 'success' }}
+        run: |
+          result=0
+          root=build/e2e/i00/integrated-controls
+          python3 -m e2e.parallel_i00.integrated_controls run --root "$root" --seed-root "$B_ROOT/quantity" \
+            --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" || result=$?
+          python3 -m e2e.parallel_i00.integrated_controls review --root "$root" --out "$root/review.json" \
+            --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" || result=1
+          exit "$result"
+      - name: Exercise genuine all-family admission and cold reuse
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          result=0
+          root=build/e2e/i00/variant-admission
+          python3 -m e2e.parallel_i00.variant_admission run --root "$root" || result=$?
+          python3 -m e2e.parallel_i00.variant_admission review --root "$root" \
+            --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" || result=1
+          exit "$result"
+      - name: Preserve independent compatibility reviews
+        if: ${{ !cancelled() && needs.build.outputs.full == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: i00-review-b-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: |
+            build/e2e/i00/b-compatibility/harness/adversarial-review.json
+            build/e2e/i00/integrated-controls/review.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i00-b-compatibility-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            build/e2e/i00/b-compatibility/
+            build/e2e/i00/variant-admission/
+            build/e2e/i00/integrated-controls/
+
+      - name: Preserve compact failure diagnostics alongside the complete raw archive
+        if: ${{ always() }}
+        run: python3 -m e2e.parallel_i00.diagnostics --root "build/e2e/i00" --out "build/i00-diagnostics/b"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: i00-diagnostics-b-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/i00-diagnostics/b/
+
+  regression-ci:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  regression-accomplishment-evidence:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/accomplishment-evidence.yml
+
+  regression-knowledge-apprenticeship:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/knowledge-apprenticeship.yml
+
+  regression-primitive-diagnostics:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/primitive-diagnostics.yml
+
+  regression-goal-planning:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/goal-planning.yml
+
+  regression-observed-knowledge:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/observed-knowledge.yml
+
+  regression-world-retention:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/world-retention.yml
+
+  regression-save-compatibility:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/save-compatibility.yml
+
+  regression-blueprint-boundary:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/blueprint-boundary.yml
+
+  regression-prerequisites:
+    needs: select
+    if: needs.select.outputs.j06 == 'true'
+    uses: ./.github/workflows/prerequisites.yml
+
+  a-recovery:
+    name: Exact legacy A runtime regression ${{ matrix.profile }}
+    needs: [select, build]
+    if: needs.select.outputs.j06 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        profile: [A00, A01, A02, A03, A04, A05, A06, A07, A08, A09]
+    env:
+      I00_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+      I00_PROFILE: ${{ matrix.profile }}
+      JAVA_TOOL_OPTIONS: ""
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: i00-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact integration binary and pinned stopped admission input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m e2e.parallel_i00.bundle verify --jar-sha256 "$I00_JAR_SHA256" --observer a
+          python3 e2e/runtime.py prepare
+          mkdir -p build/i00-fixtures
+          python3 -m e2e.parallel_i00.pinned_fixture --out build/i00-fixtures/three-admissions.zip
+          echo '8e3a030c078d0e1423b4342eae5105eed27c2e848619390a2f40e231a22d8ae8  build/i00-fixtures/three-admissions.zip' | sha256sum --check
+      - name: Run the original native profile on this candidate
+        id: native
+        run: |
+          python3 -m e2e.parallel_i00.recovery run --profile "$I00_PROFILE" \
+            --root "build/e2e/i00/recovery/$I00_PROFILE" --source "$GITHUB_SHA" \
+            --jar-sha256 "$I00_JAR_SHA256" --seed-archive build/i00-fixtures/three-admissions.zip
+      - name: Independently inspect the complete original native evidence in Docker
+        if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
+        run: |
+          docker pull python:3.12
+          output="$PWD/build/e2e/i00/recovery/$I00_PROFILE"
+          mkdir -p "$output"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e PYTHONDONTWRITEBYTECODE=1 -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
+            -v "$PWD:$PWD:ro" -v "$output:$output:rw" -w "$PWD" python:3.12 \
+            python3 -m e2e.parallel_i00.recovery review --profile "$I00_PROFILE" --root "$output" \
+            --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" --out "$output"
+      - name: Preserve original native bytes and independent verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: i00-a-${{ matrix.profile }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+          path: build/e2e/i00/recovery/${{ matrix.profile }}/
+      - name: Retain the compact independent profile review
+        if: ${{ !cancelled() && needs.build.outputs.full == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: i00-review-a-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: build/e2e/i00/recovery/${{ matrix.profile }}/review.json
+
+      - name: Preserve compact failure diagnostics alongside the complete raw archive
+        if: ${{ always() }}
+        run: python3 -m e2e.parallel_i00.diagnostics --root "build/e2e/i00/recovery/${{ matrix.profile }}" --out "build/i00-diagnostics/a-${{ matrix.profile }}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: i00-diagnostics-a-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/i00-diagnostics/a-${{ matrix.profile }}/
+
+  walkthrough:
+    name: Decisive player goal ${{ matrix.cohort }}
+    needs: [select, build]
+    if: ${{ needs.select.outputs.j06 == 'true' && (needs.build.outputs.full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        cohort: [live, saved-online, saved-offline, unsaved]
+    env:
+      I00_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+      I00_COHORT: ${{ matrix.cohort }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: i00-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify the matching binary and prepare the real Minecraft SDK
+        run: |
+          python3 -m e2e.parallel_i00.bundle verify --jar-sha256 "$I00_JAR_SHA256" --observer joint
+          python3 e2e/runtime.py prepare
+      - name: Exercise the ordinary player goal in Minecraft Docker
+        id: native-walkthrough
+        run: python3 -m e2e.parallel_i00.walkthrough --root "build/e2e/i00/walkthrough/$I00_COHORT" --cohort "$I00_COHORT"
+      - name: Independently check the saved prelude and original player-goal witnesses
+        if: ${{ !cancelled() && steps.native-walkthrough.outcome != 'skipped' }}
+        run: |
+          root="build/e2e/i00/walkthrough/$I00_COHORT"
+          python3 -m e2e.parallel_i00.walkthrough_review --root "$root" --cohort "$I00_COHORT" \
+            --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256"
+      - name: Independently check original child allocation and conflicting custody
+        if: ${{ !cancelled() && matrix.cohort == 'live' && steps.native-walkthrough.outcome != 'skipped' }}
+        continue-on-error: true
+        run: |
+          python3 -m e2e.parallel_i00.joint_controls --root build/e2e/i00/walkthrough/live/joint \
+            --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i00-walkthrough-${{ matrix.cohort }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+          path: build/e2e/i00/walkthrough/${{ matrix.cohort }}/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i00-review-walkthrough-${{ matrix.cohort }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: |
+            build/e2e/i00/walkthrough/${{ matrix.cohort }}/review.json
+            build/e2e/i00/walkthrough/${{ matrix.cohort }}/joint/joint-review.json
+
+      - name: Preserve compact failure diagnostics alongside the complete raw archive
+        if: ${{ always() }}
+        run: python3 -m e2e.parallel_i00.diagnostics --root "build/e2e/i00/walkthrough/${{ matrix.cohort }}" --out "build/i00-diagnostics/walkthrough-${{ matrix.cohort }}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: i00-diagnostics-walkthrough-${{ matrix.cohort }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/i00-diagnostics/walkthrough-${{ matrix.cohort }}/
+      - name: Preserve the stopped admission world for exact failure reproduction
+        if: ${{ !cancelled() && matrix.cohort == 'live' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: i00-walkthrough-seed-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            build/e2e/i00/walkthrough/live/seed/metadata.json
+            build/e2e/i00/walkthrough/live/seed/walkthrough-seed.json
+            build/e2e/i00/walkthrough/live/seed/admissions.json
+            build/e2e/i00/walkthrough/live/seed/server/game/world/
+
+  coverage:
+    name: Native I00 coverage ${{ matrix.track }}
+    needs: [select, build]
+    if: ${{ needs.select.outputs.j06 == 'true' && (!cancelled() && needs.build.result == 'success' && needs.build.outputs.full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        track: [endurance, original-0, original-1, original-2, original-3, original-4, original-5, held-out,
+                recipe-withdraw, recipe-craft, recipe-deposit, table-withdraw, table-place]
+    env:
+      I00_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+      I00_TRACK: ${{ matrix.track }}
+      I00_SHARDS: '6'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: i00-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact build identity and prepare the real Minecraft SDK
+        id: prepare
+        run: |
+          observer=b
+          case "$I00_TRACK" in
+            endurance) observer=endurance ;;
+            original-*|recipe-*|table-*) observer=joint ;;
+          esac
+          python3 -m e2e.parallel_i00.bundle verify --jar-sha256 "$I00_JAR_SHA256" --observer "$observer"
+          python3 e2e/runtime.py prepare
+          case "$I00_TRACK" in
+            original-*) root="build/e2e/i00/campaign/${I00_TRACK#original-}" ;;
+            *) root="build/e2e/i00/$I00_TRACK" ;;
+          esac
+          printf 'root=%s\n' "$root" >> "$GITHUB_OUTPUT"
+      - name: Exercise and independently review the frozen cases and their separate material controls
+        env:
+          I00_ROOT: ${{ steps.prepare.outputs.root }}
+        run: |
+          result=0
+          case "$I00_TRACK" in
+            original-*)
+              python3 -m e2e.parallel_i00.campaign run --root "$I00_ROOT" \
+                --shard-index "${I00_TRACK#original-}" --shard-count "$I00_SHARDS" || result=$?
+              python3 -m e2e.parallel_i00.campaign review --root "$I00_ROOT" \
+                --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" || result=1
+              ;;
+            held-out)
+              python3 -m e2e.parallel_i00.held_out run --root "$I00_ROOT" || result=$?
+              python3 -m e2e.parallel_i00.held_out review --root "$I00_ROOT" \
+                --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" || result=1
+              ;;
+            endurance)
+              python3 -m e2e.parallel_i00.endurance --root "$I00_ROOT" \
+                --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" || result=$?
+              python3 -m e2e.parallel_i00.endurance_review --root "$I00_ROOT" \
+                --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" --out "$I00_ROOT/review.json" || result=1
+              ;;
+            recipe-*|table-*)
+              python3 -m e2e.parallel_i00.choice_cuts run --root "$I00_ROOT" \
+                --operation "$I00_TRACK" || result=$?
+              python3 -m e2e.parallel_i00.choice_cuts review --root "$I00_ROOT" \
+                --operation "$I00_TRACK" --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" || result=1
+              ;;
+            *) exit 2 ;;
+          esac
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.prepare.outputs.root != '' }}
+        with:
+          name: i00-coverage-${{ matrix.track }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+          path: ${{ steps.prepare.outputs.root }}/
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.prepare.outputs.root != '' }}
+        with:
+          name: i00-review-${{ matrix.track }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: ${{ steps.prepare.outputs.root }}/review.json
+
+      - name: Preserve the first half of the native endurance replay inputs
+        if: ${{ always() && matrix.track == 'endurance' && steps.prepare.outputs.root != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: i00-endurance-replay-first-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            ${{ steps.prepare.outputs.root }}/activities/0[0-4]*/
+            ${{ steps.prepare.outputs.root }}/configuration-manifest.json
+            ${{ steps.prepare.outputs.root }}/endurance.json
+            ${{ steps.prepare.outputs.root }}/frozen-endurance-workload.json
+            ${{ steps.prepare.outputs.root }}/independent-admissions.json
+            ${{ steps.prepare.outputs.root }}/job-rpc/
+            ${{ steps.prepare.outputs.root }}/metadata.json
+            ${{ steps.prepare.outputs.root }}/pinned-original/
+            ${{ steps.prepare.outputs.root }}/review.json
+            ${{ steps.prepare.outputs.root }}/server/game/world/
+            ${{ steps.prepare.outputs.root }}/server/i00-endurance-ticks-*
+            ${{ steps.prepare.outputs.root }}/supervisor.jsonl
+
+      - name: Preserve the remaining native endurance replay inputs
+        if: ${{ always() && matrix.track == 'endurance' && steps.prepare.outputs.root != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: i00-endurance-replay-last-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            ${{ steps.prepare.outputs.root }}/activities/0[5-9]*/
+            ${{ steps.prepare.outputs.root }}/activities/1000/
+            ${{ steps.prepare.outputs.root }}/metadata.json
+
+      - name: Preserve compact failure diagnostics alongside the complete raw archive
+        if: ${{ always() && steps.prepare.outputs.root != '' }}
+        run: python3 -m e2e.parallel_i00.diagnostics --root "${{ steps.prepare.outputs.root }}" --out "build/i00-diagnostics/coverage-${{ matrix.track }}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.prepare.outputs.root != '' }}
+        with:
+          name: i00-diagnostics-coverage-${{ matrix.track }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/i00-diagnostics/coverage-${{ matrix.track }}/
+
+  qualify:
+    name: Reconcile all mandatory native evidence for this exact candidate
+    if: ${{ needs.select.outputs.j06 == 'true' && (!cancelled() && needs.build.result == 'success' && needs.build.outputs.full == 'true') }}
+    needs:
+      - select
+      - build
+      - smoke
+      - fixed-wheat
+      - a-recovery
+      - b-compatibility
+      - walkthrough
+      - coverage
+      - regression-ci
+      - regression-accomplishment-evidence
+      - regression-knowledge-apprenticeship
+      - regression-primitive-diagnostics
+      - regression-goal-planning
+      - regression-observed-knowledge
+      - regression-world-retention
+      - regression-save-compatibility
+      - regression-blueprint-boundary
+      - regression-prerequisites
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      I00_JAR_SHA256: ${{ needs.build.outputs.production_sha256 }}
+      I00_WORKFLOW_NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: i00-build-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: i00-review-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/i00-downloads
+      - name: Require original, later held-out, adversarial and endurance denominators
+        run: |
+          python3 -m e2e.parallel_i00.bundle verify --jar-sha256 "$I00_JAR_SHA256" --observer b
+          python3 -m e2e.parallel_i00.qualification --artifacts build/i00-downloads --out build/i00-qualification \
+            --source "$GITHUB_SHA" --jar-sha256 "$I00_JAR_SHA256" --shard-count 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i00-qualification-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: build/i00-qualification/
+
+  c08:
+    name: C08 cumulative owner gate on the joint candidate
+    needs: [select, build]
+    if: needs.select.outputs.j06 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate one explicit cumulative request
+        id: request
+        run: |
+          python3 e2e/parallel_c/qualification_request.py e2e/parallel_c/qualification-request.json
+          python3 - <<'PY'
+          import json,os
+          value=json.load(open('e2e/parallel_c/qualification-request.json'))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              out.write('docs_sha='+value['docs_candidate_sha']+'\n')
+          PY
+      - name: Discover optional direct documentation checkout credential
+        id: docs-access
+        env:
+          DOCS_TOKEN: ${{ secrets.COGNITIVECRAFT_DOCS_READ_TOKEN }}
+        run: |
+          if test -n "$DOCS_TOKEN"; then
+            printf 'available=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'available=false\n' >> "$GITHUB_OUTPUT"
+            echo 'Direct docs credential unavailable. Restore the exact verified sparse Git snapshot and execute every gate.'
+          fi
+      - name: Checkout exact private docs when authorized
+        id: docs
+        if: steps.docs-access.outputs.available == 'true'
+        continue-on-error: true
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: senavirathne/CognitiveCraft-Documentation
+          ref: ${{ steps.request.outputs.docs_sha }}
+          token: ${{ secrets.COGNITIVECRAFT_DOCS_READ_TOKEN }}
+          path: build/CognitiveCraft-Documentation-C
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore exact sparse docs Git objects when direct checkout is unavailable
+        if: steps.docs.outcome != 'success'
+        run: |
+          python3 e2e/parallel_c/materialize_docs.py --root build/CognitiveCraft-Documentation-C --expected-sha '${{ steps.request.outputs.docs_sha }}' --output build/e2e/parallel-c/docs-input.json
+      - name: Restore verified SDK Gradle model and Docker image caches
+        id: cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+            build/parallel-c-cache
+          key: parallel-c-docker-linux-v3-${{ hashFiles('scripts/dependencies.json', 'gradle/wrapper/gradle-wrapper.properties', 'e2e/runtime.py', 'e2e/Dockerfile', 'e2e/parallel_c/ci/Dockerfile', 'e2e/parallel_c/ci/ModelDockerfile', 'e2e/parallel_c/ci/model-lock.json') }}
+          restore-keys: |
+            parallel-c-docker-linux-v3-
+            parallel-c-docker-linux-v2-
+            minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - name: Start healthy model backend and run every cumulative gate in Docker
+        env:
+          COGNITIVECRAFT_C_MODEL_URL: ${{ vars.COGNITIVECRAFT_C_MODEL_URL }}
+          COGNITIVECRAFT_C_MODEL_ALIAS: ${{ vars.COGNITIVECRAFT_C_MODEL_ALIAS }}
+          COGNITIVECRAFT_C_MODEL_SHA256: ${{ vars.COGNITIVECRAFT_C_MODEL_SHA256 }}
+          COGNITIVECRAFT_C_MODEL_FILE: ${{ vars.COGNITIVECRAFT_C_MODEL_FILE }}
+          COGNITIVECRAFT_C_MODEL_SERVER_PATH: ${{ vars.COGNITIVECRAFT_C_MODEL_SERVER_PATH }}
+          COGNITIVECRAFT_C_MODEL_BUILD: ${{ vars.COGNITIVECRAFT_C_MODEL_BUILD }}
+        run: python3 e2e/parallel_c/ci_host.py
+      - name: Retain reusable caches after successful or partial execution
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+            build/parallel-c-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Print bounded container result
+        if: always()
+        run: |
+          if test -f build/e2e/parallel-c/container.log; then tail -n 70 build/e2e/parallel-c/container.log; fi
+      - name: Publish all raw and partial evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: parallel-c-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            build/e2e/parallel-c/
+            core/build/test-results/
+            providers/build/test-results/
+            fabric/build/test-results/
+            fabric/build/libs/
+            build/e2e-driver/
+            build/e2e-sdk/integrity.json
+      - name: Hand the C08 verdict to the joint release oracle
+        if: always()
+        run: |
+          mkdir -p build/j06-owner/c08
+          result=$(ls build/e2e/parallel-c/ci-*/ci-result.json | head -n 1)
+          cp "$result" build/j06-owner/c08/ci-result.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: j06-owner-c08-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: build/j06-owner/c08/
+
+  d11:
+    name: D11 cumulative owner gate on the joint candidate
+    needs: [select, build]
+    if: needs.select.outputs.j06 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      D_ROOT: build/e2e/parallel-d/blocked
+      CC_D_REQUIRE_BUILT: '1'
+      CC_D_BASE_IMAGE: eclipse-temurin@sha256:a9c5ddd386f629518bd500ecfabf7d1e5d32d7ffed735d5c3b1604ae92c830f4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate intentional request and immutable inputs
+        id: request
+        run: |
+          python3 e2e/parallel_d/request.py
+          python3 e2e/parallel_d/contracts/verify_contract.py --contract e2e/parallel_d/contracts
+          python3 e2e/parallel_d/materialize_docs.py --root ../CognitiveCraft-Documentation-D
+          python3 e2e/parallel_d/prerequisites.py --stage "$(python3 -c 'import json;print(json.load(open("e2e/parallel_d/qualification-request.json"))["stage"])')" --docs-root ../CognitiveCraft-Documentation-D
+          python3 e2e/parallel_d/ownership.py --docs-root ../CognitiveCraft-Documentation-D
+          python3 e2e/parallel_d/docs_check.py --docs-root ../CognitiveCraft-Documentation-D --stage "$(python3 -c 'import json;print(json.load(open("e2e/parallel_d/qualification-request.json"))["stage"])')"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - name: Build one release, run all modules and compile the isolated D fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/parallel_d/build.py --root "$D_ROOT"
+          sha256sum fabric/build/libs/ai-villages-0.1.0.jar > "$D_ROOT/release-before.sha256"
+      - name: Reuse integrity-checked established server and real-client SDKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/runtime.py prepare 2>&1 | tee "$D_ROOT/sdk-prepare.log"
+          python3 e2e/runtime.py compile 2>&1 | tee "$D_ROOT/driver-compile.log"
+      - name: Restore exact qualified D01 JAR for the unchanged native performance baseline
+        if: steps.request.outputs.stage == 'D02' || steps.request.outputs.stage == 'D03' || steps.request.outputs.stage == 'D04' || steps.request.outputs.stage == 'D05' || steps.request.outputs.stage == 'D06' || steps.request.outputs.stage == 'D07' || steps.request.outputs.stage == 'D08' || steps.request.outputs.stage == 'D09' || steps.request.outputs.stage == 'D10' || steps.request.outputs.stage == 'D11'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/d02-baseline
+          gh api repos/senavirathne/CognitiveCraft-public/actions/artifacts/12804582507/zip > build/d02-baseline/qualified-d01.zip
+          python3 e2e/parallel_d/baseline.py --archive build/d02-baseline/qualified-d01.zip
+      - name: Prepare established Docker runtime and record immutable image identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker version
+          docker compose version
+          docker pull "$CC_D_BASE_IMAGE"
+          docker tag "$CC_D_BASE_IMAGE" eclipse-temurin:25-jdk-noble
+          docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" -t cognitivecraft-e2e:java25 -f e2e/Dockerfile . 2>&1 | tee "$D_ROOT/docker-runtime-build.log"
+          docker build -t "cognitivecraft-d-tools:$GITHUB_SHA" -f e2e/parallel_d/Dockerfile . 2>&1 | tee "$D_ROOT/docker-tools-build.log"
+          docker image inspect cognitivecraft-e2e:java25 > "$D_ROOT/runtime-image.json"
+          docker image inspect "cognitivecraft-d-tools:$GITHUB_SHA" > "$D_ROOT/tools-image.json"
+          docker image inspect "$CC_D_BASE_IMAGE" > "$D_ROOT/base-image.json"
+          python3 - <<'PY'
+          import json,os,pathlib
+          root=pathlib.Path(os.environ['D_ROOT'])
+          runtime=json.loads((root/'runtime-image.json').read_text())[0]
+          tools=json.loads((root/'tools-image.json').read_text())[0]
+          base=json.loads((root/'base-image.json').read_text())[0]
+          value={'executor':'docker-compose','image_id':tools['Id'],'runtime_image_id':runtime['Id'],'base_image_id':base['Id'],'base_repo_digests':base['RepoDigests'],'workflow_run':int(os.environ['GITHUB_RUN_ID']),'attempt':int(os.environ['GITHUB_RUN_ATTEMPT'])}
+          (root/'environment.json').write_text(json.dumps(value,indent=2)+'\n')
+          PY
+          {
+            echo "CC_D_REPO=$PWD"
+            echo "CC_D_RUN_ROOT=$PWD/$D_ROOT"
+            echo "CC_D_RUNTIME_IMAGE=cognitivecraft-e2e:java25"
+            echo "CC_D_TOOLS_IMAGE=cognitivecraft-d-tools:$GITHUB_SHA"
+            echo "E2E_UID=$(id -u)"
+            echo "E2E_GID=$(id -g)"
+          } >> "$GITHUB_ENV"
+      - name: D05 real two-client storage synchronization and privacy observations
+        id: clients
+        if: steps.request.outputs.stage == 'D05' || steps.request.outputs.stage == 'D06' || steps.request.outputs.stage == 'D07' || steps.request.outputs.stage == 'D08' || steps.request.outputs.stage == 'D09' || steps.request.outputs.stage == 'D10' || steps.request.outputs.stage == 'D11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/parallel_d/client_runner.py --root "$D_ROOT/clients-d05"
+      - name: D06 captured-location movement with two real native clients
+        id: mobility
+        if: steps.request.outputs.stage == 'D06' || steps.request.outputs.stage == 'D07' || steps.request.outputs.stage == 'D08' || steps.request.outputs.stage == 'D09' || steps.request.outputs.stage == 'D10' || steps.request.outputs.stage == 'D11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/parallel_d/client_runner.py --stage D06 --root "$D_ROOT/clients-d06"
+      - name: D07 finite follow with two real native clients
+        id: follow
+        if: steps.request.outputs.stage == 'D07' || steps.request.outputs.stage == 'D08' || steps.request.outputs.stage == 'D09' || steps.request.outputs.stage == 'D10' || steps.request.outputs.stage == 'D11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/parallel_d/client_runner.py --stage D07 --root "$D_ROOT/clients-d07"
+      - name: D08 guarded courier and preserved in-flight custody with two real clients
+        id: courier
+        if: steps.request.outputs.stage == 'D08' || steps.request.outputs.stage == 'D09' || steps.request.outputs.stage == 'D10' || steps.request.outputs.stage == 'D11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/parallel_d/client_runner.py --stage D08 --root "$D_ROOT/clients-d08"
+      - name: D09 stable villager handoff with two actual native clients
+        id: handoff
+        if: steps.request.outputs.stage == 'D09' || steps.request.outputs.stage == 'D10' || steps.request.outputs.stage == 'D11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/parallel_d/client_runner.py --stage D09 --root "$D_ROOT/clients-d09"
+      - name: D10 frozen 48 component cases, two real clients and actual native save cuts
+        id: component
+        if: steps.request.outputs.stage == 'D10' || steps.request.outputs.stage == 'D11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/parallel_d/client_runner.py --stage D10 --root "$D_ROOT/clients-d10"
+      - name: Docker packaging, isolation, contract and tamper controls with raw XML collection
+        if: success() || steps.clients.outcome == 'failure' || steps.mobility.outcome == 'failure' || steps.follow.outcome == 'failure' || steps.courier.outcome == 'failure' || steps.handoff.outcome == 'failure' || steps.component.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose -f e2e/parallel_d/compose.yml config > "$D_ROOT/resolved-compose.yml"
+          docker compose -f e2e/parallel_d/compose.yml run --rm -e CC_D_EXECUTOR=docker-compose -e CC_D_REQUIRE_BUILT=1 tools e2e/parallel_d/stage.py run --stage "$D_STAGE" --built --root /evidence
+      - name: Independent exact-candidate oracle and final ownership/parity audit
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 e2e/parallel_d/verify.py --stage "$D_STAGE" --root "$D_ROOT" --source "$GITHUB_SHA" --tree "$(git rev-parse HEAD^{tree})" --jar fabric/build/libs/ai-villages-0.1.0.jar --output "$D_ROOT/qualified.json"
+          python3 e2e/parallel_d/ownership.py --docs-root ../CognitiveCraft-Documentation-D --require-built
+          sha256sum --check "$D_ROOT/release-before.sha256"
+      - name: Remove only this D Compose project's containers and network
+        if: always()
+        run: |
+          if [ -n "${CC_D_RUNTIME_IMAGE:-}" ]; then
+            docker compose -f e2e/parallel_d/compose.yml down --remove-orphans
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: parallel-d-${{ steps.request.outputs.stage }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            build/e2e/parallel-d/
+            build/parallel-d-metadata/
+            core/build/test-results/test/
+            providers/build/test-results/test/
+            fabric/build/test-results/test/
+            fabric/build/libs/ai-villages-0.1.0.jar
+            fabric/build/libs/ai-villages-0.1.0-gametest.jar
+            build/parallel-d-native/
+            build/e2e-driver/
+            build/e2e-sdk/integrity.json
+      - name: Hand the D11 verdict to the joint release oracle
+        if: always()
+        run: |
+          mkdir -p build/j06-owner/d11
+          cp "$D_ROOT/qualified.json" "$D_ROOT/environment.json" build/j06-owner/d11/ || true
+          cp "$D_ROOT/release-before.sha256" build/j06-owner/d11/release.sha256 || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: j06-owner-d11-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: build/j06-owner/d11/
