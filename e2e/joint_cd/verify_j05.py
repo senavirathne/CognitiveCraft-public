@@ -20,6 +20,10 @@ UNIT_CLASS = "dev.aivillages.fabric.NativeCutPointsTest"
 FIXTURE = ROOT / "build/joint-cd-crash-native/joint-cd-crash-fixtures.jar"
 
 
+def optional(path):
+    return read(path) if path.is_file() else None
+
+
 def python_cases(path):
     log = path.read_text(encoding="utf-8")
     ran = re.search(r"(?m)^Ran (\d+) tests? in ", log)
@@ -33,7 +37,7 @@ def python_cases(path):
 
 def provenance(case_dir, ident, image, ids=None):
     """The frames came from this source, tree, release JAR, fixture and runtime image, with the golden principals."""
-    meta = read(case_dir / "metadata.json")
+    meta = optional(case_dir / "metadata.json")
     require(meta and (meta["sourceCommit"], meta["sourceTree"], meta["releaseSha256"])
             == (ident["source_sha"], ident["tree_sha"], ident["jar_sha256"])
             and meta["dirty"] is False and meta["topology"] == "compose", "Foreign source or JAR: " + case_dir.name)
@@ -44,7 +48,7 @@ def provenance(case_dir, ident, image, ids=None):
                 if json.loads(line)["kind"] == "container-runtime"]
     require(runtimes and all(row["imageId"] == image for row in runtimes), "Wrong native runtime image")
     if ids is not None:
-        original = read(case_dir / "original.json") or read(case_dir / "facts.json")
+        original = optional(case_dir / "original.json") or read(case_dir / "facts.json")
         require(original["ids"]["players"] == ids["players"] and original["ids"]["citizens"] == ids["citizens"],
                 "Swapped principals or citizens: " + case_dir.name)
 
@@ -62,7 +66,7 @@ def cuts(root, ident, image):
         profile = contracts["cuts"][case]["profile"]
         provenance(directory, ident, image, read(root / "golden" / profile / "identity.json"))
         frame = oracle.load(directory, contracts, case)
-        witness, original = frame.get("witness"), read(directory / "original.json")
+        witness, original = frame.get("witness"), optional(directory / "original.json") or {}
         if witness and original.get("subject"):
             require(witness["cut"]["subject"] == original["subject"] and witness["case"] == case,
                     "Swapped root or case identity: " + case)
@@ -101,14 +105,14 @@ def totals(rows, planned):
 
 
 def regressions(root, ident, image):
-    collected = read(root / "regressions/collection.json") or {}
+    collected = optional(root / "regressions/collection.json") or {}
     result = {}
     for name in REGRESSIONS:
         directory = root / "regressions" / name
         if not collected.get(name):
             result[name] = "FAIL" if directory.is_dir() else "NOT_EXECUTED"
             continue
-        meta = read(directory / "metadata.json") or next(
+        meta = optional(directory / "metadata.json") or next(
             (read(path) for path in sorted(directory.rglob("metadata.json"))), None)
         require(meta and (meta["sourceCommit"], meta["releaseSha256"]) == (ident["source_sha"], ident["jar_sha256"]),
                 "Foreign regression evidence: " + name)
