@@ -397,7 +397,7 @@ jobs:
             cp "$cc_module/build/test-results/test"/TEST-*.xml "$J06_ROOT/module-xml/$cc_module/"
           done
           sha256sum fabric/build/libs/ai-villages-0.1.0.jar | tee "$J06_ROOT/release.sha256"
-          python3 -m unittest discover -s e2e -p 'test_*.py'
+          python3 e2e/joint_cd/discover_i00.py
           python3 -m unittest discover -s e2e/parallel_a -p 'test_*.py'
           python3 -m unittest discover -s e2e/parallel_b -p 'test_*.py'
           python3 -m unittest discover -s e2e/parallel_i00 -p 'test_*.py'
