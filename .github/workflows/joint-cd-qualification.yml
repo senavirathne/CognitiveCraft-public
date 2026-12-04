@@ -463,6 +463,7 @@ jobs:
             build/joint-cd-conversation-native/joint-cd-conversation-fixtures.jar
             build/joint-cd-crash-native/joint-cd-crash-fixtures.jar
             core/build/classes/java/main/
+            core/build/classes/java/test/
             fabric/build/resources/main/fabric.mod.json
             fabric/build/libs/ai-villages-0.1.0.jar
             fabric/build/libs/ai-villages-0.1.0-gametest.jar
