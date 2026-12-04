@@ -23,7 +23,7 @@ FAR = (22.5, 201, 9.5)
 PAIR = ((5, 201, 12), (6, 201, 12))
 TERMINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "CANCELLED")
 # An admission reply, or the release's refusal of an unavailable endpoint.
-ADMISSION = r"^Logistics |unavailable|Unavailable|refused|changed"
+ADMISSION = r"^Logistics |unavailable|Unavailable|refused|changed|^Current .* required$"
 
 
 class IntegratedAdversarialClient(CutClient):
