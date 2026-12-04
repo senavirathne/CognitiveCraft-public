@@ -67,6 +67,9 @@ def handoff_submit(h, ids):
 # ---- courier cases ------------------------------------------------------------------------------------------
 
 def revoke_before_withdrawal(h, ids):
+    # The free carrier may wait beside the source; start it far enough away that the revocation lands first.
+    h.arrange([f"tp {ids['carrier_entity']} {FAR[0]} {FAR[1]} {FAR[2]}"])
+    h.quiet(tick_count=10)
     h.observe("before", ids)
     root = courier_submit(h, ids)
     revoked = h.storage(A, f"revoke {ids['storage'][0]} withdraw player {h.players[A]}", r"^Storage REVOKE=")
