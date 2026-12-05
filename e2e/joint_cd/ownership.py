@@ -75,6 +75,8 @@ J06_OWNER_AMENDMENT = {
     # J06 attempt-7: storage admission retries a scan invalidated by world opening instead of going read-only.
     FABRIC + "storage/StorageRegistration.java",
     "fabric/src/test/java/dev/aivillages/fabric/storage/StorageAdmissionTest.java",
+    # J06 attempt-9 (user-approved): log approaches prefer the ground, so a held citizen never stands on its next log.
+    FABRIC + "FabricGatewayWorld.java", "fabric/src/gameTest/java/dev/aivillages/fabric/VerticalLogGameTests.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

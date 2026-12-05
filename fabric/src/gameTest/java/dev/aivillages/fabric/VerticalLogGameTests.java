@@ -42,7 +42,17 @@ public final class VerticalLogGameTests {
         acquisition(h,false,List.of(new BlockPos(7,2,5)),true,true);
     }
 
+    @GameTest(maxTicks=1600,padding=16)
+    public void adjacentOakPairIsApproachedFromTheGround(GameTestHelper h) {
+        // J06 attempts 7-8: the nearest approach stood on the next log, and a held citizen stayed there.
+        acquisition(h,false,List.of(new BlockPos(5,1,3),new BlockPos(6,1,3)),false,false,new BlockPos(9,2,3));
+    }
+
     private void acquisition(GameTestHelper h,boolean birch,List<BlockPos> relative,boolean step,boolean blocked) {
+        acquisition(h,birch,relative,step,blocked,new BlockPos(1,2,3));
+    }
+
+    private void acquisition(GameTestHelper h,boolean birch,List<BlockPos> relative,boolean step,boolean blocked,BlockPos spawn) {
         var clearedFixtureObstacles=new ArrayList<String>();
         for(int x=0;x<12;x++)for(int z=0;z<10;z++) {
             h.setBlock(x,0,z,Blocks.STONE);
@@ -65,7 +75,7 @@ public final class VerticalLogGameTests {
         }
         h.setBlock(10,1,7,Blocks.CHEST);
         var foreignPos=h.absolutePos(new BlockPos(9,1,2));h.setBlock(9,1,2,birch?Blocks.OAK_LOG:Blocks.BIRCH_LOG);
-        var v=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,1,2,3);v.setNoAi(false);
+        var v=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,spawn.getX(),spawn.getY(),spawn.getZ());v.setNoAi(false);
         var positions=relative.stream().map(h::absolutePos).toList();
         var c=h.absolutePos(new BlockPos(10,1,7));
         BootstrapGameTests.forceFixtureChunks(h,h.absolutePos(BlockPos.ZERO));
@@ -130,6 +140,8 @@ public final class VerticalLogGameTests {
                 h.assertTrue(result.reason()==null,"Native vertical operation failed "+op+" "+result.reason());
                 receipts.addAll(result.resourceReceipts());
                 if(phase[0]==0)h.assertTrue(v.onGround(),"Approach invented an airborne standing position");
+                if(phase[0]==0)h.assertTrue(!h.getLevel().getBlockState(v.blockPosition().below()).is(block),
+                        "Approach stood on a log it may need next");
                 if(phase[0]==1)harvested[0]=h.getLevel().getGameTime();
                 handle[0]=null;phase[0]++;
                 if(phase[0]==operations.size()){phase[0]=0;completed[0]++;}

@@ -420,6 +420,8 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
     }
     private List<NavigationRoute.Approach> logApproaches(Villager v,BlockPos target) {
         var samples=new ArrayList<NavigationRoute.Approach>(8);
+        // Standing on another log leaves a held citizen on a block it may need next; use those cells only if nothing else reaches.
+        var onLogs=new ArrayList<NavigationRoute.Approach>(8);
         double lowest=java.util.Arrays.stream(LOG_INTERACTION_HEIGHTS).min().orElseThrow();
         double highest=java.util.Arrays.stream(LOG_INTERACTION_HEIGHTS).max().orElseThrow();
         int bottom=(int)Math.ceil(target.getY()+lowest-INTERACTION_REACH);
@@ -438,9 +440,10 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
                 for(double height:LOG_INTERACTION_HEIGHTS)
                     if(feet.distanceToSqr(new Vec3(target.getX()+.5,target.getY()+height,target.getZ()+.5))
                             <=INTERACTION_REACH*INTERACTION_REACH) {inReach=true;break;}
-                if(inReach)samples.add(new NavigationRoute.Approach(foot.getX(),foot.getY(),foot.getZ()));
+                if(inReach)(level.getBlockState(foot.below()).is(net.minecraft.tags.BlockTags.LOGS)?onLogs:samples)
+                        .add(new NavigationRoute.Approach(foot.getX(),foot.getY(),foot.getZ()));
             }
-        return samples;
+        return samples.isEmpty()?onLogs:samples;
     }
     static boolean logFooting(BlockPos standing,BlockPos target,double x,double z,boolean faceOnly) {
         long adjacentX=Math.abs((long)standing.getX()-target.getX());
