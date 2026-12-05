@@ -65,6 +65,30 @@ public final class WorldPlacementGameTests {
         });
     }
     @GameTest(maxTicks=1000,padding=16)
+    public void theActorsOwnBodyLeavesItsApprovedSiteFreeUntilPlacement(GameTestHelper h){
+        for(int x=0;x<8;x++)for(int z=0;z<8;z++)h.setBlock(x,0,z,Blocks.STONE);
+        h.setBlock(2,1,2,Blocks.CHEST);var v=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,2,1,3);v.setNoAi(false);
+        var sourcePos=h.absolutePos(new BlockPos(2,1,2));var targetPos=h.absolutePos(new BlockPos(2,1,3));BootstrapGameTests.forceFixtureChunks(h,sourcePos);
+        String dim=h.getLevel().dimension().identifier().toString();var actor=new ActorRef(UUID.randomUUID(),v.getUUID(),dim);
+        UUID principal=UUID.randomUUID(),run=UUID.randomUUID();var owner=new TrustedContext(new PrincipalRef(principal),new ScopeRef(UUID.randomUUID(),principal));
+        var source=new ContainerRef(dim,sourcePos.getX(),sourcePos.getY(),sourcePos.getZ());var target=new FacilityRef(dim,targetPos.getX(),targetPos.getY(),targetPos.getZ());
+        var bound=new ValidatedRequest(new CapabilityRequest(CraftingTablePlacement.ID,Map.of("actor",new ActorValue(actor),"source",new ContainerValue(source),"target",new FacilityValue(target),"amount",new IntValue(1))),owner,new ObservationRef(UUID.randomUUID(),0,dim));
+        var world=new FabricGatewayWorld(h.getLevel());Container from=(Container)h.getLevel().getBlockEntity(sourcePos);
+        h.succeedWhen(()->{
+            if(!v.onGround()){h.assertTrue(false,"Waiting for native actor landing");return;}
+            h.assertTrue(v.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(targetPos)),"Fixture actor must stand on the approved site");
+            h.assertTrue(world.acquire(actor,run),"Native placement control");from.setItem(0,new ItemStack(Items.CRAFTING_TABLE));
+            // The placement move steps the actor off its reserved site, so its own body is not an obstruction to planning.
+            var captured=world.placementPreflight(bound);
+            h.assertTrue(captured.reason()==null && !captured.pending(),"Actor's own body fenced its approved site: "+captured);
+            var withdrawn=world.withdrawTableItem(actor,captured,captured.custodyFingerprint(),captured.sourceFingerprint());
+            h.assertTrue(withdrawn.withdrawn()==1,"Self-occupied site blocked the withdrawal: "+withdrawn);
+            var placed=world.placeTable(actor,captured,withdrawn.custodyAfter(),withdrawn.sourceAfter());
+            h.assertTrue(placed.reason()==null && !placed.committed() && h.getLevel().getBlockState(targetPos).isAir(),"Placement inside the actor's own body: "+placed);
+            world.release(actor,run);
+        });
+    }
+    @GameTest(maxTicks=1000,padding=16)
     public void liveEntityCrossingAfterWithdrawalWaitsWithoutConsumingOrLosingAuthority(GameTestHelper h){
         for(int x=0;x<8;x++)for(int z=0;z<8;z++)h.setBlock(x,0,z,Blocks.STONE);
         h.setBlock(2,1,2,Blocks.CHEST);var v=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,3,1,3);v.setNoAi(false);

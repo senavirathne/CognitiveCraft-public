@@ -88,6 +88,8 @@ J06_OWNER_AMENDMENT = {
     "core/src/test/java/dev/aivillages/core/kernel/production/planning/WorkSiteApproachTest.java",
     FABRIC + "FabricProductionActivities.java", FABRIC + "FabricProductionTravel.java",
     "fabric/src/test/java/dev/aivillages/fabric/FabricProductionTravelTest.java",
+    # J06 attempt-11: a held citizen standing on its approved table site does not obstruct planning; the placement move steps it off.
+    FABRIC + "FabricTablePlacement.java", "fabric/src/gameTest/java/dev/aivillages/fabric/WorldPlacementGameTests.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

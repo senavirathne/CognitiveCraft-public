@@ -62,7 +62,9 @@ final class FabricTablePlacement {
         return state.isFaceSturdy(level,p,Direction.UP) && state.getFluidState().isEmpty()
                 && !state.is(Blocks.MAGMA_BLOCK) && !state.is(Blocks.CACTUS) && !state.is(Blocks.CAMPFIRE) && !state.is(Blocks.SOUL_CAMPFIRE);
     }
-    private Site site(ActorRef actor,FacilityRef target){
+    /** The placement move steps the actor off its reserved site, so its own body obstructs only the placement itself. */
+    private Site site(ActorRef actor,FacilityRef target){return site(actor,target,false);}
+    private Site site(ActorRef actor,FacilityRef target,boolean actorObstructs){
         var v=world.recipeActor(actor);if(v==null)return blockedSite("site-actor",Reason.ACTOR_UNAVAILABLE);
         if(!target.dimension().equals(actor.dimension()))return blockedSite("site-dimension",Reason.TARGET_INVALID);
         var p=new BlockPos(target.x(),target.y(),target.z());var cells=cells(p);
@@ -85,7 +87,7 @@ final class FabricTablePlacement {
         }
         if(!working)return blockedSite("site-standing-space",Reason.TARGET_UNAVAILABLE);
         var fingerprint=RecipeTransaction.fingerprint(tokens.toString());
-        var collisions=level.getEntities((Entity)null,new AABB(p),e->e.isAlive() && !e.isSpectator());
+        var collisions=level.getEntities((Entity)null,new AABB(p),e->e.isAlive() && !e.isSpectator() && (actorObstructs || e!=v));
         if(!collisions.isEmpty())return new Site(fingerprint,Reason.TARGET_UNAVAILABLE,"site-collision:"+collisions.stream().limit(8).map(e->e.getUUID()+"@"+e.position()).toList(),true);
         return new Site(fingerprint,null,"ready",false);
     }
@@ -152,7 +154,7 @@ final class FabricTablePlacement {
         if(!identity.equals(captured.sourceIdentity()))return blocked(actor,captured,stage,"source-identity",Reason.STALE_OBSERVATION);
         if(!FabricRecipeTransactions.fingerprint(from).equals(sourceFingerprint))return blocked(actor,captured,stage,"source-stock",Reason.STALE_OBSERVATION);
         if(!FabricRecipeTransactions.fingerprint(v.getInventory()).equals(custody))return blocked(actor,captured,stage,"actor-custody",Reason.STALE_OBSERVATION);
-        var checked=site(actor,captured.target());
+        var checked=site(actor,captured.target(),stage.equals("place"));
         if(checked.reason()!=null && !checked.pending())return blocked(actor,captured,stage,checked.guard(),checked.reason());
         if(!checked.fingerprint().equals(captured.siteFingerprint()))return blocked(actor,captured,stage,"site-identity",Reason.STALE_OBSERVATION);
         // Physics and another live entity may change between MOVE and this call.
