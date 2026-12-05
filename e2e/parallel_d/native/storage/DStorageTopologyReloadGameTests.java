@@ -35,6 +35,8 @@ public final class DStorageTopologyReloadGameTests {
                         var tag=s.be(mismatch).saveWithFullMetadata(s.level.registryAccess());
                         tag.getCompoundOrEmpty("cognitivecraft_storage_v1").putLong("generation",2);
                         s.be(mismatch).loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING,s.level.registryAccess(),tag));
+                        // Loading does not mark the chunk unsaved; a background save in between would drop generation 2.
+                        s.be(mismatch).setChanged();
                         h.assertTrue(!s.adapter.validates(old),"marker edit preserved stale binding");s.frame("SAVE_MISMATCH",c,mismatch);
                         s.level.getServer().saveEverything(false,true,true);s.finish();
                     }));

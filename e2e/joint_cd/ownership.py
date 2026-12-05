@@ -65,6 +65,8 @@ J06_OWNER_AMENDMENT = {
     "e2e/parallel_c/verify.py", "e2e/parallel_d/packaging.py",
     # J06 attempt-4 repair: the shared model pull resumes after a compose timeout.
     "e2e/suite.py", "e2e/test_model_pull.py",
+    # J06 attempt-5 repairs: D's follow STOP waits for a live chase; D's reload fixture persists its marker edit.
+    "e2e/parallel_d/client_campaign.py", "e2e/parallel_d/native/storage/DStorageTopologyReloadGameTests.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

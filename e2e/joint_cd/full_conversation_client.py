@@ -466,6 +466,9 @@ def motion(h, label, duration, original=None):
         if original is not None and len(frames) >= 8:
             job = h.job(original)
             if job and job["state"] in {"SUCCEEDED", "FAILED", "CANCELLED", "INTERRUPTED"}:
+                # The job can settle between frames; keep one frame from after it settled.
+                frames.append(h.wait(lambda: (s if (s := h.snapshot())["gameTick"] > latest else None),
+                                     "Native motion frame after the job settled"))
                 break
     suite.atomic(h.root / label, frames)
     return frames

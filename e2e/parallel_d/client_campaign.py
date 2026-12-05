@@ -5,6 +5,12 @@ from client_runner import DStorageObservationClient,PLAYERS,lines
 from common import *
 from save_observer import observe
 
+def chasing(rows,after):
+    """A fresh native path toward a player beyond the 2-4 block band outlives the STOP command's latency."""
+    # J06 attempt 5: a repath at the band edge finished in one tick, before STOP arrived.
+    return any(r['event']=='MOVE' and r['tick']>after and not r['native_navigation_done']
+               and math.dist(r['native_feet'],r['detail']['native_player'])>=5 for r in rows)
+
 class DComponentCampaign(DStorageObservationClient):
     def healthy(self):
         p=self.root/'server/d10/error.json'
@@ -149,7 +155,7 @@ class DComponentCampaign(DStorageObservationClient):
                 self.request('PlayerD_A','move',yaw=0,ticks=30);time.sleep(1.7);self.request('PlayerD_A','stop-move');self.wait(caught,'following actual ordinary moving-player input '+case,60);self.sample(case,'MOVED_FOLLOW_BAND');self.request('PlayerD_A','command',text='d-component stop')
             elif n in (8,12):
                 if n==8:
-                    before=self.rows(case)[-1]['tick'];self.request('PlayerD_A','move',yaw=0,ticks=50);self.wait(lambda:any(r['event']=='MOVE'and r['tick']>before and not r['native_navigation_done']for r in self.rows(case)),'active owned native path before STOP',20)
+                    before=self.rows(case)[-1]['tick'];self.request('PlayerD_A','move',yaw=0,ticks=50);self.wait(lambda:chasing(self.rows(case),before),'active owned native path before STOP',20)
                 self.request('PlayerD_A','command',text='d-component stop')
                 if n==8:self.request('PlayerD_A','stop-move')
             elif n==9:
