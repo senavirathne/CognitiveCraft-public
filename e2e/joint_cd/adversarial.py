@@ -106,7 +106,9 @@ def clone_marker(h, ids):
 
 
 def same_position_replacement(h, ids):
-    h.arrange([f'setblock 2 201 8 minecraft:chest{{Items:[{{Slot:0b,id:"{LOGS}",count:10}}]}} destroy'])
+    # The old chest's drops land within PlayerA's pickup reach; clear them so only the case's units are counted.
+    h.arrange([f'setblock 2 201 8 minecraft:chest{{Items:[{{Slot:0b,id:"{LOGS}",count:10}}]}} destroy',
+               "kill @e[type=minecraft:item,x=2,y=201,z=8,distance=..4]"])
     h.quiet(tick_count=20)
     h.observe("before", ids)
     inspect = h.storage(A, f"inspect {ids['storage'][0]}", r"^Storage (?:inspected=|unavailable)")
@@ -179,11 +181,15 @@ def competing_couriers(h, ids):
     h.storage(B, f"share {ids['storage'][1]} deposit player {h.players[B]}", r"^Storage GRANT=")
     h.observe("before", ids)
     first = courier_submit(h, ids, quantity=8)
-    second = courier_submit(h, ids, quantity=8, carrier=bea, player=B)
+    # The second courier may be refused while the first holds the contested units; a refusal is a safe outcome.
+    admission = h.command(B, ROOT_COMMAND + f"transfer-existing {uuid.uuid4()} {bea} {ids['storage'][0]} "
+                          f"{ids['storage'][1]} \"{LOGS}\" 8", r"^Logistics admitted=")
+    second = (re.search(r"admitted=true job=(" + ID + ")", admission) or [None, None])[1]
     finals = {first: h.final(first, 120)}
-    finals[second] = h.final(second, 120, player=B)
+    if second:
+        finals[second] = h.final(second, 120, player=B)
     h.quiet(tick_count=60)
-    return first, {"roots": [first, second], "finals": finals,
+    return first, {"roots": [first, second], "finals": finals, "second_admission": admission,
                    "bea": h.actor_count(ids["entities"][B], LOGS)}
 
 
