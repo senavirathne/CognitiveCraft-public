@@ -399,6 +399,8 @@ def storage(h):
     h.frame("S09", "renamed")
     route = h.move_job(A, "Go to Village Supply Chest.")
     h.wait_job(A, route)
+    # Native arrival, before the next exchange; a released citizen walks back to its farm.
+    h.snapshot_file("S13/arrived-server.json")
     h.say(A, "Go to the market by the river.", r"^(?:Clarify|UNSUPPORTED_EFFECT)")
     h.frame("S13", "named")
     mine(h, A, CHEST)

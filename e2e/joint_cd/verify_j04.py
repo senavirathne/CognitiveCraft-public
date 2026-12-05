@@ -218,7 +218,7 @@ def storage(e):
     require(sum(c["input"] == "Go to Village Supply Chest." and "unavailable" in c["feedback"] for c in resolutions) == 1,
             "Replacement inherited the old storage identity")
     _, chosen = activity(e.story("S13","named","jobs.jsonl"), ids["named"])
-    native_position = actor(e.frame("S13","named"), e.entities[A])["pos"]
+    native_position = actor(e.frame("S13","arrived"), e.entities[A])["pos"]
     require(chosen["request"]["request"]["arguments"]["logistics"]["destination"]["storage"] == ids["original"]
             and chosen["state"] == "SUCCEEDED"
             and math.dist(native_position, (CHEST[0]+.5, CHEST[1]+.5, CHEST[2]+.5)) <= 3.5,
