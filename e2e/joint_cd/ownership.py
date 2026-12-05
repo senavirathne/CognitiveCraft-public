@@ -60,7 +60,7 @@ J06_OWNER_AMENDMENT = {
     "fabric/src/test/java/dev/aivillages/fabric/MovementTravelTest.java",
     "fabric/src/test/java/dev/aivillages/fabric/logistics/MinecraftNavigationAdapterTest.java",
     # J06 joint-scoped owner checks: C's unit registry and D's release descriptors on the joint candidate.
-    "e2e/parallel_c/verify.py", "e2e/parallel_d/packaging.py", "e2e/parallel_d/test_native_packaging.py",
+    "e2e/parallel_c/verify.py", "e2e/parallel_d/packaging.py",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

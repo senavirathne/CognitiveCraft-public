@@ -83,8 +83,8 @@ class FullConversationClient(PlayerAssistanceClient):
         self.event("resolved-dialogue", {"player": player, "input": words, "feedback": result})
         return result
 
-    def register_chat(self, player, target, words, foreign=False):
-        self.walk(player, target)
+    def register_chat(self, player, target, words, foreign=False, approach=None):
+        self.walk(player, approach or target, reach=.5 if approach else 2.7)
         self.at(player, target)
         offered = self.say(player, words, r"^Storage selection=" + ID)
         token = re.search(r"selection=(" + ID + ")", offered)[1]
@@ -286,6 +286,8 @@ def assistance(h):
 
 PAIR, HALF = (5, 201, 35), (6, 201, 35)
 DONATION, PRIVATE, DONOR = (12, 201, 9), (9, 201, 9), (16, 201, 9)
+# The shared arena's stone pillar at x=11 hides the donation barrel from the west.
+DONATION_APPROACH = (12, 201, 7)
 UNREGISTERED = (18, 201, 11)
 
 
@@ -364,7 +366,7 @@ def storage(h):
     h.frame("S07", "resolved")
 
     private = h.register_chat(A, PRIVATE, f'Register this chest as "{HOSTILE}".')
-    donation = h.register_chat(A, DONATION, 'Register this barrel as "Donation Barrel".')
+    donation = h.register_chat(A, DONATION, 'Register this barrel as "Donation Barrel".', approach=DONATION_APPROACH)
     h.edit(A, 'Set "Donation Barrel" access to public deposit.', "GRANT")
     source = h.register_chat(B, DONOR, 'Register this chest as "Donor Source".')
     h.grant(B, source, "withdraw", B)

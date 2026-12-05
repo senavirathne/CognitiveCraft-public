@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -40,3 +41,14 @@ class ModelPullTest(unittest.TestCase):
             Harness.pull_generation_model(self.harness)
         self.harness.compose.assert_called_once_with(*self.pull.args)
         sleep.assert_not_called()
+
+    @patch("suite.time.sleep")
+    def test_resumes_a_pull_that_outlived_the_compose_timeout(self, sleep):
+        # J06 attempt 4: about twenty parallel jobs pulled at once and several hit the 400 s compose timeout.
+        self.harness.compose.side_effect = [
+            subprocess.TimeoutExpired(["docker", "compose", "exec", "ollama", "pull"], 400),
+            "native docker pull completed",
+        ]
+        self.assertEqual("native docker pull completed", Harness.pull_generation_model(self.harness))
+        self.assertEqual([self.pull] * 2, self.harness.compose.call_args_list)
+        self.assertEqual([call(12)], sleep.call_args_list)

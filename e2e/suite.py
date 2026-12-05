@@ -178,11 +178,13 @@ class Harness:
         for attempt, delay in enumerate((12, 30, 60, None), start=1):
             try:
                 return self.compose("exec", "-T", "ollama", "ollama", "pull", model)
-            except RuntimeError as failure:
-                if delay is None or not re.search(r"Error: (?:pull model manifest: )?503\b", str(failure)):
+            except (RuntimeError, subprocess.TimeoutExpired) as failure:
+                # A pull that outlives the compose timeout resumes its partial download on retry.
+                timeout = isinstance(failure, subprocess.TimeoutExpired)
+                if delay is None or not (timeout or re.search(r"Error: (?:pull model manifest: )?503\b", str(failure))):
                     raise
                 self.event("generation-model-pull-retry", {"model": model, "attempt": attempt,
-                           "status": 503, "nextAttemptSeconds": delay})
+                           "status": "timeout" if timeout else 503, "nextAttemptSeconds": delay})
                 time.sleep(delay)
 
     def start(self, component: str):

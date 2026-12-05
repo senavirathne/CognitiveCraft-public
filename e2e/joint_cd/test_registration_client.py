@@ -8,7 +8,7 @@ class StoppedTest(unittest.TestCase):
         self.assertFalse(stopped([[11.45, 201.0, 8.5]]))
 
     def test_sliding_player_is_not_stopped(self):
-        # j04 storage, J06 attempt 3: PlayerA was still drifting after stop-move and missed the barrel.
+        # j04 storage, J06 attempt 3: PlayerA was still drifting after stop-move.
         self.assertFalse(stopped([[11.68, 201.0, 8.53], [11.45, 201.0, 8.50]]))
 
     def test_same_point_is_stopped(self):

@@ -131,6 +131,11 @@ def unregistered_owned_cases(added, expected, joint):
     return not expected <= added or any(case.split("#", 1)[0] in owned for case in added - expected)
 
 
+def owned_cases(unit, baseline, expected):
+    """C's gate measures the frozen baseline and C's registry; peers' cases belong to their owners' gates."""
+    return {case: row for case, row in unit.items() if case in baseline or case in expected}
+
+
 def metric(rows, planned):
     counts = {outcome: sum(r["outcome"] == outcome for r in rows.values()) for outcome in ("PASS", "FAIL", "REFUSED_EXPECTED", "INCONCLUSIVE")}
     return {"planned": planned, "executed": len(rows), "passed": counts["PASS"], "failed": counts["FAIL"],
@@ -193,6 +198,7 @@ def qualify(root, stage, source, tree, jar, docs_root=None):
     check(not unregistered_owned_cases(set(unit) - set(baseline), expected_unit, joint_candidate()),
           "missing/unregistered owned Java case")
     check(len(baseline) == registry["baseline_module_cases"], "frozen baseline count changed")
+    owned_unit = owned_cases(unit, baseline, expected_unit)
     python = xml_cases([root / "python/python.xml"])
     registered_python = registry["python_cases"] + registry.get("regression_python_cases", [])
     check(len(set(registered_python)) == len(registered_python), "duplicate Python registry case")
@@ -242,7 +248,7 @@ def qualify(root, stage, source, tree, jar, docs_root=None):
     check_links(docs_root, "docs/implementation/parallel-c", stage)
     docs = read(root / "docs-check.json")
     check(docs["status"] == "PASS" and docs["stage"] == stage, "owned docs links/fragments gate required")
-    totals = {"unit": metric(unit, len(baseline) + len(expected_unit)), "python": metric(python, len(registered_python))}
+    totals = {"unit": metric(owned_unit, len(baseline) + len(expected_unit)), "python": metric(python, len(registered_python))}
     for rows in (unit, python): check(all(r["outcome"] == "PASS" for r in rows.values()), "a regression blocks advancement")
     result = {"gate_status": "OWNED_GATES_PASS", "stage": stage, "source_sha": source, "tree_sha": tree,
             "jar_sha256": run["jar_sha256"], "contract_sha256": CONTRACT, "counts": totals,
@@ -263,7 +269,7 @@ def qualify(root, stage, source, tree, jar, docs_root=None):
                 provider=event['data']['provider'];fault_rows.append(dict(case_id=event['data']['case_id'],reason=provider['reason'],provider_calls=provider['calls'],tier=provider['fault']['tier'],outstanding_after=provider['fault']['outstanding_after']))
         observed=dict(source_sha=source,tree_sha=tree,docs_sha=run['docs_sha'],contract_sha256=run['contract_sha256'],
             jars=dict(candidate=read(root/'candidate/build-record.json')['jar_sha256'],native_regression=read(root/'client-conversation/process.json')['jar_sha256'],native_safety=read(root/'client-safety/process.json')['jar_sha256'],provider=live['jar_sha256'],compiler=compile_record['jar_sha256'],dialogue=read(root/'python/dialogue-sequences/process.json')['jar_sha256'],selectors=read(root/'python/selector-variations/process.json')['jar_sha256'],benchmark=read(root/'python/safety-benchmark/receipt.json')['runs'][1]['jar_sha256']),
-            cases=dict(unit=sorted(set(unit)-set(baseline)),python=sorted(python),clients=[c['id'] for c in client_cases],language=[c['id'] for c in safety['cases']],provider=[c['case_id'] for c in read(root/'live-provider/responses.json')],selectors=[c['id'] for c in read(root/'python/selector-variations/frames.json')['cases']],dialogue=[c['id'] for c in read(root/'python/dialogue-sequences/frames.json')['sequences']]),
+            cases=dict(unit=sorted(set(owned_unit)-set(baseline)),python=sorted(python),clients=[c['id'] for c in client_cases],language=[c['id'] for c in safety['cases']],provider=[c['case_id'] for c in read(root/'live-provider/responses.json')],selectors=[c['id'] for c in read(root/'python/selector-variations/frames.json')['cases']],dialogue=[c['id'] for c in read(root/'python/dialogue-sequences/frames.json')['sequences']]),
             language_counts={key:safety[key] for key in ('planned','executed','passed','refused_expected','failed','inconclusive')},job_calls=safety['job_calls']+client_summary['job_calls'],world_operation_calls=safety['world_operation_calls']+client_summary['world_operation_calls'],original_root_id=run['original_root_id'],original_owner_id=run['original_owner_id'],a_settlement=run['a_settlement'],production_activation=False,ownership_status=current_owner['gate_status'],predecessor_status=read(root/'predecessor.json')['status'],docs_status=docs['status'])
         result=promote(result,observed,required)
         report=compatibility(result,live,fault_rows)

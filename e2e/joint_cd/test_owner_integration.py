@@ -91,6 +91,40 @@ class CUnitRegistryTest(unittest.TestCase):
         self.assertTrue(self.problem({"c.Kernel#a()", "d.Storage#x()"}, joint=True))
         self.assertTrue(self.problem(self.EXPECTED | {"c.Kernel#c()"}, joint=True))
 
+    def test_c_counts_only_baseline_and_registered_cases(self):
+        verify = owner_audit("parallel_c", "verify")
+        unit = {case: {"outcome": "PASS"} for case in ("base#t()", *self.EXPECTED, "d.Storage#x()")}
+        self.assertEqual(set(verify.owned_cases(unit, {"base#t()"}, self.EXPECTED)), {"base#t()", *self.EXPECTED})
+
+
+class DReleaseDescriptorsTest(unittest.TestCase):
+    """D11 compares the release descriptors with its base; the joint candidate ships its own peer mixins."""
+
+    def test_joint_candidate_expects_its_own_descriptors(self):
+        import subprocess
+        import tempfile
+        from zipfile import ZipFile
+        folder = str(E2E / "parallel_d")
+        packaging = owner_audit("parallel_d", "packaging")
+        sys.modules.pop("ownership", None)
+
+        def show(revision, name):
+            return subprocess.run(["git", "show", f"{revision}:fabric/src/main/resources/{name}"], cwd=E2E.parent,
+                                  check=True, capture_output=True, text=True).stdout
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sys, "path", [folder, *sys.path]):
+            jar = Path(d) / "release.jar"
+            with ZipFile(jar, "w") as z:
+                for name in ("fabric.mod.json", "ai-villages.mixins.json"):
+                    z.writestr(name, show("HEAD", name).replace("${version}", "0.1.0"))
+            with mock.patch.dict(os.environ, {"GITHUB_REF": "refs/heads/" + JOINT}):
+                packaging.inspect_release(jar)
+            if show("HEAD", "fabric.mod.json") != show(packaging.BASE, "fabric.mod.json"):
+                with mock.patch.dict(os.environ, {"GITHUB_REF": "refs/heads/other"}):
+                    with self.assertRaisesRegex(ValueError, "entrypoints"):
+                        packaging.inspect_release(jar)
+        sys.modules.pop("ownership", None)
+
 
 if __name__ == "__main__":
     unittest.main()
