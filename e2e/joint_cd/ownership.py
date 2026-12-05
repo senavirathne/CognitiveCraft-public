@@ -67,6 +67,14 @@ J06_OWNER_AMENDMENT = {
     "e2e/suite.py", "e2e/test_model_pull.py",
     # J06 attempt-5 repairs: D's follow STOP waits for a live chase; D's reload fixture persists its marker edit.
     "e2e/parallel_d/client_campaign.py", "e2e/parallel_d/native/storage/DStorageTopologyReloadGameTests.java",
+    # J06 attempt-7 production fix (user-approved): citizens keep still between a live job's runs and never trample farmland.
+    "core/src/main/java/dev/aivillages/core/kernel/CitizenOccupation.java",
+    "core/src/test/java/dev/aivillages/core/kernel/CitizenOccupationTest.java",
+    FABRIC + "AiVillages.java", FABRIC + "KernelSession.java", FABRIC + "mixin/VillagerMixin.java",
+    FABRIC + "mixin/FarmlandTrampleMixin.java", "fabric/src/main/resources/ai-villages.mixins.json",
+    # J06 attempt-7: storage admission retries a scan invalidated by world opening instead of going read-only.
+    FABRIC + "storage/StorageRegistration.java",
+    "fabric/src/test/java/dev/aivillages/fabric/storage/StorageAdmissionTest.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

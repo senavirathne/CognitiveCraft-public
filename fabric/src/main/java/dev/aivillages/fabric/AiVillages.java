@@ -31,4 +31,8 @@ public final class AiVillages implements ModInitializer {
     }
     public static boolean controls(Villager v){var current=session;return GatewayControl.controls(v) || current!=null && current.controls(v);}
     public static boolean gatewayControls(Villager v){return GatewayControl.controls(v);}
+    /** A citizen with a live job: its brain stays leased between that job's runs. */
+    public static boolean occupied(Villager v){var active=kernel;return active!=null && active.occupied(v.getUUID());}
+    /** An enrolled citizen, whose movement must not change the world it works in. */
+    public static boolean citizen(net.minecraft.world.entity.Entity e){var active=kernel;return e instanceof Villager && active!=null && active.citizen(e.getUUID());}
 }

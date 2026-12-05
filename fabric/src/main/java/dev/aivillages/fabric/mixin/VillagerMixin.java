@@ -11,7 +11,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Villager.class)
 public abstract class VillagerMixin {
     @Inject(method="customServerAiStep",at=@At("HEAD"),cancellable=true)
-    private void aiVillages$planOwnsBrain(ServerLevel level,CallbackInfo ci){if(AiVillages.controls((Villager)(Object)this))ci.cancel();}
+    private void aiVillages$planOwnsBrain(ServerLevel level,CallbackInfo ci) {
+        var villager=(Villager)(Object)this;
+        if(AiVillages.controls(villager)){ci.cancel();return;}
+        // Between a live job's runs no plan owns the villager; a leftover brain path would wander it off.
+        if(AiVillages.occupied(villager)){villager.getNavigation().stop();ci.cancel();}
+    }
     /** Villager overrides Mob pickup; prevent this native path from bypassing custody. */
     @Inject(method="pickUpItem",at=@At("HEAD"),cancellable=true,require=0)
     private void cognitivecraft$gatewayOwnsVillagerPickup(ServerLevel level,ItemEntity item,CallbackInfo ci) {

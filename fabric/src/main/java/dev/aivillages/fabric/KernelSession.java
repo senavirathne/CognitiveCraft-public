@@ -1209,6 +1209,22 @@ public final class KernelSession implements AutoCloseable {
         return nativeLogistics().status(jobs.query(root, caller(player)));
     }
 
+    private long occupiedRevision=-1;private java.util.Set<UUID> occupiedEntities=java.util.Set.of();
+    /** Recomputed only when the job store publishes a new revision; read on every villager brain tick. */
+    boolean occupied(UUID entity) {
+        if (jobs == null) return false;
+        var snapshot = jobs.snapshot();
+        if (snapshot.revision() != occupiedRevision) {
+            occupiedEntities = dev.aivillages.core.kernel.CitizenOccupation.entities(snapshot.jobs());
+            occupiedRevision = snapshot.revision();
+        }
+        return occupiedEntities.contains(entity);
+    }
+
+    boolean citizen(UUID entity) {
+        return citizens != null && citizens.snapshot().citizens().stream().anyMatch(c -> c.actor().entityId().equals(entity));
+    }
+
     /** Respect the original durable reservation after an interrupted attempt or process change. */
     boolean logisticsCustodyHeld(UUID entity, UUID run) {
         if (jobs == null) return false;

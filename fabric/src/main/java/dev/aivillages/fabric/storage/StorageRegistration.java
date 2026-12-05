@@ -89,12 +89,23 @@ public final class StorageRegistration implements AutoCloseable {
                 new WorldRetentionManager.Key(OWNER_ID, "file:" + StorageMetadataStore.PENDING),
                 new WorldRetentionManager.Key(OWNER_ID, "file:" + StorageMetadataStore.PREVIOUS_PENDING)), true);
         if (!enabled) return null;
-        return StorageMetadataStore.openRetained(directory, world, !exists, (bytes, records) ->
-                retention.assessReplacement(OWNER_ID, CATEGORY, new WorldRetentionManager.Amount(bytes, records))
-                        .status() == WorldRetentionManager.Capacity.AVAILABLE).thenApply(store -> {
+        return StorageMetadataStore.openRetained(directory, world, !exists, (bytes, records) -> admitted(
+                () -> retention.assessReplacement(OWNER_ID, CATEGORY, new WorldRetentionManager.Amount(bytes, records)).status(),
+                () -> { try { Thread.sleep(50); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); } }))
+                .thenApply(store -> {
             opened.set(store);
             return store;
         });
+    }
+
+    /** World opening publishes other owners concurrently; an invalidated scan is retried a bounded number of times. */
+    static boolean admitted(java.util.function.Supplier<WorldRetentionManager.Capacity> assess, Runnable pause) {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            var status = assess.get();
+            if (status != WorldRetentionManager.Capacity.STORAGE_UNAVAILABLE) return status == WorldRetentionManager.Capacity.AVAILABLE;
+            pause.run();
+        }
+        return false;
     }
 
     public enum Type { CHEST, BARREL, ANY }
