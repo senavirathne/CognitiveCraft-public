@@ -142,10 +142,14 @@ public final class FarmPort implements WorldPort {
         if(canReach(p)){villager.getNavigation().stop();return Outcome.DONE;}
         if(world.getGameTime()-lastPathTick>=20) {
             lastPathTick=world.getGameTime();var path=villager.getNavigation().createPath(p,1);
+            // Vanilla ground navigation returns no path mid-jump; retry after landing instead of giving up the target.
+            if(path==null && pathDeferred(villager.onGround(),villager.isInLiquid(),villager.isPassenger())){lastPathTick=-1000;return Outcome.WORKING;}
             if(path==null || !path.canReach())return Outcome.BLOCKED;villager.getNavigation().moveTo(path,0.65);
         }
         return Outcome.WORKING;
     }
+    /** Mirrors vanilla GroundPathNavigation.canUpdatePath: no path can be created mid-air. */
+    static boolean pathDeferred(boolean onGround,boolean inLiquid,boolean passenger){return !onGround && !inLiquid && !passenger;}
     private void clearTarget(){reservations.release(villager.getUUID());target=null;lastPathTick=-1000;villager.getNavigation().stop();}
     @Override public void stop(){clearTarget();scan=null;scanningFor=null;skipped.clear();}
 }

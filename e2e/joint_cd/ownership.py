@@ -59,6 +59,8 @@ J06_OWNER_AMENDMENT = {
     FABRIC + "logistics/MinecraftNavigationAdapter.java",
     "fabric/src/test/java/dev/aivillages/fabric/MovementTravelTest.java",
     "fabric/src/test/java/dev/aivillages/fabric/logistics/MinecraftNavigationAdapterTest.java",
+    # J06 attempt-4 repair: A's legacy farm approach also waits for an airborne villager to land.
+    FABRIC + "FarmPort.java", "fabric/src/test/java/dev/aivillages/fabric/FarmPortPathTest.java",
     # J06 joint-scoped owner checks: C's unit registry and D's release descriptors on the joint candidate.
     "e2e/parallel_c/verify.py", "e2e/parallel_d/packaging.py",
     # J06 attempt-4 repair: the shared model pull resumes after a compose timeout.
