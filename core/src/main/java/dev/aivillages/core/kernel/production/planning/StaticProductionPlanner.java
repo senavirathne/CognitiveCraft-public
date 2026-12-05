@@ -130,7 +130,7 @@ public final class StaticProductionPlanner {
         return analyse(s,maximumAcquisition,maximumSegments,true,exactChildren);
     }
     private Analysis analyse(Snapshot s,int maximumAcquisition,int maximumSegments,boolean grouped,boolean exactChildren){String blocked=boundaryProblem(s);if(!blocked.isEmpty())return new Analysis(blocked.equals("ORIGINAL_OWNER_NOT_SETTLED") || blocked.equals("AUTHORITY_OR_ACTOR_UNAVAILABLE")?Feasibility.UNKNOWN:Feasibility.INFEASIBLE,blocked,null,Cost.ZERO,Map.of(),0);
-        var initial=new State(Map.copyOf(pool(s)),Map.of(),eligible(s),facilityReady(s),Cost.ZERO,List.of());
+        var initial=new State(Map.copyOf(pool(s)),Map.of(),eligible(s),facilityReady(s),s.approach(),List.of());
         var order=Comparator.<State>comparingInt(x->x.actions.size()).thenComparing(Comparator.comparingLong((State x)->x.eligible).reversed());
         if(grouped)order=order.thenComparingInt(x->x.nativeRun==null?0:x.nativeRun.segments());
         order=order.thenComparingLong(StaticProductionPlanner::exposure).thenComparingLong(x->x.cost.travel()).thenComparingLong(x->x.cost.effects()).thenComparingLong(x->x.cost.ticks()).thenComparing(StaticProductionPlanner::stateKey).thenComparing(x->StrictJson.canonical(x.actions.stream().map(Action::value).toList()));
@@ -154,7 +154,7 @@ public final class StaticProductionPlanner {
         for(int i=0;i<plan.actions().size();i++){var a=plan.actions().get(i);if(s.settledActionTokens().contains(a.token(i)))continue;var pin=plan.methodPins().get(methodKey(a));var current=currentMethod(s,a);if(pin==null || !pin.equals(current) || !pin.usable())return new Analysis(Feasibility.UNKNOWN,"PINNED_METHOD_OR_RECIPE_UNAVAILABLE",null,Cost.ZERO,Map.of(),0);}
         long rootNeed=eligible(s);for(int i=0;i<plan.actions().size();i++)if(!s.settledActionTokens().contains(plan.actions().get(i).token(i)) && plan.actions().get(i).rootOutput())rootNeed=Math.addExact(rootNeed,plan.actions().get(i).requestedDemand());
         if(rootNeed!=s.remainingDemand())return new Analysis(Feasibility.UNKNOWN,"AUTHORITATIVE_PROGRESS_REQUIRES_REPLAN",null,Cost.ZERO,Map.of(),0);
-        var state=new State(Map.copyOf(pool(s)),Map.of(),eligible(s),facilityReady(s),Cost.ZERO,List.of());int index=0;
+        var state=new State(Map.copyOf(pool(s)),Map.of(),eligible(s),facilityReady(s),s.approach(),List.of());int index=0;
         for(var action:plan.actions()){if(s.settledActionTokens().contains(action.token(index++)))continue;
             if(!s.supportedKinds().contains(action.kind()))return new Analysis(Feasibility.UNKNOWN,"CURRENT_PRIMITIVE_UNSUPPORTED",null,Cost.ZERO,state.pool,index);
             if(!legal(s,state,action))return new Analysis(Feasibility.UNKNOWN,"CURRENT_ACTION_BINDING_OR_COST_REQUIRES_REPLAN",null,Cost.ZERO,state.pool,index);

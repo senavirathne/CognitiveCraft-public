@@ -81,7 +81,7 @@ public final class ProductionActivityPlanner {
     private static Snapshot withOffer(Snapshot s,ChoiceOffer offer) {
         return new Snapshot(s.schema(),s.world(),s.root(),s.revision(),s.context(),s.owner(),s.goal(),s.activeDestination(),
                 s.confirmedCredit(),s.budget(),s.nowMillis(),s.relevantWorldRevision(),s.stock(),s.acquisition(),s.recipes(),
-                s.facility(),List.of(offer),s.supportedKinds(),s.progress(),s.catalogueComplete(),s.modelAvailable(),s.returnsUsed());
+                s.facility(),List.of(offer),s.supportedKinds(),s.progress(),s.catalogueComplete(),s.modelAvailable(),s.returnsUsed(),s.approach());
     }
 
     private static ActivityRuntime.Proposal authoritative(Jobs.Job root,Snapshot frame,Budgets.Limits remaining,SegmentProposal proposed,int planned) {

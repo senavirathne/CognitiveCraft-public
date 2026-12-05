@@ -131,8 +131,17 @@ public final class PlanningModel {
     public record Snapshot(int schema,UUID world,UUID root,long revision,TrustedContext context,Owner owner,Goal goal,
                            ContainerRef activeDestination,long confirmedCredit,Budget budget,long nowMillis,long relevantWorldRevision,
                            List<Stock> stock,List<Acquisition> acquisition,List<RecipeProfile> recipes,Facility facility,List<ChoiceOffer> choices,
-                           Set<Kind> supportedKinds,List<SettledProgress> progress,boolean catalogueComplete,boolean modelAvailable,long returnsUsed) {
-        public Snapshot {Objects.requireNonNull(world);Objects.requireNonNull(root);Objects.requireNonNull(context);Objects.requireNonNull(owner);Objects.requireNonNull(goal);Objects.requireNonNull(activeDestination);Objects.requireNonNull(budget);
+                           Set<Kind> supportedKinds,List<SettledProgress> progress,boolean catalogueComplete,boolean modelAvailable,long returnsUsed,
+                           Cost approach) {
+        /** Approach is the walk from the executor to the work site, charged once; steps are quoted from the work site. */
+        public Snapshot(int schema,UUID world,UUID root,long revision,TrustedContext context,Owner owner,Goal goal,
+                        ContainerRef activeDestination,long confirmedCredit,Budget budget,long nowMillis,long relevantWorldRevision,
+                        List<Stock> stock,List<Acquisition> acquisition,List<RecipeProfile> recipes,Facility facility,List<ChoiceOffer> choices,
+                        Set<Kind> supportedKinds,List<SettledProgress> progress,boolean catalogueComplete,boolean modelAvailable,long returnsUsed) {
+            this(schema,world,root,revision,context,owner,goal,activeDestination,confirmedCredit,budget,nowMillis,relevantWorldRevision,
+                    stock,acquisition,recipes,facility,choices,supportedKinds,progress,catalogueComplete,modelAvailable,returnsUsed,Cost.ZERO);
+        }
+        public Snapshot {Objects.requireNonNull(approach);Objects.requireNonNull(world);Objects.requireNonNull(root);Objects.requireNonNull(context);Objects.requireNonNull(owner);Objects.requireNonNull(goal);Objects.requireNonNull(activeDestination);Objects.requireNonNull(budget);
             stock=List.copyOf(stock);acquisition=List.copyOf(acquisition);recipes=List.copyOf(recipes);choices=List.copyOf(choices);supportedKinds=Set.copyOf(supportedKinds);progress=List.copyOf(progress);nonnegative(revision,confirmedCredit,nowMillis,relevantWorldRevision,returnsUsed);
             if(schema!=SCHEMA || confirmedCredit>goal.demand || confirmedCredit>0 && progress.isEmpty() || stock.size()>MAX_STOCK || acquisition.size()>8 || recipes.size()>MAX_RECIPES || choices.size()>32 || progress.size()>MAX_ACTIONS
                     || stock.stream().map(Stock::key).distinct().count()!=stock.size() || stock.stream().map(Stock::location).distinct().count()!=stock.size() || acquisition.stream().map(Acquisition::key).distinct().count()!=acquisition.size() || recipes.stream().map(RecipeProfile::recipe).distinct().count()!=recipes.size())throw new IllegalArgumentException("Bounded non-duplicated planning snapshot required");

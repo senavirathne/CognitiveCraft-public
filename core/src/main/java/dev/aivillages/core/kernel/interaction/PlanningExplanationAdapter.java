@@ -85,7 +85,7 @@ public final class PlanningExplanationAdapter {
         var projected = new Snapshot(s.schema(), s.world(), s.root(), s.revision(), s.context(), s.owner(), s.goal(),
                 s.activeDestination(), s.confirmedCredit(), s.budget(), s.nowMillis(), s.relevantWorldRevision(), s.stock(),
                 s.acquisition(), s.recipes(), s.facility(), List.of(offer), s.supportedKinds(), s.progress(),
-                s.catalogueComplete(), s.modelAvailable(), s.returnsUsed());
+                s.catalogueComplete(), s.modelAvailable(), s.returnsUsed(), s.approach());
         return evaluate(projected, view.memory());
     }
 
@@ -183,6 +183,6 @@ public final class PlanningExplanationAdapter {
     private static Snapshot copy(Snapshot s, List<Stock> stock) {
         return new Snapshot(s.schema(), s.world(), s.root(), s.revision(), s.context(), s.owner(), s.goal(), s.activeDestination(), s.confirmedCredit(),
                 s.budget(), s.nowMillis(), s.relevantWorldRevision(), stock, s.acquisition(), s.recipes(), s.facility(), s.choices(), s.supportedKinds(),
-                s.progress(), s.catalogueComplete(), s.modelAvailable(), s.returnsUsed());
+                s.progress(), s.catalogueComplete(), s.modelAvailable(), s.returnsUsed(), s.approach());
     }
 }

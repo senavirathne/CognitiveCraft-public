@@ -77,6 +77,17 @@ J06_OWNER_AMENDMENT = {
     "fabric/src/test/java/dev/aivillages/fabric/storage/StorageAdmissionTest.java",
     # J06 attempt-9 (user-approved): log approaches prefer the ground, so a held citizen never stands on its next log.
     FABRIC + "FabricGatewayWorld.java", "fabric/src/gameTest/java/dev/aivillages/fabric/VerticalLogGameTests.java",
+    # J06 attempt-10 (user-approved): production steps are quoted from the work site and the walk to it is charged once.
+    "core/src/main/java/dev/aivillages/core/kernel/production/planning/PlanningModel.java",
+    "core/src/main/java/dev/aivillages/core/kernel/production/planning/StaticProductionPlanner.java",
+    "core/src/main/java/dev/aivillages/core/kernel/production/planning/PlanningCoordinator.java",
+    "core/src/main/java/dev/aivillages/core/kernel/runtime/activity/ProductionActivityPlanner.java",
+    "core/src/main/java/dev/aivillages/core/kernel/interaction/PlanningExplanationAdapter.java",
+    "core/src/main/java/dev/aivillages/core/kernel/interaction/AssistanceRuntimeAdapter.java",
+    "core/src/test/java/dev/aivillages/core/kernel/production/planning/PlannerFixtures.java",
+    "core/src/test/java/dev/aivillages/core/kernel/production/planning/WorkSiteApproachTest.java",
+    FABRIC + "FabricProductionActivities.java", FABRIC + "FabricProductionTravel.java",
+    "fabric/src/test/java/dev/aivillages/fabric/FabricProductionTravelTest.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

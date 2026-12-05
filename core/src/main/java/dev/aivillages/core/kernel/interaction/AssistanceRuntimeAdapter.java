@@ -85,7 +85,7 @@ public final class AssistanceRuntimeAdapter {
         var projection = new PlanningModel.Snapshot(frame.schema(), frame.world(), frame.root(), ref.revision(), frame.context(),
                 owner, frame.goal(), frame.activeDestination(), frame.confirmedCredit(), frame.budget(), frame.nowMillis(), tick,
                 frame.stock(), frame.acquisition(), frame.recipes(), frame.facility(), frame.choices(), frame.supportedKinds(),
-                frame.progress(), frame.catalogueComplete(), frame.modelAvailable(), frame.returnsUsed());
+                frame.progress(), frame.catalogueComplete(), frame.modelAvailable(), frame.returnsUsed(), frame.approach());
         var view = new PlanningExplanationAdapter().exactTrial(projection, root.activity().production().memory(),
                 items, root.request().observation());
         var target = new AssistanceFeasibility.Target(ref.world(), ref.principal(), source.storage(),

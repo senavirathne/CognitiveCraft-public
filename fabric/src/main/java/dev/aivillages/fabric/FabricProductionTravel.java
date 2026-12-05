@@ -48,6 +48,10 @@ final class FabricProductionTravel {
         var table=point(facility);
         return Math.addExact(distance(source,sticks),distance(sticks,table))-distance(source,table);
     }
+    /** Work-site quotes already reserve the interaction cells around the work site; charge only the walk beyond them. */
+    static long approach(ContainerRef start,ContainerRef workSite) {
+        return Math.max(0,distance(start,workSite)-INTERACTION_CELLS);
+    }
     static long acquisition(ContainerRef start,ContainerRef staging,List<ContainerRef> eligible) {
         if(eligible.isEmpty() || eligible.size()>256)throw new IllegalArgumentException("Bounded actual acquisition targets required");
         long worst=0;

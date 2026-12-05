@@ -113,6 +113,54 @@ class FabricProductionTravelTest {
         long observedFloorQuote=FabricProductionTravel.existingTableOnClearFloor(start,source,destination,site);
         assertTrue(priorTicks+100+6*observedFloorQuote<=unchanged);
     }
+    @Test void theApproachChargesOnlyTheWalkBeyondTheWorkSiteReserve() {
+        var source=at(70,208,69);
+        assertEquals(0,FabricProductionTravel.approach(at(72,208,71),source));
+        assertEquals(2,FabricProductionTravel.approach(at(67,208,65),source));
+        assertEquals(4,FabricProductionTravel.approach(at(76,208,72),source));
+    }
+    @Test void aHeldCitizenCanPlanTheAxeFromEveryObservedStartAndSite() {
+        // J06 attempts 8 and 9: quotes taken from where a held citizen stood exceeded 1800 ticks, so the goal never started.
+        // Each row is a citizen position and the approved site resolved nearest to it, as CI observed them.
+        var source=at(70,208,69);var destination=at(77,208,71);
+        var logs=List.of(at(68,208,67),at(69,208,67),at(70,208,66));
+        int[][] observed={{71,208,66,71,70},{70,209,66,69,68},{67,208,65,69,70},{76,208,72,71,69},{70,208,67,69,70}};
+        for(int[] row:observed) {
+            var start=at(row[0],row[1],row[2]);var site=new FacilityRef(source.dimension(),row[3],208,row[4]);
+            var analysis=new StaticProductionPlanner().analyse(workSitePlan(start,source,destination,site,logs),1,8);
+            assertEquals(Feasibility.FEASIBLE,analysis.feasibility(),start+" "+site+" "+analysis.reason());
+        }
+    }
+    private static Snapshot workSitePlan(ContainerRef start,ContainerRef source,ContainerRef destination,FacilityRef site,List<ContainerRef> logs) {
+        var area=new Cuboid(source.dimension(),66,207,65,74,209,73);
+        var actor=new ActorRef(UUID.randomUUID(),UUID.randomUUID(),source.dimension());
+        UUID world=UUID.randomUUID(),principal=UUID.randomUUID(),root=UUID.randomUUID();
+        var context=new TrustedContext(new PrincipalRef(principal),new ScopeRef(world,principal));
+        var limits=OakPlankProduction.executionLimits(1000).total();
+        var original=new java.util.EnumMap<Counter,Long>(PlanningModel.zeroCounts());
+        original.put(Counter.TRAVEL,limits.maximum(Budgets.Kind.TRAVEL_BLOCKS));
+        original.put(Counter.EFFECTS,limits.maximum(Budgets.Kind.ATTEMPTED_EFFECTS));
+        original.put(Counter.ELAPSED_TICKS,limits.maximum(Budgets.Kind.ELAPSED_TICKS));
+        var budget=new Budget(original,PlanningModel.zeroCounts(),limits.deadlineEpochMillis());
+        var log=item("oak_log");var plank=item("oak_planks");var stick=item("stick");var table=item("crafting_table");var axe=item("wooden_axe");
+        long inPlace=FabricProductionTravel.recipe(source,source,source,null,site);
+        var recipes=List.of(profile(OakPlankProduction.ID,List.of(log),plank,inPlace),
+                profile(StickProduction.ID,List.of(plank,plank),stick,inPlace),
+                profile(CraftingTableProduction.ID,List.of(plank,plank,plank,plank),table,inPlace),
+                profile(WoodenAxeProduction.ID,List.of(plank,plank,plank,stick,stick),axe,
+                        FabricProductionTravel.existingTableOnClearFloor(source,source,destination,site)));
+        var method=new MethodPin(OakLogDelivery.ID,RecipeTransaction.fingerprint("fixture:log-method"),RecipeTransaction.fingerprint("fixture:log"),true);
+        long travel=FabricProductionTravel.acquisition(source,source,logs);
+        var acquisition=new Acquisition("observed-logs",area,log,3,Availability.PRESENT,true,true,method,new Cost(travel,4,144+6*travel));
+        var placement=new MethodPin(CraftingTablePlacement.ID,RecipeTransaction.fingerprint("fixture:place"),RecipeTransaction.fingerprint("fixture:site"),true);
+        long placing=FabricProductionTravel.placement(source,source,site);
+        var facility=new Facility(site,Availability.ABSENT,true,true,"",true,0,placement,new Cost(placing,3,100+6*placing));
+        var policy=new Policy(actor,Set.of(actor),Set.of(source),Set.of(destination),Set.of(area),source,site,true,false,0,16);
+        long walk=FabricProductionTravel.approach(start,source);
+        return new Snapshot(PlanningModel.SCHEMA,world,root,1,context,new Owner(principal,actor,0,true,false,false,false),
+                new Goal(Mode.MAKE_NEW,axe,1,destination,policy),destination,0,budget,1000,0,List.of(),List.of(acquisition),recipes,facility,List.of(),
+                Set.of(Kind.PRODUCE,Kind.ACQUIRE,Kind.PLACE_TABLE),List.of(),true,false,0,new Cost(walk,0,6*walk));
+    }
     @Test void largeBirchGoalQuotesFourNativeGroupsWithoutChangingTheOriginalCounter() {
         var start=at(80,208,67);var source=at(68,208,72);var destination=at(76,208,70);
         var actor=new ActorRef(UUID.randomUUID(),UUID.randomUUID(),source.dimension());

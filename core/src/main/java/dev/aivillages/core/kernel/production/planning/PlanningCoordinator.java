@@ -16,7 +16,8 @@ public final class PlanningCoordinator {
                 "deadline",s.budget().absoluteDeadlineMillis(),"progress",s.progress().stream().map(Object::toString).sorted().toList(),
                 "returns",s.returnsUsed(),"catalogueComplete",s.catalogueComplete(),
                 "costs",Map.of("stock",s.stock().stream().map(x->x.key()+":"+x.travelCost()).sorted().toList(),
-                        "recipes",s.recipes().stream().map(x->x.recipe()+":"+x.allowance()).sorted().toList())));
+                        "recipes",s.recipes().stream().map(x->x.recipe()+":"+x.allowance()).sorted().toList(),
+                        "approach",s.approach().toString())));
     }
     private static String signature(Snapshot s,String segment){return signature(s,segment,true);}
     private static String signature(Snapshot s,String segment,boolean routeQuotes){var value=new TreeMap<String,Object>();value.put("goal",s.goal().digest());value.put("credit",s.confirmedCredit());value.put("worldRevision",s.relevantWorldRevision());value.put("owner",s.owner().toString());value.put("segmentOrBlocker",segment);
@@ -30,6 +31,7 @@ public final class PlanningCoordinator {
                 s.acquisition().stream().sorted(Comparator.comparing(Acquisition::key)).map(a->List.of(a.key(),a.source().toString(),
                         a.result().value(),a.availableUnits(),a.availability().name(),a.permitted(),a.reachable(),
                         String.valueOf(a.method()),a.allowance().effects())).toList());
+        if(routeQuotes)value.put("approach",s.approach().toString());
         value.put("kinds",s.supportedKinds().stream().map(Enum::name).sorted().toList());
         // Epoch-only reloads are not physical progress. Semantic/grid/binding changes remain visible.
         value.put("choices",s.choices().stream().map(o->o.choice().semanticFingerprint()+":"+o.choice().capability()+":"+o.choice().demand()+":"+o.choice().batches()).sorted().toList());return digest(value);}
@@ -146,7 +148,7 @@ public final class PlanningCoordinator {
             if(choice==null)return stop(s,memory,analysis,"FRESH_EXACT_NATIVE_CHOICE_REQUIRED",new ChoiceRequest(a.capability(),nativeAmount,count,a.inputs(),destination,s.recipe(a.recipe()).orElseThrow().semanticFingerprint(),s.goal().policy().allowedSources().stream().sorted(Comparator.comparing(Object::toString)).toList()));
             requestedInvocation=choice.request().request();var bound=new ArrayList<StockBinding>();for(var lot:s.stock())if(choiceStock(choice,lot)){long unitsBound=0;for(var batch:choice.choice().batches())for(var b:batch.bindings())if(PlanningChoiceBuilder.binds(lot,b))unitsBound++;bound.add(binding(lot,unitsBound));}selectedBindings=List.copyOf(bound);}
         else if(a.kind()==Kind.PRODUCE){selectedBindings=legacyBindings(s,a,count);if(selectedBindings.isEmpty())return stop(s,memory,analysis,"LEGACY_EXACT_SOURCE_REQUIRES_EXPLICIT_STAGING",null);requestedInvocation=invocation(s,a,nativeAmount,destination,selectedBindings);}
-        var cost=s.goal().policy().groups(a.capability())?a.allowance():a.allowance().times(count);
+        var cost=(s.goal().policy().groups(a.capability())?a.allowance():a.allowance().times(count)).plus(s.approach());
         var allowed=allowance(cost,s,memory,newPlan);if(allowed==null)return stop(s,memory,analysis,"CUMULATIVE_SEGMENT_LIMIT_EXHAUSTED",null);
         long goal=a.rootOutput()?demand:0,parent=a.rootOutput()?0:demand,unallocated=physical-demand,actorSurplus=physical-nativeAmount,existing=0;
         if(a.kind()==Kind.PLACE_TABLE){goal=0;parent=0;unallocated=0;actorSurplus=0;nativeAmount=0;existing=1;}

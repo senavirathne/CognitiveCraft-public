@@ -247,7 +247,7 @@ final class FabricProductionActivities {
         var production=RecipeProduction.of(capability);
         var source=((ContainerValue)request.arguments().get("source")).value();
         var destination=ResourceDelivery.destinationAddress(request);
-        var facility=production.axe()?facility(job,source,nativeActor):null;
+        var facility=production.axe()?facility(job,source):null;
         var allowedArea=job.activity().production().acquisition();
         var authorizedSources=ActivityRecipeEvidence.authorizedSources(job);
         var policy=new Policy(actor,Set.of(actor),Set.copyOf(authorizedSources),Set.of(destination),
@@ -266,7 +266,8 @@ final class FabricProductionActivities {
         for(var id:capabilities) {
             if(exactLegacy && production.axe() && id.equals(BirchPlankProduction.ID))continue;
             var target=id.equals(capability)?destination:source;
-            var start=position(nativeActor);
+            // One batch is the whole plan, so its walk from the citizen is charged once already.
+            var start=singleBatchPlanks?position(nativeActor):source;
             long travel=singleBatchPlanks?FabricProductionTravel.singleBatchInputAndDelivery(start,source,target)
                     :FabricProductionTravel.recipe(start,source,target,
                     id.equals(WoodenAxeProduction.ID) && facility!=null?facility.reference():null,
@@ -277,7 +278,7 @@ final class FabricProductionActivities {
                 // Reuse the reach quote only on the witnessed clear floor.
                 boolean clearFloorQuote=present && goal.demand()>=4
                         || allowedArea!=null && (present || facility.approvedSiteFree());
-                if(clearFloorQuote && clearTableFloor(nativeActor,actor,source,target,facility.reference()))
+                if(clearFloorQuote && clearTableFloor(actor,source,target,facility.reference()))
                     travel=FabricProductionTravel.existingTableOnClearFloor(start,source,target,facility.reference());
             }
             if(id.equals(WoodenAxeProduction.ID) && facility!=null && separateSticks)
@@ -313,11 +314,16 @@ final class FabricProductionActivities {
                 new Owner(job.origin().principal().id(),actor,job.generation(),writable,false,false,false),
                 goal,destination,job.fulfilled(),ProductionActivityPlanner.budget(job),clock.millis(),revision,
                 stock,acquisition,profiles,facility,List.of(),Set.of(Kind.PRODUCE,Kind.ACQUIRE,Kind.PLACE_TABLE),
-                progress(job),true,false,0);
+                progress(job),true,false,0,approach(singleBatchPlanks,nativeActor,source));
     }
 
-    private boolean clearTableFloor(Villager actor,ActorRef worker,ContainerRef source,ContainerRef target,FacilityRef facility) {
-        var points=List.of(actor.blockPosition(),pos(source),pos(target),new BlockPos(facility.x(),facility.y(),facility.z()));
+    private static Cost approach(boolean singleBatch,Villager actor,ContainerRef workSite) {
+        long walk=singleBatch?0:FabricProductionTravel.approach(position(actor),workSite);
+        return new Cost(walk,0,6*walk);
+    }
+
+    private boolean clearTableFloor(ActorRef worker,ContainerRef source,ContainerRef target,FacilityRef facility) {
+        var points=List.of(pos(source),pos(target),new BlockPos(facility.x(),facility.y(),facility.z()));
         int y=points.getFirst().getY();
         if(points.stream().anyMatch(p->p.getY()!=y))return false;
         int minX=points.stream().mapToInt(BlockPos::getX).min().orElseThrow();
@@ -325,7 +331,7 @@ final class FabricProductionActivities {
         int minZ=points.stream().mapToInt(BlockPos::getZ).min().orElseThrow();
         int maxZ=points.stream().mapToInt(BlockPos::getZ).max().orElseThrow();
         if((maxX-minX+1L)*(maxZ-minZ+1L)>128)return false;
-        var participants=points.subList(1,4);
+        var participants=points;
         for(var cell:BlockPos.betweenClosed(minX,y,minZ,maxX,y,maxZ)) {
             var floor=cell.below();
             if(!world.discoverable(worker,floor,Effect.OBSERVE) || !world.discoverable(worker,cell.above(),Effect.OBSERVE)
@@ -385,7 +391,7 @@ final class FabricProductionActivities {
         return List.copyOf(projected);
     }
 
-    private Facility facility(Jobs.Job job,ContainerRef staging,Villager actor) {
+    private Facility facility(Jobs.Job job,ContainerRef staging) {
         var reference=((FacilityValue)job.request().request().arguments().get("table")).value();
         var cell=new ContainerRef(reference.dimension(),reference.x(),reference.y(),reference.z());
         var p=pos(cell);
@@ -396,7 +402,7 @@ final class FabricProductionActivities {
         var preflight=present?null:world.placementPreflight(marked);
         boolean free=preflight!=null && preflight.reason()==null && !preflight.pending() && allowed(marked,Effect.PLACE,cell);
         var id=present?FabricFacilityIdentity.capture(level,p):null;
-        long travel=FabricProductionTravel.placement(position(actor),staging,reference);
+        long travel=FabricProductionTravel.placement(staging,staging,reference);
         return new Facility(reference,id!=null?Availability.PRESENT:free?Availability.ABSENT:Availability.UNKNOWN,
                 allowed(job.request(),Effect.CRAFT,cell),true,id==null?"":id,free,job.generation(),
                 pin(job,CraftingTablePlacement.ID,ActivityPayload.digest("crafting-table-placement:v1"),1),
@@ -424,7 +430,7 @@ final class FabricProductionActivities {
         var capability=oak>0?OakLogDelivery.ID:BirchLogDelivery.ID;
         var item=oak>0?ResourceDelivery.OAK_LOG:ResourceDelivery.BIRCH_LOG;
         var staging=((ContainerValue)job.request().request().arguments().get("source")).value();
-        long travel=FabricProductionTravel.acquisition(position(actor),staging,targets);
+        long travel=FabricProductionTravel.acquisition(staging,staging,targets);
         // Include the final native deposit acknowledgement even when the harvest
         // and pickup used most of their shared tick quote.
         return List.of(new Acquisition("original-authorized-logs",area,defaultKey(item),Math.min(64,oak+birch),
