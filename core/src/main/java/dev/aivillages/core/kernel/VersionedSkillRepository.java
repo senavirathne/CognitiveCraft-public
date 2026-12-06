@@ -43,6 +43,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -329,8 +330,20 @@ public final class VersionedSkillRepository implements ArtifactCatalog, AutoClos
 
     /** Bounded and I/O-free. Private origins are intentionally absent from the shared body view. */
     public ArtifactView resolve(ArtifactRef ref) {
-        return resolve(ref, snapshot, runtime.get().snapshot());
+        Snapshot current = snapshot;
+        RuntimeVersion environment = runtime.get();
+        ResolvedViews cache = resolved;
+        if (cache.catalog() != current || cache.runtime() != environment)
+            resolved = cache = new ResolvedViews(current, environment, new ConcurrentHashMap<>());
+        ArtifactView view = cache.views().get(ref);
+        if (view == null && (view = resolve(ref, current, environment.snapshot())) != null)
+            cache.views().put(ref, view);
+        return view;
     }
+
+    /** A view derives only from the catalog snapshot and runtime version; both are replaced, never mutated. */
+    private record ResolvedViews(Snapshot catalog, RuntimeVersion runtime, Map<ArtifactRef, ArtifactView> views) { }
+    private volatile ResolvedViews resolved = new ResolvedViews(null, null, Map.of());
 
     private ArtifactView resolve(ArtifactRef ref, Snapshot current, RuntimeSnapshot environment) {
         Stored stored = current.records().get(ref);
