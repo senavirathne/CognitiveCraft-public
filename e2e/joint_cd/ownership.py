@@ -94,10 +94,16 @@ J06_OWNER_AMENDMENT = {
     # (FabricProductionTravel, FabricProductionActivities and FabricProductionTravelTest, listed above).
     # J06 tick-cost refinement (user-approved): a stored skill version is assessed once per catalog and runtime revision.
     "core/src/main/java/dev/aivillages/core/kernel/VersionedSkillRepository.java",
+    # The cache test first landed in ArtifactCompatibilityTest, whose pinned case count it broke; it now has its own class.
     "core/src/test/java/dev/aivillages/core/kernel/ArtifactCompatibilityTest.java",
+    "core/src/test/java/dev/aivillages/core/kernel/ResolvedViewCacheTest.java",
     # A job publication skips the job-local checks of job instances that already passed validation.
     "core/src/main/java/dev/aivillages/core/kernel/JobLifecycleStore.java",
     "core/src/test/java/dev/aivillages/core/kernel/ActivityRuntimeTest.java",
+    # J06 attempt-13: a move that arrives on exactly its travel allowance confirms arrival on a motionless poll.
+    "core/src/main/java/dev/aivillages/core/kernel/SurvivalGateway.java",
+    "core/src/test/java/dev/aivillages/core/kernel/OakLogGatewayTest.java",
+    "core/src/test/java/dev/aivillages/core/kernel/OakLogTestSupport.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

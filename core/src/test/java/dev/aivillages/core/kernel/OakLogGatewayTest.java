@@ -79,6 +79,17 @@ class OakLogGatewayTest {
         assertEquals(Reason.REQUEST_INVALID,s.action(HARVEST_NEXT_WHEAT).reason());
         assertEquals(6,s.world.chestLogs);assertFalse(OakLogDelivery.completed(s.request,s.run,s.receipts));
     }
+    @Test void aMoveThatArrivesOnExactlyItsTravelAllowanceSucceeds() {
+        // The approach walks three blocks to the log; arrival is confirmed on a motionless poll.
+        var exact=new GatewayScene(1,0,0);exact.world.settleOnArrival=true;
+        exact.budget.debit(Budgets.Kind.TRAVEL_BLOCKS,exact.budget.remaining(Budgets.Kind.TRAVEL_BLOCKS)-3);
+        assertNull(exact.action(APPROACH_OAK_LOG).reason());
+        assertEquals(0,exact.budget.remaining(Budgets.Kind.TRAVEL_BLOCKS));
+        var short_=new GatewayScene(1,0,0);short_.world.settleOnArrival=true;
+        short_.budget.debit(Budgets.Kind.TRAVEL_BLOCKS,short_.budget.remaining(Budgets.Kind.TRAVEL_BLOCKS)-2);
+        assertEquals(Reason.BUDGET_EXHAUSTED,short_.action(APPROACH_OAK_LOG).reason());
+        assertEquals(0,short_.budget.remaining(Budgets.Kind.TRAVEL_BLOCKS));
+    }
     @Test void exhaustedAllowanceIsNotRefilledByFailedActionOrNewHandle() {
         var s=new GatewayScene(1,0,0);
         s.budget.debit(Budgets.Kind.OBSERVATIONS,4096);

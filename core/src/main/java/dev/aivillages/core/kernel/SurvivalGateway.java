@@ -957,9 +957,9 @@ public final class SurvivalGateway implements GatewayPort {
 
     private void move(Active action, Cell target) {
         if (!allows(action, Effect.MOVE, target)) { finish(action, Reason.AUTHORITY_DENIED, null, null); return; }
-        if (!action.usage.canDebit(Kind.TRAVEL_BLOCKS, 1)
-                || !action.usage.canDebit(Kind.INSTRUCTIONS, limits.navigationCallsPerPoll())
-                || action.travel >= limits.maxTravelBlocks()) {
+        // Travel is charged after it is measured, so a worker that has used exactly its allowance
+        // may still confirm arrival on a motionless poll; any further block ends the move below.
+        if (!action.usage.canDebit(Kind.INSTRUCTIONS, limits.navigationCallsPerPoll())) {
             action.terminalBound = "travel-or-navigation-allowance";
             finish(action, Reason.BUDGET_EXHAUSTED, null, null); return;
         }
@@ -989,7 +989,8 @@ public final class SurvivalGateway implements GatewayPort {
                 : world.move(action.run.actor, target, limits.navigationCallsPerPoll());
         if (movement.chargedWork() > limits.navigationCallsPerPoll()
                 || movement.travelBlocks() > 1
-                || movement.travelBlocks() > limits.maxTravelBlocks() - action.travel) {
+                || movement.travelBlocks() > limits.maxTravelBlocks() - action.travel
+                || !action.usage.canDebit(Kind.TRAVEL_BLOCKS, movement.travelBlocks())) {
             action.terminalBound = "reported-navigation-or-travel";
             finish(action, Reason.BUDGET_EXHAUSTED, null, null); return;
         }

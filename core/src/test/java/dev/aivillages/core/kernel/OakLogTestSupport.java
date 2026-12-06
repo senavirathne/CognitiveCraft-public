@@ -54,7 +54,7 @@ final class OakLogTestSupport {
     }
     static final class World implements WorldAccess {
         long tick,actorLogs,chestLogs; int capacity=64,actorCapacity=64,harvests,pickups,transfers,moves,stops;
-        boolean authorized=true,loaded=true,unreachable; UUID held;
+        boolean authorized=true,loaded=true,unreachable,settleOnArrival; UUID held;
         Cell actorPosition=new Cell(ACTOR.dimension(),0,0,0);
         final Set<Cell> logs=new LinkedHashSet<>(); final Map<UUID,ItemDropState> drops=new LinkedHashMap<>();
         World(int count,long actorLogs,long chestLogs) {
@@ -81,7 +81,8 @@ final class OakLogTestSupport {
             int desired=target.x()-1;
             if(actorPosition.x()==desired)return new Movement(true,false,0,0);
             actorPosition=new Cell(actor.dimension(),actorPosition.x()+Integer.signum(desired-actorPosition.x()),0,0);
-            return new Movement(actorPosition.x()==desired,false,1,1);
+            // Native moves confirm arrival on a later, motionless poll once the worker has settled.
+            return new Movement(actorPosition.x()==desired && !settleOnArrival,false,1,1);
         }
         public Movement moveToSource(ActorRef actor,Cell target,int maximum) {
             if(logs.contains(target))throw new AssertionError("Solid logs require adjacent approach");
