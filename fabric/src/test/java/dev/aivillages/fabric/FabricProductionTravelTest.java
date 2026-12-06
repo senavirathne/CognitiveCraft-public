@@ -19,7 +19,7 @@ class FabricProductionTravelTest {
         var id=new CapabilityId(legacy.name(),2);var semantic=RecipeTransaction.fingerprint("fixture:cost:"+legacy);
         return new RecipeProfile(RecipeProduction.of(legacy).recipe(),id,inputs.stream().map(List::of).toList(),output,
                 semantic,new MethodPin(id,RecipeTransaction.fingerprint("fixture:method:"+legacy),semantic,true),
-                new Cost(travel,4,100+6*travel));
+                FabricProductionTravel.recipeQuote(travel));
     }
     @Test void actualThreeLogProjectionFitsOriginalLimitsWithoutTreatingSearchBoundsAsWalking() {
         // Projection-only compatibility: no Job, method admission, native effect or saved proof is manufactured.
@@ -45,10 +45,10 @@ class FabricProductionTravelTest {
                         FabricProductionTravel.recipe(start,source,destination,site,site)));
         var method=new MethodPin(OakLogDelivery.ID,RecipeTransaction.fingerprint("fixture:log-method"),RecipeTransaction.fingerprint("fixture:log"),true);
         long travel=FabricProductionTravel.acquisition(start,source,logs);
-        var acquisition=new Acquisition("observed-logs",area,log,3,Availability.PRESENT,true,true,method,new Cost(travel,4,120+6*travel));
+        var acquisition=new Acquisition("observed-logs",area,log,3,Availability.PRESENT,true,true,method,FabricProductionTravel.acquisitionQuote(travel));
         var placement=new MethodPin(CraftingTablePlacement.ID,RecipeTransaction.fingerprint("fixture:place"),RecipeTransaction.fingerprint("fixture:site"),true);
         long placing=FabricProductionTravel.placement(start,source,site);
-        var facility=new Facility(site,Availability.ABSENT,true,true,"",true,0,placement,new Cost(placing,3,100+6*placing));
+        var facility=new Facility(site,Availability.ABSENT,true,true,"",true,0,placement,FabricProductionTravel.placementQuote(placing));
         var policy=new Policy(actor,Set.of(actor),Set.of(source),Set.of(destination),Set.of(area),source,site,true,false,0,16);
         var goal=new Goal(Mode.MAKE_NEW,axe,1,destination,policy);
         var snapshot=new Snapshot(PlanningModel.SCHEMA,world,root,1,context,new Owner(principal,actor,0,true,false,false,false),
@@ -105,13 +105,12 @@ class FabricProductionTravelTest {
         long acquisition=FabricProductionTravel.acquisition(start,source,logs);
         long inPlace=FabricProductionTravel.recipe(start,source,source,null,site);
         long placement=FabricProductionTravel.placement(start,source,site);
-        long priorTicks=3*(144+6*acquisition)+5*(100+6*inPlace)+100+6*placement;
+        long priorTicks=3*FabricProductionTravel.acquisitionQuote(acquisition).ticks()+5*FabricProductionTravel.recipeQuote(inPlace).ticks()
+                +FabricProductionTravel.placementQuote(placement).ticks();
         long unchanged=OakPlankProduction.executionLimits(1000).total().maximum(Budgets.Kind.ELAPSED_TICKS);
         assertEquals(1800,unchanged);
-        long oldQuote=FabricProductionTravel.recipe(start,source,destination,site,site);
-        assertEquals(1810,priorTicks+100+6*oldQuote);
         long observedFloorQuote=FabricProductionTravel.existingTableOnClearFloor(start,source,destination,site);
-        assertTrue(priorTicks+100+6*observedFloorQuote<=unchanged);
+        assertTrue(priorTicks+FabricProductionTravel.recipeQuote(observedFloorQuote).ticks()<=unchanged);
     }
     @Test void theApproachChargesOnlyTheWalkBeyondTheWorkSiteReserve() {
         var source=at(70,208,69);
@@ -130,6 +129,25 @@ class FabricProductionTravelTest {
             var analysis=new StaticProductionPlanner().analyse(workSitePlan(start,source,destination,site,logs),1,8);
             assertEquals(Feasibility.FEASIBLE,analysis.feasibility(),start+" "+site+" "+analysis.reason());
         }
+    }
+    @Test void aCitizenThatWanderedBeforeItsJobHeldItStillFitsTheAxeBudget() {
+        // J06 attempt 11: the citizen wandered 11 blocks from the source chest before the job held it.
+        // The old quotes reserved 1768 of 1800 ticks before any walk, so the goal never started.
+        var source=at(70,208,69);var destination=at(77,208,71);
+        var logs=List.of(at(68,208,67),at(69,208,67),at(70,208,66));
+        var site=new FacilityRef(source.dimension(),71,208,68);
+        for(var start:List.of(at(77,208,65),at(67,208,73),at(77,208,73),at(67,208,65))) {
+            var analysis=new StaticProductionPlanner().analyse(workSitePlan(start,source,destination,site,logs),1,8);
+            assertEquals(Feasibility.FEASIBLE,analysis.feasibility(),start+" "+analysis.reason());
+        }
+    }
+    @Test void quotesCoverTheWorstStepsObservedInJ06() {
+        // Worst native use per step kind across J06 attempts 10 and 11 (all cohorts): {quoted travel, used ticks}.
+        long[][] recipes={{6,30},{6,36},{16,82},{23,67}};
+        for(long[] row:recipes)assertTrue(FabricProductionTravel.recipeQuote(row[0]).ticks()>=row[1]*3/2,"recipe "+row[0]);
+        assertTrue(3*FabricProductionTravel.recipeQuote(6).ticks()>=92*3/2,"three grouped plank batches");
+        assertTrue(FabricProductionTravel.placementQuote(14).ticks()>=42*3/2,"placement");
+        assertTrue(FabricProductionTravel.acquisitionQuote(13).ticks()>=191,"log delivery");
     }
     private static Snapshot workSitePlan(ContainerRef start,ContainerRef source,ContainerRef destination,FacilityRef site,List<ContainerRef> logs) {
         var area=new Cuboid(source.dimension(),66,207,65,74,209,73);
@@ -151,15 +169,15 @@ class FabricProductionTravelTest {
                         FabricProductionTravel.existingTableOnClearFloor(source,source,destination,site)));
         var method=new MethodPin(OakLogDelivery.ID,RecipeTransaction.fingerprint("fixture:log-method"),RecipeTransaction.fingerprint("fixture:log"),true);
         long travel=FabricProductionTravel.acquisition(source,source,logs);
-        var acquisition=new Acquisition("observed-logs",area,log,3,Availability.PRESENT,true,true,method,new Cost(travel,4,144+6*travel));
+        var acquisition=new Acquisition("observed-logs",area,log,3,Availability.PRESENT,true,true,method,FabricProductionTravel.acquisitionQuote(travel));
         var placement=new MethodPin(CraftingTablePlacement.ID,RecipeTransaction.fingerprint("fixture:place"),RecipeTransaction.fingerprint("fixture:site"),true);
         long placing=FabricProductionTravel.placement(source,source,site);
-        var facility=new Facility(site,Availability.ABSENT,true,true,"",true,0,placement,new Cost(placing,3,100+6*placing));
+        var facility=new Facility(site,Availability.ABSENT,true,true,"",true,0,placement,FabricProductionTravel.placementQuote(placing));
         var policy=new Policy(actor,Set.of(actor),Set.of(source),Set.of(destination),Set.of(area),source,site,true,false,0,16);
         long walk=FabricProductionTravel.approach(start,source);
         return new Snapshot(PlanningModel.SCHEMA,world,root,1,context,new Owner(principal,actor,0,true,false,false,false),
                 new Goal(Mode.MAKE_NEW,axe,1,destination,policy),destination,0,budget,1000,0,List.of(),List.of(acquisition),recipes,facility,List.of(),
-                Set.of(Kind.PRODUCE,Kind.ACQUIRE,Kind.PLACE_TABLE),List.of(),true,false,0,new Cost(walk,0,6*walk));
+                Set.of(Kind.PRODUCE,Kind.ACQUIRE,Kind.PLACE_TABLE),List.of(),true,false,0,FabricProductionTravel.approachQuote(walk));
     }
     @Test void largeBirchGoalQuotesFourNativeGroupsWithoutChangingTheOriginalCounter() {
         var start=at(80,208,67);var source=at(68,208,72);var destination=at(76,208,70);

@@ -2,11 +2,15 @@ package dev.aivillages.fabric;
 
 import java.util.List;
 import dev.aivillages.core.kernel.Contracts.*;
+import dev.aivillages.core.kernel.production.planning.PlanningModel.Cost;
 
 /** Read-only geometric quotes. Actual native movement still debits the original Jobs allowance. */
 final class FabricProductionTravel {
     // A point within the unchanged 2.5-block interaction radius can occupy a cell at L1 distance at most five.
     private static final int INTERACTION_CELLS=5;
+    // Native work beyond walking, at least 1.5 times the worst step observed across J06 attempts 10 and 11.
+    // Log delivery keeps its quote: its worst observed step used 191 of the 222 ticks it was quoted.
+    private static final long TICKS_PER_BLOCK=6,RECIPE_WORK_TICKS=50,PLACEMENT_WORK_TICKS=50,ACQUISITION_WORK_TICKS=144;
     private FabricProductionTravel() { }
     private static long distance(ContainerRef a,ContainerRef b) {
         if(!a.dimension().equals(b.dimension()))throw new IllegalArgumentException("Planning travel dimension");
@@ -48,6 +52,11 @@ final class FabricProductionTravel {
         var table=point(facility);
         return Math.addExact(distance(source,sticks),distance(sticks,table))-distance(source,table);
     }
+    static Cost recipeQuote(long travel){return new Cost(travel,4,RECIPE_WORK_TICKS+TICKS_PER_BLOCK*travel);}
+    static Cost placementQuote(long travel){return new Cost(travel,3,PLACEMENT_WORK_TICKS+TICKS_PER_BLOCK*travel);}
+    // Include the final native deposit acknowledgement even when the harvest and pickup used most of the quote.
+    static Cost acquisitionQuote(long travel){return new Cost(travel,4,ACQUISITION_WORK_TICKS+TICKS_PER_BLOCK*travel);}
+    static Cost approachQuote(long walk){return new Cost(walk,0,TICKS_PER_BLOCK*walk);}
     /** Work-site quotes already reserve the interaction cells around the work site; charge only the walk beyond them. */
     static long approach(ContainerRef start,ContainerRef workSite) {
         return Math.max(0,distance(start,workSite)-INTERACTION_CELLS);

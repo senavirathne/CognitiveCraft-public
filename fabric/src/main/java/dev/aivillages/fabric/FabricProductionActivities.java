@@ -285,7 +285,7 @@ final class FabricProductionActivities {
                 travel=Math.addExact(travel,FabricProductionTravel.separateStickLeg(source,authorizedSources.getLast(),facility.reference()));
             RecipeProfile profile;
             try {
-                profile=world.describeChoice(new CapabilityId(id.name(),2),new Cost(travel,4,100+6*travel));
+                profile=world.describeChoice(new CapabilityId(id.name(),2),FabricProductionTravel.recipeQuote(travel));
             } catch(FabricConcreteRecipeChoices.Refused unsupported) {
                 if(unsupported.reason!=Outcomes.Reason.UNSUPPORTED_PRIMITIVE)throw unsupported;
                 // The installed recipe is outside this host's current native envelope.
@@ -319,7 +319,7 @@ final class FabricProductionActivities {
 
     private static Cost approach(boolean singleBatch,Villager actor,ContainerRef workSite) {
         long walk=singleBatch?0:FabricProductionTravel.approach(position(actor),workSite);
-        return new Cost(walk,0,6*walk);
+        return FabricProductionTravel.approachQuote(walk);
     }
 
     private boolean clearTableFloor(ActorRef worker,ContainerRef source,ContainerRef target,FacilityRef facility) {
@@ -406,7 +406,7 @@ final class FabricProductionActivities {
         return new Facility(reference,id!=null?Availability.PRESENT:free?Availability.ABSENT:Availability.UNKNOWN,
                 allowed(job.request(),Effect.CRAFT,cell),true,id==null?"":id,free,job.generation(),
                 pin(job,CraftingTablePlacement.ID,ActivityPayload.digest("crafting-table-placement:v1"),1),
-                new Cost(travel,3,100+6*travel));
+                FabricProductionTravel.placementQuote(travel));
     }
 
     private List<Acquisition> acquisition(Jobs.Job job) {
@@ -431,11 +431,9 @@ final class FabricProductionActivities {
         var item=oak>0?ResourceDelivery.OAK_LOG:ResourceDelivery.BIRCH_LOG;
         var staging=((ContainerValue)job.request().request().arguments().get("source")).value();
         long travel=FabricProductionTravel.acquisition(staging,staging,targets);
-        // Include the final native deposit acknowledgement even when the harvest
-        // and pickup used most of their shared tick quote.
         return List.of(new Acquisition("original-authorized-logs",area,defaultKey(item),Math.min(64,oak+birch),
                 Availability.PRESENT,true,true,pin(job,capability,ActivityPayload.digest(capability.toString()),1),
-                new Cost(travel,4,144+6*travel)));
+                FabricProductionTravel.acquisitionQuote(travel)));
     }
 
     private RecipeChoice.ItemKey defaultKey(ResourceDelivery.ItemIdentity item) {
