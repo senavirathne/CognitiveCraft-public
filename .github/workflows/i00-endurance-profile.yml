@@ -46,10 +46,10 @@ jobs:
           set -uo pipefail
           jar=$(sha256sum fabric/build/libs/ai-villages-0.1.0.jar | cut -d' ' -f1)
           python3 -m e2e.parallel_i00.endurance --root "$ROOT" --source "$GITHUB_SHA" --jar-sha256 "$jar" \
-            > endurance.log 2>&1 &
+            > "$RUNNER_TEMP/endurance.log" 2>&1 &
           driver=$!
           until [ "$(ls "$ROOT/activities" 2>/dev/null | wc -l)" -ge 120 ]; do
-            kill -0 "$driver" 2>/dev/null || { tail -40 endurance.log; exit 1; }
+            kill -0 "$driver" 2>/dev/null || { tail -40 "$RUNNER_TEMP/endurance.log"; exit 1; }
             sleep 10
           done
           server=$(docker ps --format '{{.Names}}' | grep -- '-minecraft-1$')
@@ -60,14 +60,14 @@ jobs:
           docker exec "$server" jcmd "$pid" Thread.print > "$ROOT/server/threads.txt" || true
           ls -la "$ROOT/server/profile.jfr"
           kill "$driver"; wait "$driver" || true
-          tail -5 endurance.log
+          tail -5 "$RUNNER_TEMP/endurance.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: i00-endurance-profile-${{ github.run_id }}
           if-no-files-found: warn
           path: |
-            endurance.log
+            ${{ runner.temp }}/endurance.log
             ${{ env.ROOT }}/server/profile.jfr
             ${{ env.ROOT }}/server/threads.txt
             ${{ env.ROOT }}/server/i00-endurance-ticks-*
