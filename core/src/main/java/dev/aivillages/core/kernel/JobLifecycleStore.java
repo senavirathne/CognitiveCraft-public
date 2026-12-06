@@ -37,6 +37,11 @@ public final class JobLifecycleStore {
     private record Written(Snapshot snapshot, Throwable error, long completedAt, long completedNanos) { }
     public record PublicationTiming(long revision,long durationNanos){}
     private final ArrayDeque<PublicationTiming> publicationTimings=new ArrayDeque<>();
+    /** The job instances of the last snapshot that passed validation; see validateSnapshot. */
+    private Set<Job> validatedJobs=Set.of();
+    private static Set<Job> identitySet(List<Job> jobs) {
+        Set<Job> result=Collections.newSetFromMap(new IdentityHashMap<>());result.addAll(jobs);return result;
+    }
     private long publicationStartedNanos;
     /** Bounded diagnostic durations only; these records grant no acknowledgement or effect authority. */
     public List<PublicationTiming> publicationTimings(){thread();return List.copyOf(publicationTimings);}
@@ -166,6 +171,7 @@ public final class JobLifecycleStore {
         this.clock = Objects.requireNonNull(clock); this.settings = Objects.requireNonNull(settings);
         this.readOnly = readOnly;
         validateSnapshot(initial, settings);
+        validatedJobs = identitySet(initial.jobs());
         if (!readOnly) {
             var rows = rows();
             boolean changed = false;
@@ -1643,7 +1649,10 @@ public final class JobLifecycleStore {
             }
             Snapshot next = new Snapshot(state.worldId(), Math.addExact(state.revision(), 1),
                     List.copyOf(rows.values()), allocations);
-            if(next.jobs().stream().anyMatch(j->j.activity()!=null))validateSnapshot(next,settings);
+            if(next.jobs().stream().anyMatch(j->j.activity()!=null)) {
+                validateSnapshot(next,settings,validatedJobs::contains);
+                validatedJobs=identitySet(next.jobs());
+            }
             if(history!=null)try{history.validateHot(next);}
             catch(IllegalArgumentException replay){return new Change(Code.REJECTED,null,Reason.REQUEST_INVALID,inspectedEdges);}
             if (!retentionGuard.test(next)) return new Change(Code.REJECTED, null, Reason.STORAGE_UNAVAILABLE, inspectedEdges);
@@ -1921,6 +1930,10 @@ public final class JobLifecycleStore {
     }
     /** Bounded load/import verification. No unknown field or graph becomes active by parsing alone. */
     public static void validateSnapshot(Snapshot snapshot, Settings settings) {
+        validateSnapshot(snapshot, settings, job -> false);
+    }
+    /** Jobs are immutable: an instance that already passed skips its job-local checks; cross-job invariants always run. */
+    static void validateSnapshot(Snapshot snapshot, Settings settings, java.util.function.Predicate<Job> alreadyValidated) {
         if (snapshot.jobs().size() > settings.total()
                 || snapshot.jobs().stream().filter(j -> !j.state().terminal()).count() > settings.active()
                 || snapshot.allocations().size() > settings.allocations()) throw new IllegalArgumentException("Job quota");
@@ -1959,7 +1972,8 @@ public final class JobLifecycleStore {
                     || job.attempts().stream().mapToInt(Attempt::receiptCount).sum() > settings.receipts()
                     || job.attempts().stream().anyMatch(a -> a.cancellationDeliveries() > settings.cancellationDeliveries()))
                 throw new IllegalArgumentException("Configured job bounds");
-            if(job.activity()!=null)job.activity().validate(job);
+            boolean fresh=!alreadyValidated.test(job);
+            if(fresh && job.activity()!=null)job.activity().validate(job);
             if(job.assistance()!=null && (job.activity()==null || job.activity().production()==null || job.parent()!=null
                     || !AssistanceRuntimeAdapter.current(job,job.assistance())
                     || job.assistance().waiting() && !job.state().terminal()
@@ -1989,14 +2003,13 @@ public final class JobLifecycleStore {
                 if(p.method()!=null&&!p.method().capability().equals(job.request().request().capability()))throw new IllegalArgumentException("Prepared method capability");
                 for(var m:p.materials())if(!job.dependencies().contains(m.producer()) || m.quantity()>ResourceComposition.inputQuantity(job.request().request(),m.item()))throw new IllegalArgumentException("Prepared material");
             }
-            var syntax = RequestValidator.validate(job.request().request(), job.origin(), job.request().observation(),
+            if (fresh && !(RequestValidator.validate(job.request().request(), job.origin(), job.request().observation(),
                     LogisticsInvocation.catalog(PlanningGoals.catalog()),
                     new RequestEnvironment() {
                         public boolean enrolled(ActorRef actor, TrustedContext caller) { return true; }
                         public boolean loaded(Cuboid source, ObservationRef observation) { return true; }
                         public boolean available(ContainerRef target, ObservationRef observation) { return true; }
-                    });
-            if (!(syntax instanceof RequestValidator.Accepted)) throw new IllegalArgumentException("Malformed job bindings");
+                    }) instanceof RequestValidator.Accepted)) throw new IllegalArgumentException("Malformed job bindings");
             validateGraphLoad(job.id(), rows, new HashSet<>(), 0, settings.depth(), new int[]{0}, settings.edges());
             for (UUID child : job.children())
                 if (!job.dependencies().contains(child) || !job.id().equals(rows.get(child).parent())

@@ -247,6 +247,14 @@ final class ActivityRuntimeTest {
             var f=new Fixture();assertFalse(f.runtime.create(UUID.randomUUID(),new CapabilityRequest(new CapabilityId("fixture:four-planks",1),Map.of()),f.s.owner,observation(),limits(11_000),2).accepted());
         }
     }
+    @Test void aPublicationRevalidatesOnlyJobInstancesItHasNotValidatedBefore(){
+        var f=new Fixture();f.prepare("one");f.finish();var j=f.job();var p=j.activity();
+        var erased=new ActivityPayload(p.mode(),p.policy(),p.plannedSteps(),null,p.steps(),List.of(),p.blocker());
+        var changed=new Job(j.id(),j.submissionId(),j.revision(),j.request(),null,List.of(),List.of(),j.state(),j.reason(),j.cancellationOutcome(),j.allowance(),j.usage(),j.generation(),j.attempts(),j.events(),null,erased);
+        var snapshot=new Snapshot(f.s.world,1,List.of(changed),List.of());
+        assertThrows(IllegalArgumentException.class,()->JobLifecycleStore.validateSnapshot(snapshot,Settings.defaults(),job->false));
+        assertDoesNotThrow(()->JobLifecycleStore.validateSnapshot(snapshot,Settings.defaults(),job->job==changed));
+    }
     @Test void removingOrChangingVerifiedHistoryIsRejectedBySnapshotImport(){
         var f=new Fixture();f.prepare("one");f.finish();var j=f.job();var p=j.activity();
         var erased=new ActivityPayload(p.mode(),p.policy(),p.plannedSteps(),null,p.steps(),List.of(),p.blocker());

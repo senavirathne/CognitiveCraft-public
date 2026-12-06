@@ -95,6 +95,9 @@ J06_OWNER_AMENDMENT = {
     # J06 tick-cost refinement (user-approved): a stored skill version is assessed once per catalog and runtime revision.
     "core/src/main/java/dev/aivillages/core/kernel/VersionedSkillRepository.java",
     "core/src/test/java/dev/aivillages/core/kernel/ArtifactCompatibilityTest.java",
+    # A job publication skips the job-local checks of job instances that already passed validation.
+    "core/src/main/java/dev/aivillages/core/kernel/JobLifecycleStore.java",
+    "core/src/test/java/dev/aivillages/core/kernel/ActivityRuntimeTest.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
