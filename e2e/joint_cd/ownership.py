@@ -148,6 +148,8 @@ J06_OWNER_AMENDMENT = {
     "fabric/src/main/java/dev/aivillages/fabric/TickStallWatch.java",
     "fabric/src/main/java/dev/aivillages/fabric/TickWatchdog.java",
     "fabric/src/test/java/dev/aivillages/fabric/TickStallWatchTest.java",
+    # Class 6: storage admission waits out world opening within a window instead of a retry count.
+    "fabric/src/main/java/dev/aivillages/fabric/storage/StorageRegistration.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

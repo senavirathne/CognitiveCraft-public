@@ -91,6 +91,7 @@ public final class StorageRegistration implements AutoCloseable {
         if (!enabled) return null;
         return StorageMetadataStore.openRetained(directory, world, !exists, (bytes, records) -> admitted(
                 () -> retention.assessReplacement(OWNER_ID, CATEGORY, new WorldRetentionManager.Amount(bytes, records)).status(),
+                System::nanoTime,
                 () -> { try { Thread.sleep(50); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); } }))
                 .thenApply(store -> {
             opened.set(store);
@@ -98,14 +99,21 @@ public final class StorageRegistration implements AutoCloseable {
         });
     }
 
-    /** World opening publishes other owners concurrently; an invalidated scan is retried a bounded number of times. */
-    static boolean admitted(java.util.function.Supplier<WorldRetentionManager.Capacity> assess, Runnable pause) {
-        for (int attempt = 0; attempt < 5; attempt++) {
+    static final long ADMISSION_WINDOW_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+
+    /**
+     * World opening publishes other owners concurrently, which invalidates a scan. An invalidated scan is
+     * retried until the window ends, so a slow opening is waited for; a reached limit is final.
+     */
+    static boolean admitted(java.util.function.Supplier<WorldRetentionManager.Capacity> assess,
+            java.util.function.LongSupplier nanoTime, Runnable pause) {
+        long deadline = nanoTime.getAsLong() + ADMISSION_WINDOW_NANOS;
+        while (true) {
             var status = assess.get();
             if (status != WorldRetentionManager.Capacity.STORAGE_UNAVAILABLE) return status == WorldRetentionManager.Capacity.AVAILABLE;
+            if (nanoTime.getAsLong() >= deadline) return false;
             pause.run();
         }
-        return false;
     }
 
     public enum Type { CHEST, BARREL, ANY }
