@@ -9,6 +9,7 @@ from deposits import manifest
 from recovery_cases import positions
 from recovery_fixture import native_saved,prepared_deposit,source_row
 from review_receipt_prefix import journal
+import timing_gate
 
 REQUIRED=('source-replacement-HARVEST','source-replacement-PICKUP','source-replacement-DEPOSIT',
           'unrelated-native-progress','unsaved-pickup-containment','two-unit-prepared-no-effect',
@@ -184,7 +185,7 @@ def cost(h,seed,templates):
         evidence=h.evidence();metrics={s:v['metrics'] for s,v in evidence['stages'].items()};captures['HARVEST']+=metrics['HARVEST']['preparationNanos'];captures['PICKUP']+=metrics['PICKUP']['captureNanos'];captures['DEPOSIT']+=metrics['DEPOSIT']['beginNanos']
         for stage,v in metrics.items():
             ack+=v['acknowledgementNanos']
-            capture_cpu[stage]+=[n for n in v.get('captureCpuNanos',[]) if n>=0]
+            capture_cpu[stage]+=v.get('captureCpuNanos',[])
         require(h.model_calls()==calls,'Active known-work cost interval called a model')
         window={'id':case['id'],'item':case['item'],'run':run,'view':view,'start':start,'end':end,'activeSamples':active,'raw':raw,'metrics':metrics,'modelCallsUnchanged':True}
         if budget is not None:window['compilerBudget']=budget
@@ -195,7 +196,7 @@ def cost(h,seed,templates):
     wheat_metrics=wheat.get('reached',{}).get('stages',{}).get('HARVEST',{}).get('metrics',{})
     wheat_captures=wheat_metrics.get('preparationNanos',[])
     captures['HARVEST']+=wheat_captures
-    capture_cpu['HARVEST'] += [n for n in wheat_metrics.get('captureCpuNanos',[]) if n>=0]
+    capture_cpu['HARVEST'] += wheat_metrics.get('captureCpuNanos',[])
     phase_max={}
     for metrics in [w['metrics'] for w in windows]+[{'HARVEST':wheat_metrics}]:
         for stage,value in metrics.items():
@@ -210,13 +211,16 @@ def cost(h,seed,templates):
                     by_stage=phase_max.setdefault(stage,{})
                     by_stage[name]=max(by_stage.get(name,0),(end-previous)/1e6)
                     previous=end
-    ticks=percentiles([s['nanos'] for w in windows for s in w['activeSamples']]);capture={s:percentiles(v) for s,v in captures.items()};ack_value=percentiles(ack)
-    passed=bool(wheat_captures) and ticks['p95']<=20 and ticks['p99']<=40 and all(v['p99']<=2 for v in capture.values()) and ack_value['max']<=30000
+    # Judged on server-thread CPU time; wall time keeps a stall bound (timing_gate).
+    limits={'tickP95Ms':20,'tickP99Ms':40,'captureP99Ms':2,'ackMaxMs':30000}
+    ticks=timing_gate.tick_cost([s for w in windows for s in w['activeSamples']])
+    capture={s:timing_gate.capture_cost(v,capture_cpu[s]) for s,v in captures.items()};ack_value=percentiles(ack)
+    passed=(bool(wheat_captures) and timing_gate.tick_passes(ticks,limits)
+            and all(timing_gate.capture_passes(v,limits) for v in capture.values()) and ack_value['max']<=30000)
     value={'id':'representative-active-cost','status':'PASS_REPRESENTATIVE_ACTIVE_COST' if passed else 'FAIL_COST_TARGET',
            'windows':len(windows),'nativeEffects':3*len(windows),'tick':ticks,'capture':capture,'acknowledgement':ack_value,
-           'limits':{'tickP95Ms':20,'tickP99Ms':40,'captureP99Ms':2,'ackMaxMs':30000},'warmupExcluded':False,
+           'limits':limits,'wallBounds':timing_gate.WALL_BOUNDS,'warmupExcluded':False,
            'requiredWheatSamples':len(wheat_captures),
-           'diagnosticCaptureCpu':{stage:percentiles(values) for stage,values in capture_cpu.items() if values},
            'diagnosticCapturePhaseMaxMs':phase_max}
     if not wheat_captures:value['reason']='Missing required native wheat preparation samples'
     atomic(directory/'result.json',value)

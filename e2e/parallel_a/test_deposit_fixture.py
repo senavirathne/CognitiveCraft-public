@@ -35,10 +35,11 @@ class SyntheticPressureTest(unittest.TestCase):
 
 class ActualPreparationWindowTest(unittest.TestCase):
     def records(self):
-        return [{'id':name,'process':'process-'+str(n),'metrics':{'beginNanos':[1000+n]}} for n,name in enumerate(PREPARATION_COHORTS)]
+        return [{'id':name,'process':'process-'+str(n),'metrics':{'beginNanos':[1000+n],'captureCpuNanos':[900+n]}} for n,name in enumerate(PREPARATION_COHORTS)]
     def test_all_nine_actual_requests_preserve_every_original_raw_measurement(self):
         records=self.records();before=copy.deepcopy(records);samples=preparation_window(records)
         self.assertEqual(list(range(1000,1009)),[s['nanos'] for s in samples]);self.assertEqual(before,records)
+        self.assertEqual(list(range(900,909)),[s['cpuNanos'] for s in samples])
     def test_missing_cohort_or_reused_process_cannot_qualify_the_window(self):
         records=self.records()
         with self.assertRaises(ValueError):preparation_window(records[:-1])
@@ -47,6 +48,10 @@ class ActualPreparationWindowTest(unittest.TestCase):
     def test_no_cherry_picking_or_missing_zero_duration_capture(self):
         for invalid in ([],[1000,2000],[0],[-1],[True]):
             records=self.records();records[-1]['metrics']['beginNanos']=invalid
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):preparation_window(records)
+    def test_a_preparation_without_its_cpu_time_cannot_qualify_the_window(self):
+        for invalid in ([],[1,2],[-1],[True]):
+            records=self.records();records[-1]['metrics']['captureCpuNanos']=invalid
             with self.subTest(invalid=invalid),self.assertRaises(ValueError):preparation_window(records)
 
 if __name__=='__main__':unittest.main()

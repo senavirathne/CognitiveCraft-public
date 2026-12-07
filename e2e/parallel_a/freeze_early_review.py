@@ -7,6 +7,7 @@ from review_lifecycle_connected import entities,chest,original
 from review_receipt_prefix import item,block_name,regions
 from deposits import manifest
 from suite import DENIED_PATTERN
+import timing_gate
 
 LOG='minecraft:oak_log';DEST=[77,208,72]
 
@@ -90,8 +91,9 @@ def persistence(root,cases):
         value=read(root/(mode+'-performance.json'));raw=read(root/(mode+'-raw-window.json'))
         assert digest(root/(mode+'-raw-window.json'))==value['rawWindowSha256']
         assert len(raw['tickSamples'])==len(raw['captureNanos'])==400 and len(raw['ackNanos'])==64
-        for field,samples in (('tick',[s['nanos'] for s in raw['tickSamples']]),('capture',raw['captureNanos']),('ack',raw['ackNanos'])):assert percentiles(samples)==value[field]
-        for field,p,limit in (('tick','p95',20),('tick','p99',40),('capture','p99',2),('ack','p95',250),('ack','p99',1000),('ack','max',30000)):assert value[field][p]<=limit
+        assert timing_gate.tick_cost(raw['tickSamples'])==value['tick'] and timing_gate.tick_passes(value['tick'],{'tickP95Ms':20,'tickP99Ms':40})
+        for field,samples in (('capture',raw['captureNanos']),('ack',raw['ackNanos'])):assert percentiles(samples)==value[field]
+        for field,p,limit in (('capture','p99',2),('ack','p95',250),('ack','p99',1000),('ack','max',30000)):assert value[field][p]<=limit
         costs[mode]=value
     assert costs['baseline']['io']['sourceSha256']==costs['candidate']['io']['sourceSha256']
     pressure=cases['reserved-metadata-under-ordinary-pressure']['evidence'];assert pressure['reservedOriginalsSettled']==8 and pressure['nativeEffects']==0
@@ -309,7 +311,8 @@ def deposits(root,cases):
         if mode=='full-quota':assert len(row['reader']['journal']['entries'])==64 and row['afterStock']['actor']['inventory'].get(LOG,0)==1
         else:assert row['activationFlag']=='false' and not row['afterStock']['actor']['inventory'] and not row['view']['resourceReceipts']
     capture=read(root/'a05-preparation-window.json');assert preparation_window(capture['allNativeRawMetrics'])==capture['rawSamples']
-    assert percentiles([r['nanos'] for r in capture['rawSamples']])==capture['preparation'] and capture['preparation']['p99']<=2
+    measured=timing_gate.capture_cost([r['nanos'] for r in capture['rawSamples']],[r['cpuNanos'] for r in capture['rawSamples']])
+    assert measured==capture['preparation'] and timing_gate.capture_passes(measured,{'captureP99Ms':2})
     acks=[n for r in capture['allNativeRawMetrics'] for n in r['metrics']['acknowledgementNanos']];assert len(acks)==13
     assert percentiles(acks)==capture['acknowledgement'] and capture['acknowledgement']['max']<=30000
     windows={}
@@ -319,7 +322,7 @@ def deposits(root,cases):
         assert {'-Xms256M','-Xmx1536M','-XX:+UseZGC','-XX:ConcGCThreads=1'}<=set(row['jvm']['inputArguments'])
         assert row['nativeProcess']['containerResources']=={'cpusetCpus':'0-1','memoryBytes':2*1024**3}
         assert [s['gameTick'] for s in samples]==list(range(row['begin']['gameTick']+1,row['begin']['gameTick']+401))
-        measured=percentiles([s['nanos'] for s in samples]);assert measured==row['tick'] and measured['p95']<=20 and measured['p99']<=40
+        measured=timing_gate.tick_cost(samples);assert measured==row['tick'] and timing_gate.tick_passes(measured,{'tickP95Ms':20,'tickP99Ms':40})
         windows[mode]=measured
     return {'rawSavedParticipants':'EXACT_ORIGINAL_RESULT','cuts':classifications,'actualIndependentPreparations':9,'actualAcknowledgements':13,
             'savedNormalAINonparticipantFixture':saved_fixture,

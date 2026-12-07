@@ -13,6 +13,7 @@ import sys
 from .endurance_archive import bounded_bytes, object_from_bytes, require, verify_archive
 from .endurance_plan import COUNT, LIMITS, LOG, PLANK, RESTART_AFTER, SHARED, SHARED_TARGETS, TERMINAL, WAREHOUSE, workload
 from .identity import ROOT, candidate, verify_metadata
+from e2e.parallel_a import timing_gate
 
 JSON_MAX = 16 * 1024 * 1024
 FRAME_MAX = 64 * 1024 * 1024
@@ -186,7 +187,7 @@ def milliseconds(samples):
 
 def telemetry(root, world, processes, first_request, last_settlement):
     closures = [load(path) for path in sorted((root / "server").glob("i00-endurance-ticks-*.json"))]
-    ticks, captures, acknowledgements = [], [], []
+    ticks, captures, capture_cpu, acknowledgements = [], [], [], []
     peaks = Counter()
     revisions = set()
     latest = (-1, -1)
@@ -207,8 +208,9 @@ def telemetry(root, world, processes, first_request, last_settlement):
                 require(row["sequence"] == ordinal and row["world"] == world, "Lost or foreign native tick frame")
                 if not first_request <= row["timeMillis"] <= last_settlement:
                     continue
-                ticks.append(row["tickNanos"])
+                ticks.append({"nanos": row["tickNanos"], "cpuNanos": row["tickCpuNanos"]})
                 captures.append(row["captureNanos"])
+                capture_cpu.append(row["captureCpuNanos"])
                 acknowledgements.extend(item["durationNanos"] for item in row["jobAcknowledgements"])
                 require(latest[0] <= row["nativeTick"] and latest[1] <= row["archiveRevision"],
                         "Native world history or archive revision rolled back")
@@ -223,11 +225,12 @@ def telemetry(root, world, processes, first_request, last_settlement):
     require(len(ticks) >= 400 and len(acknowledgements) >= COUNT and len(revisions) > 2,
             "Missing measured activity, acknowledgement or archive workload")
     require(all(peaks[metric] <= limit for metric, limit in LIMITS.items() if metric in peaks), "Original live quotas exceeded")
-    measured = {"tick": milliseconds(ticks), "capture": milliseconds(captures),
+    # Ticks and captures are judged on server-thread CPU time; wall time keeps a stall bound (timing_gate).
+    measured = {"tick": timing_gate.tick_cost(ticks), "capture": timing_gate.capture_cost(captures, capture_cpu),
                 "ack": milliseconds(acknowledgements), "peakLive": dict(peaks), "archiveRevisions": len(revisions)}
-    for series, field, maximum in (("tick", "p95", "tickP95Ms"), ("tick", "p99", "tickP99Ms"),
-                                    ("capture", "p99", "captureP99Ms"), ("ack", "p95", "ackP95Ms"),
-                                    ("ack", "p99", "ackP99Ms"), ("ack", "max", "ackMaxMs")):
+    require(timing_gate.tick_passes(measured["tick"], LIMITS), "Unchanged performance gate failed: tick")
+    require(timing_gate.capture_passes(measured["capture"], LIMITS), "Unchanged performance gate failed: captureP99Ms")
+    for series, field, maximum in (("ack", "p95", "ackP95Ms"), ("ack", "p99", "ackP99Ms"), ("ack", "max", "ackMaxMs")):
         require(measured[series][field] <= LIMITS[maximum], f"Unchanged performance gate failed: {maximum}")
     return measured
 

@@ -17,15 +17,16 @@ public final class RuntimeAObserver implements ModInitializer {
     private final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor(r -> {
         var t = new Thread(r,"runtime-a-measurement-writer"); t.setDaemon(true); return t;
     });
-    private long start, tick;
+    private static final java.lang.management.ThreadMXBean CPU=java.lang.management.ManagementFactory.getThreadMXBean();
+    private long start, startCpu, tick;
     private volatile Map<String,Object> activitySnapshot;
     private volatile List<UUID> watchedRoots=List.of();
     public void onInitialize() {
-        ServerTickEvents.START_SERVER_TICK.register(s -> start = System.nanoTime());
+        ServerTickEvents.START_SERVER_TICK.register(s -> {start = System.nanoTime();startCpu = CPU.getCurrentThreadCpuTime();});
         ServerTickEvents.END_SERVER_TICK.register(s -> {
-            long elapsed = System.nanoTime() - start;
+            long elapsed = System.nanoTime() - start, cpu = CPU.getCurrentThreadCpuTime() - startCpu;
             synchronized(samples) { if(samples.size() < 20000) samples.add(Map.of(
-                    "tick", ++tick, "time", System.currentTimeMillis(), "nanos", elapsed)); }
+                    "tick", ++tick, "time", System.currentTimeMillis(), "nanos", elapsed, "cpuNanos", cpu)); }
             if (tick % 5 == 0 && "true".equalsIgnoreCase(System.getenv("COGNITIVECRAFT_ACTIVITY_VIEW"))) {
                 try {
                     var kernel = AiVillages.kernel();
@@ -61,7 +62,7 @@ public final class RuntimeAObserver implements ModInitializer {
             List<Map<String,Long>> copy;
             synchronized(samples) { copy = List.copyOf(samples); }
             var body = Map.of("schema",1,"pid",ProcessHandle.current().pid(),"samples",copy,
-                    "metric","START_SERVER_TICK to END_SERVER_TICK; excludes tick sleep; test observer overhead included");
+                    "metric","START_SERVER_TICK to END_SERVER_TICK; excludes tick sleep; test observer overhead included; cpuNanos is server-thread CPU time");
             Files.createDirectories(target.getParent());
             var temp = target.resolveSibling(target.getFileName()+".next");
             Files.writeString(temp,JSON.toJson(body));

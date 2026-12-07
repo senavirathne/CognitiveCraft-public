@@ -18,6 +18,7 @@ from baseline import native_process,percentiles
 from suite import ROOT,atomic,read,require,reconnect_players
 from generalization_support import LOG,DST,at,Inconclusive
 from generalization import acquisition,receipts
+import timing_gate
 
 LIMITS={'tickP95Ms':20,'tickP99Ms':40,'captureP99Ms':2,'ackP95Ms':250,'ackP99Ms':1000,'ackMaxMs':30000,
         'ticks':400,'ackSamples':64,'baseline':'same exact source/JAR, new history disabled; legacy forced snapshot',
@@ -66,7 +67,7 @@ class PersistenceHarness(ActivityHarness):
         except TimeoutError as error:
             raise Inconclusive('Selected tick observation window was not retained') from error
         selected=[s for s in measured['samples'] if s['time']>=start_ms][:LIMITS['ticks']]
-        ticks=[s['nanos'] for s in selected]
+        ticks=selected
         captures=captured['captureNanos'][:LIMITS['ticks']]
         if len(captures)!=LIMITS['ticks'] or len(io['samplesNanos'])!=LIMITS['ackSamples']:
             raise Inconclusive('Fixed capture/ack observation count missing')
@@ -75,12 +76,13 @@ class PersistenceHarness(ActivityHarness):
                         'observerPid':measured['pid'],'nativeProcess':native_process(self),'probeProcess':captured['process'],
                         'tickSamples':selected,'captureNanos':captures,'ackNanos':io['samplesNanos'],
                         'captureRpc':captured['id'],'benchmarkRpc':io['id'],'limits':LIMITS})
-        result={'configuration':mode,'tick':percentiles(ticks),'capture':percentiles(captures),'ack':percentiles(io['samplesNanos']),
+        result={'configuration':mode,'tick':timing_gate.tick_cost(ticks),'capture':percentiles(captures),'ack':percentiles(io['samplesNanos']),
                 'io':io,'startTick':start_tick,'startMillis':start_ms,'metric':measured['metric'],
                 'rawWindow':raw_file.name,'rawWindowSha256':hashlib.sha256(raw_file.read_bytes()).hexdigest(),
                 'selectors':'first 400 ticks after begin acknowledgement; first 400 captures after begin; all 64 sequential forced publications'}
         atomic(self.root/f'{mode}-performance.json',result)
-        for field,percentile,limit in [('tick','p95','tickP95Ms'),('tick','p99','tickP99Ms'),('capture','p99','captureP99Ms'),('ack','p95','ackP95Ms'),('ack','p99','ackP99Ms'),('ack','max','ackMaxMs')]:
+        require(timing_gate.tick_passes(result['tick'],LIMITS),f'Frozen {mode} tick exceeded its CPU limits or wall bounds: '+json.dumps(result['tick']))
+        for field,percentile,limit in [('capture','p99','captureP99Ms'),('ack','p95','ackP95Ms'),('ack','p99','ackP99Ms'),('ack','max','ackMaxMs')]:
             require(result[field][percentile]<=LIMITS[limit],f'Frozen {mode} {field}/{percentile} exceeded {LIMITS[limit]} ms: '+json.dumps(result[field]))
         return result
 

@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 /** Test-only measurement. The production runtime cannot read observer output. */
 public final class RuntimeI00EnduranceMeter implements ModInitializer {
     private record Sample(long sequence, long nativeTick, long timeMillis, UUID world, long tickNanos, long captureNanos,
+                          long tickCpuNanos, long captureCpuNanos,
                           int hotJobs, int activeJobs, int hotLeases, int activeLeases, long archiveRevision,
                           long jobHotBytes, long leaseHotBytes, long archiveBytes, int archiveSegments,
                           List<PublicationTiming> jobAcknowledgements) { }
@@ -28,16 +29,20 @@ public final class RuntimeI00EnduranceMeter implements ModInitializer {
     private final ArrayBlockingQueue<Sample> samples = new ArrayBlockingQueue<>(512);
     private volatile boolean stopping;
     private volatile String failure;
-    private long observed, dropped, tickStart, lastAcknowledgedRevision = -1;
+    private static final java.lang.management.ThreadMXBean CPU = java.lang.management.ManagementFactory.getThreadMXBean();
+    private long observed, dropped, tickStart, tickStartCpu, lastAcknowledgedRevision = -1;
 
     @Override
     public void onInitialize() {
         if (!"true".equals(System.getenv("COGNITIVECRAFT_I00_ENDURANCE_OBSERVER"))) return;
         Path directory = Path.of(System.getenv("COGNITIVECRAFT_E2E_DIR"), "server");
         Thread writer = Thread.ofPlatform().name("i00-endurance-meter").daemon().start(() -> write(directory));
-        ServerTickEvents.START_SERVER_TICK.register(server -> tickStart = System.nanoTime());
+        ServerTickEvents.START_SERVER_TICK.register(server -> {
+            tickStart = System.nanoTime();
+            tickStartCpu = CPU.getCurrentThreadCpuTime();
+        });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            long startCapture = System.nanoTime();
+            long startCapture = System.nanoTime(), startCaptureCpu = CPU.getCurrentThreadCpuTime();
             var kernel = AiVillages.kernel();
             if (kernel == null || tickStart == 0) return;
             try {
@@ -49,9 +54,10 @@ public final class RuntimeI00EnduranceMeter implements ModInitializer {
                 var acknowledgements = kernel.jobLifecycleOwner().publicationTimings().stream()
                         .filter(value -> value.revision() > lastAcknowledgedRevision).toList();
                 if (!acknowledgements.isEmpty()) lastAcknowledgedRevision = acknowledgements.getLast().revision();
-                long captured = System.nanoTime() - startCapture;
+                long captured = System.nanoTime() - startCapture, capturedCpu = CPU.getCurrentThreadCpuTime() - startCaptureCpu;
                 var sample = new Sample(++observed, server.overworld().getGameTime(), System.currentTimeMillis(),
-                        view.jobs().worldId(), startCapture - tickStart, captured, jobs.hot(), jobs.active(),
+                        view.jobs().worldId(), startCapture - tickStart, captured,
+                        startCaptureCpu - tickStartCpu, capturedCpu, jobs.hot(), jobs.active(),
                         leases.hot(), leases.active(), storage.manifest().revision(), jobs.hotBytes(), leases.hotBytes(),
                         leases.archiveBytes(), storage.manifest().segments().size(), acknowledgements);
                 if (!samples.offer(sample)) dropped++;

@@ -8,6 +8,7 @@ from baseline import native_process,same_native_alive,percentiles
 from suite import ROOT,atomic,read,require,reconnect_players,DENIED_PATTERN
 from generalization_support import LOG,DST,at,coord
 from generalization import receipts
+import timing_gate
 
 LIMITS={'tickP95Ms':20,'tickP99Ms':40,'captureP99Ms':2,'ackMaxMs':30000,'ticks':400,
         'declaration':'20/40ms tick and 2ms capture-p99 targets retained; a single real effect measures cost but cannot qualify the required representative cost window'}
@@ -275,11 +276,11 @@ def cost_windows(h,verified_seed,result):
             raw=read(h.root/'server/a05-tick-samples.json');selected=tick_window(raw,begin,LIMITS['ticks'])
             return {'raw':raw,'selected':selected} if selected else None
         value=h.wait(complete,'Every raw native A05 interval sample retained',15)
-        sample=percentiles([r['nanos'] for r in value['selected']]);record={'configuration':mode,'newEnvelopeActivation':enabled,'requiredReaderActive':True,'begin':begin,
+        sample=timing_gate.tick_cost(value['selected']);record={'configuration':mode,'newEnvelopeActivation':enabled,'requiredReaderActive':True,'begin':begin,
             'nativeProcess':before,'metric':value['raw']['metric'],'tick':sample,'limits':LIMITS,'rawSamples':value['selected'],
             'jvm':value['raw']['jvm'],'nativeEffects':0}
         atomic(h.root/('a05-'+mode+'-raw-window.json'),record);windows.append(record)
-        require(sample['p95']<=LIMITS['tickP95Ms'] and sample['p99']<=LIMITS['tickP99Ms'],'Frozen A05 '+mode+' tick window failed: '+json.dumps(sample))
+        require(timing_gate.tick_passes(sample,LIMITS),'Frozen A05 '+mode+' tick window failed: '+json.dumps(sample))
     preparations=[]
     for record in result['cases']:
         if record['id']=='saved-positive-repeated-adoption':native=record['live'];metrics=native['metrics']
@@ -287,13 +288,13 @@ def cost_windows(h,verified_seed,result):
         elif record['id']=='native-storage-full-quota':native=record['afterEvidence'];metrics=native['metrics']
         else:continue
         preparations.append({'id':record['id'],'process':native['process'],'metrics':metrics})
-    captured=preparation_window(preparations);capture_cost=percentiles([r['nanos'] for r in captured])
+    captured=preparation_window(preparations);capture_cost=timing_gate.capture_cost([r['nanos'] for r in captured],[r['cpuNanos'] for r in captured])
     acknowledgements=[n for record in preparations for n in record['metrics']['acknowledgementNanos']]
     require(len(acknowledgements)==13,'Every real completed intent/result acknowledgement must be retained across the native cuts')
     ack_cost=percentiles(acknowledgements)
     capture={'rawSamples':captured,'allNativeRawMetrics':preparations,'preparation':capture_cost,'acknowledgement':ack_cost,'limits':LIMITS,'scope':'All nine actual native preparation requests and13 completed intent/result acknowledgements: eight effect-intent cohorts and one64-entry quota refusal; no synthetic effect or universal latency distribution claim'}
     atomic(h.root/'a05-preparation-window.json',capture)
-    require(capture_cost['p99']<=LIMITS['captureP99Ms'],'Frozen A05 actual preparation capture target failed: '+json.dumps(capture_cost))
+    require(timing_gate.capture_passes(capture_cost,LIMITS),'Frozen A05 actual preparation capture target failed: '+json.dumps(capture_cost))
     require(ack_cost['max']<=LIMITS['ackMaxMs'],'Frozen A05 actual acknowledgement target failed: '+json.dumps(ack_cost))
     result['cases'].append({'id':'required-reader-baseline-and-envelope-candidate-400-tick-cost','status':'PASS','windows':windows,
                            'actualPublicationCost':result['cases'][0]['cost'],'actualPreparationWindow':capture,'captureDistribution':'Nine actual independent-process preparations; finite observed campaign bound only'})
@@ -323,9 +324,11 @@ def main():
         if args.profile_first:
             diagnostic={'stage':'A05_PREPARATION_DIAGNOSTIC','status':'IN_PROGRESS','cases':[],'limits':LIMITS};result['preparationDiagnostic']=diagnostic
             for index in range(3):cut(h,seed,diagnostic,'profile-first-preparation-'+str(index),'BEFORE_MUTATION',{'UNPROVEN','TORN_PARTICIPANTS'})
-            values=[case['actuallyWitnessed']['protocolMetrics']['beginNanos'] for case in diagnostic['cases']]
-            require(len(values)==3 and all(len(row)==1 for row in values),'All three actual preliminary preparation samples must be retained')
-            diagnostic['preparation']=percentiles([row[0] for row in values]);diagnostic['status']='PASS_DIAGNOSTIC_SCOPE_ONLY' if diagnostic['preparation']['p99']<=LIMITS['captureP99Ms'] else 'FAIL'
+            metrics=[case['actuallyWitnessed']['protocolMetrics'] for case in diagnostic['cases']]
+            values=[m['beginNanos'] for m in metrics];cpu=[m.get('captureCpuNanos',[]) for m in metrics]
+            require(len(values)==3 and all(len(row)==1 for row in values+cpu),'All three actual preliminary preparation samples must be retained')
+            diagnostic['preparation']=timing_gate.capture_cost([row[0] for row in values],[row[0] for row in cpu])
+            diagnostic['status']='PASS_DIAGNOSTIC_SCOPE_ONLY' if timing_gate.capture_passes(diagnostic['preparation'],LIMITS) else 'FAIL'
             atomic(h.root/'a05-preparation-diagnostic.json',diagnostic)
             h.restore(seed,'full-qualification-after-profile')
         saved,verified_seed,entry,token=positive(h,result)

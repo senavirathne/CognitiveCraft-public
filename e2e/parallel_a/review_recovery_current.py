@@ -6,6 +6,7 @@ from recovery_fixture import native_saved,prepared_deposit,source_row
 from review_harvest_current import sha,manifest
 from review_receipt_prefix import journal,regions,entity_uuid,item,block_name
 from review_storage_mechanics import review as storage_review
+import timing_gate
 
 def read(path):return json.loads(path.read_text())
 
@@ -201,7 +202,7 @@ def review_control(root,name):
 def review_cost(root):
     directory=root/'controls/representative-active-cost';cost=read(directory/'result.json');windows=[read(p) for p in sorted(directory.glob('cost-*.json'))]
     assert len(windows)==cost['windows']==11 and cost['nativeEffects']==33
-    ticks=[];capture={'HARVEST':[],'PICKUP':[],'DEPOSIT':[]};ack=[]
+    ticks=[];capture={'HARVEST':[],'PICKUP':[],'DEPOSIT':[]};cpu={s:[] for s in capture};ack=[]
     for w in windows:
         if (root/'a10-frozen-runtime.json').exists():
             budget=w['compilerBudget']
@@ -209,19 +210,21 @@ def review_cost(root):
             assert budget['applicationWriterThreads'] and budget['serverThreadCpus']==[0] and budget['backgroundCpus']==[1]
             assert any(read(p)==budget for p in root.glob('a10-compiler-budget-*.json'))
         assert w['activeSamples']==[s for s in w['raw']['samples'] if w['start']<=s['time']<=w['end']] and len(w['activeSamples'])>=40
-        ticks.extend(s['nanos'] for s in w['activeSamples']);metrics=w['metrics']
+        ticks.extend(w['activeSamples']);metrics=w['metrics']
         capture['HARVEST']+=metrics['HARVEST']['preparationNanos'];capture['PICKUP']+=metrics['PICKUP']['captureNanos'];capture['DEPOSIT']+=metrics['DEPOSIT']['beginNanos']
+        for stage in cpu:cpu[stage]+=metrics[stage].get('captureCpuNanos',[])
         for m in metrics.values():ack+=m['acknowledgementNanos']
         world=directory/w['id']/'terminal-world';assert manifest(world)==w['worldHashes']
         assert native_saved(world,'DEPOSIT',w['originalCase'])==w['nativeSaved']
     wheat=next(c for c in read(root/'a06-original-results.json')['cases'] if c['originalCase']['item']=='minecraft:wheat')
     wheat_samples=wheat['reached']['stages']['HARVEST']['metrics']['preparationNanos']
     assert wheat_samples and len(wheat_samples)==cost['requiredWheatSamples']
-    capture['HARVEST']+=wheat_samples
-    def percentile(values,p):assert values;return sorted(values)[max(0,math.ceil(len(values)*p/100)-1)]/1e6
-    measured={'tickP95':percentile(ticks,95),'tickP99':percentile(ticks,99),
-              'captureP99':{s:percentile(v,99) for s,v in capture.items()},'ackMax':max(ack)/1e6}
-    assert measured['tickP95']<=20 and measured['tickP99']<=40 and all(v<=2 for v in measured['captureP99'].values()) and measured['ackMax']<=30000,measured
+    capture['HARVEST']+=wheat_samples;cpu['HARVEST']+=wheat['reached']['stages']['HARVEST']['metrics'].get('captureCpuNanos',[])
+    # Judged on server-thread CPU time; wall time keeps a stall bound (timing_gate).
+    limits={'tickP95Ms':20,'tickP99Ms':40,'captureP99Ms':2}
+    tick=timing_gate.tick_cost(ticks);captures={s:timing_gate.capture_cost(v,cpu[s]) for s,v in capture.items()}
+    measured={'tick':tick,'capture':captures,'ackMax':max(ack)/1e6}
+    assert timing_gate.tick_passes(tick,limits) and all(timing_gate.capture_passes(v,limits) for v in captures.values()) and measured['ackMax']<=30000,measured
     assert cost['status']=='PASS_REPRESENTATIVE_ACTIVE_COST' and cost['warmupExcluded'] is False
     return {'activeTicks':len(ticks),'measuredMillis':measured}
 

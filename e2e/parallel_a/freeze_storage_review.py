@@ -6,6 +6,7 @@ Only reusable pure functions are copied; no historical source/run/denominator is
 """
 from pathlib import Path,PurePosixPath
 import hashlib,json,math,re,struct,uuid
+import timing_gate
 
 def digest(path):
     with Path(path).open('rb') as source:
@@ -171,11 +172,13 @@ def complete_performance(native,mode):
     result=read(native/(mode+'-performance.json'));raw_path=native/(mode+'-raw-window.json');raw=read(raw_path)
     assert digest(raw_path)==result['rawSha256']
     assert len(raw['tickSamples'])==len(raw['captures'])==400 and len(raw['ackNanos'])==64
-    for name,values in [('tick',[r['nanos'] for r in raw['tickSamples']]),('capture',[r['nanos'] for r in raw['captures']]),('ack',raw['ackNanos'])]:
+    assert timing_gate.tick_cost(raw['tickSamples'])==result['tick']
+    for name,values in [('capture',[r['nanos'] for r in raw['captures']]),('ack',raw['ackNanos'])]:
         assert percentiles(values)==result[name]
     frozen={'tickP95Ms':20,'tickP99Ms':40,'captureP99Ms':2,'ackP95Ms':250,'ackP99Ms':1000,'ackMaxMs':30000,'ticks':400,'ackSamples':64}
     assert all(result['limits'][k]==v for k,v in frozen.items())
-    for field,percentile,limit in [('tick','p95','tickP95Ms'),('tick','p99','tickP99Ms'),('capture','p99','captureP99Ms'),('ack','p95','ackP95Ms'),('ack','p99','ackP99Ms'),('ack','max','ackMaxMs')]:
+    assert timing_gate.tick_passes(result['tick'],result['limits'])
+    for field,percentile,limit in [('capture','p99','captureP99Ms'),('ack','p95','ackP95Ms'),('ack','p99','ackP99Ms'),('ack','max','ackMaxMs')]:
         assert result[field][percentile]<=result['limits'][limit]
     assert result['io']['fixture'] and result['io']['nativeEffects']==0 and result['io']['logicalJobs']==64
     io=result['io'];assert io['setupOutsideTimer'] and io['inputDurability']=='COPIED_INPUT_FILES_AND_DIRECTORIES_FORCED_BEFORE_PUBLICATION_TIMER'

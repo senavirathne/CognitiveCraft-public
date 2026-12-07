@@ -10,9 +10,10 @@ def preparation_window(records):
     if len({r['process'] for r in records})!=len(records):raise ValueError('Each preparation must retain its independent native process')
     samples=[]
     for r in records:
-        values=r['metrics']['beginNanos']
+        values=r['metrics']['beginNanos'];cpu=r['metrics'].get('captureCpuNanos',[])
         if len(values)!=1 or type(values[0]) is not int or values[0]<=0:raise ValueError('Exactly one positive raw actual preparation per native cohort')
-        samples.append({'id':r['id'],'process':r['process'],'nanos':values[0]})
+        if len(cpu)!=1 or type(cpu[0]) is not int or cpu[0]<0:raise ValueError('Each preparation needs its server-thread CPU time')
+        samples.append({'id':r['id'],'process':r['process'],'nanos':values[0],'cpuNanos':cpu[0]})
     return samples
 
 def canonical(value):

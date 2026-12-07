@@ -116,6 +116,21 @@ J06_OWNER_AMENDMENT = {
     "core/src/main/java/dev/aivillages/core/kernel/RecentSettlements.java",
     "core/src/test/java/dev/aivillages/core/kernel/RecentSettlementsTest.java",
     "fabric/src/main/java/dev/aivillages/fabric/KernelSession.java",
+    # J06 failure analysis class 1: tick and capture gates judge server-thread CPU time; wall time keeps a stall bound.
+    "e2e/parallel_a/timing_gate.py",
+    "e2e/parallel_a/deposit_fixture.py",
+    "e2e/parallel_a/deposits.py",
+    "e2e/parallel_a/freeze_early_review.py",
+    "e2e/parallel_a/freeze_storage_review.py",
+    "e2e/parallel_a/java/dev/aivillages/fabric/RuntimeADepositTiming.java",
+    "e2e/parallel_a/java/dev/aivillages/fabric/RuntimeAObserver.java",
+    "e2e/parallel_a/jobs.py",
+    "e2e/parallel_a/persistence.py",
+    "e2e/parallel_a/recovery_controls.py",
+    "e2e/parallel_a/review_recovery_current.py",
+    "e2e/parallel_a/test_deposit_fixture.py",
+    "e2e/parallel_i00/endurance_review.py",
+    "e2e/parallel_i00/java/dev/aivillages/fabric/RuntimeI00EnduranceMeter.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

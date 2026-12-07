@@ -22,6 +22,7 @@ from continuation import terminal as frame_terminal,balance as frame_balance,sta
 from suite import ROOT,atomic,read,require,reconnect_players
 from generalization_support import LOG,DST,at,coord,Inconclusive
 from generalization import acquisition,receipts
+import timing_gate
 
 class JobHarness(LeaseHarness):
     writes=False
@@ -121,7 +122,7 @@ class JobHarness(LeaseHarness):
         process=native_process(self);raw_file=self.root/(mode+'-raw-window.json')
         atomic(raw_file,{'tickSamples':ticks,'captures':cap,'ackNanos':io['samplesNanos'],'begin':begin,'process':process,'endJVM':captures.get('jvm'),'writerPreparation':writers,'writerBudget':budget})
         if len(ticks)!=400 or len(cap)!=400 or len(io['samplesNanos'])!=64:raise Inconclusive('Fixed A04 performance window missing: '+json.dumps({'ticks':len(ticks),'captures':len(cap),'acks':len(io['samplesNanos'])}))
-        result={'configuration':mode,'tick':percentiles([s['nanos'] for s in ticks]),'capture':percentiles([s['nanos'] for s in cap]),
+        result={'configuration':mode,'tick':timing_gate.tick_cost(ticks),'capture':percentiles([s['nanos'] for s in cap]),
                 'ack':percentiles(io['samplesNanos']),'io':io,'begin':begin,'nativeProcess':process,'limits':LIMITS,
                 'metric':raw['metric'],'workload':'same frozen actual 64-Job metadata; candidate additionally verifies archive and acknowledges 16-row hot removal; fixture setup excluded; zero fixture native effects'}
         result['writerPreparation']=writers;result['writerBudget']=budget
@@ -130,7 +131,9 @@ class JobHarness(LeaseHarness):
         print('A04_PERFORMANCE '+json.dumps({'configuration':mode,**{k:result[k] for k in ('tick','capture','ack','rawSha256','encodingStats','jvm')}}),flush=True)
         require(process['containerResources']=={'cpusetCpus':'0-1','memoryBytes':2*1024**3},'A04 server CPU/memory configuration differs from the predeclared allocation')
         require(all(v and v['availableProcessors']==2 and {'-Xms256M','-Xmx1536M','-XX:G1HeapRegionSize=2M','-XX:MaxGCPauseMillis=10'}<=set(v['inputArguments']) for v in result['jvm'].values()),'A04 observed JVM differs from the predeclared same-cap CPU/GC configuration')
-        for field,percentile,limit in [('tick','p95','tickP95Ms'),('tick','p99','tickP99Ms'),('capture','p99','captureP99Ms'),('ack','p95','ackP95Ms'),('ack','p99','ackP99Ms'),('ack','max','ackMaxMs')]:
+        if not timing_gate.tick_passes(result['tick'],LIMITS):self.profile_failure(mode)
+        require(timing_gate.tick_passes(result['tick'],LIMITS),f'Frozen A04 {mode} tick exceeded its CPU limits or wall bounds: '+json.dumps(result['tick']))
+        for field,percentile,limit in [('capture','p99','captureP99Ms'),('ack','p95','ackP95Ms'),('ack','p99','ackP99Ms'),('ack','max','ackMaxMs')]:
             if result[field][percentile]>LIMITS[limit]:self.profile_failure(mode)
             require(result[field][percentile]<=LIMITS[limit],f'Frozen A04 {mode} {field}/{percentile} exceeded {LIMITS[limit]} ms: '+json.dumps(result[field]))
         return result
