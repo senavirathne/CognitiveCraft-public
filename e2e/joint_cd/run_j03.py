@@ -110,6 +110,27 @@ def native(root, identity, plan):
                 shutil.copy2(path,out/name)
 
 
+ADMISSION_REFUSED = "RETENTION_ADMISSION_DENIED"
+
+
+def collect(root, mode, client):
+    """Run one client collection; client(attempt_root, log) returns True on failure.
+
+    The frozen J02 baseline JAR predates the storage admission window, so world opening can refuse its
+    storage. That one named refusal is retried once, keeping the refused attempt; every other failure,
+    and any candidate failure, is final.
+    """
+    attempt, log = root/("client-"+mode), root/("client-"+mode+".log")
+    failed = client(attempt, log)
+    refused = failed and mode == "baseline" and any(
+        ADMISSION_REFUSED in path.read_text(errors="replace") for path in attempt.glob("clients/*/events.jsonl"))
+    if not refused:
+        return failed
+    attempt.rename(root/("client-"+mode+"-admission-refused"))
+    log.rename(root/("client-"+mode+"-admission-refused.log"))
+    return client(attempt, log)
+
+
 def clients(root, pin):
     baseline = root.parent/(root.name+"-j02-worktree")
     subprocess.run(["git","worktree","add","--detach",str(baseline),pin["source_sha"]],cwd=ROOT,check=True)
@@ -122,11 +143,13 @@ def clients(root, pin):
         for mode, checkout in (("baseline",baseline),("candidate",ROOT)):
             env = {**os.environ,"CC_J01_CHECKOUT_E2E":str(checkout/"e2e"),"PYTHONDONTWRITEBYTECODE":"1"}
             env.pop("COGNITIVECRAFT_E2E_CACHE",None)
-            with (root/("client-"+mode+".log")).open("w") as log:
-                r = subprocess.run(["python3",str(HERE/"player_assistance_client.py"),"--root",str(root/("client-"+mode)),
-                     "--skills",str(root/"seed-skills"),"--mode",mode],cwd=checkout,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=900)
-                if r.returncode:
-                    errors.append(mode)
+            def client(attempt, log_path, mode=mode, checkout=checkout, env=env):
+                with log_path.open("w") as log:
+                    return subprocess.run(["python3",str(HERE/"player_assistance_client.py"),"--root",str(attempt),
+                         "--skills",str(root/"seed-skills"),"--mode",mode],cwd=checkout,env=env,stdout=log,
+                         stderr=subprocess.STDOUT,timeout=900).returncode != 0
+            if collect(root, mode, client):
+                errors.append(mode)
     finally:
         subprocess.run(["git","worktree","remove","--force",str(baseline)],cwd=ROOT,check=True)
     require(not errors,"J03 client collection failed: "+",".join(errors))
