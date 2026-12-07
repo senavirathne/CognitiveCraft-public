@@ -147,6 +147,8 @@ public final class KernelSession implements AutoCloseable {
     private dev.aivillages.core.kernel.runtime.persistence.ArchiveService historyService;
     private LeaseArchive leaseArchive;
     private JobArchive jobArchive;
+    private final RecentSettlements recentSettlements=new RecentSettlements();
+    private long settlementsRevision=-1;
     private FabricDepositProtocol depositProtocol;
     private FabricHarvestProtocol harvestProtocol;
     private FabricPickupProtocol pickupProtocol;
@@ -1444,7 +1446,7 @@ public final class KernelSession implements AutoCloseable {
         for(var lease:leases.snapshot().leases())if(lease.state()==ResourceLeases.State.ACTIVE)pins.add(lease.owner().job());
         for(var practice:learning.practices())if(practice.stage()==KnowledgeAccess.Stage.PRACTICING)pins.add(practice.job());
         for(var binding:mandates.snapshot().bindings())pins.add(binding.job());
-        var hot=jobs.snapshot().jobs();var ids=hot.stream().map(Jobs.Job::id).collect(java.util.stream.Collectors.toSet());
+        var snapshot=jobs.snapshot();var hot=snapshot.jobs();var ids=hot.stream().map(Jobs.Job::id).collect(java.util.stream.Collectors.toSet());
         for(var job:hot) {
             if(controller.liveSubmission(job.submissionId()) || dispatcher!=null && dispatcher.ownsAttempt(job))pins.add(job.id());
             if(job.request().request().capability().equals(CropDelivery.ID) && !job.attempts().isEmpty()
@@ -1456,7 +1458,12 @@ public final class KernelSession implements AutoCloseable {
         if(depositProtocol!=null)pins.addAll(depositProtocol.evidence().protectedJobs());
         if(harvestProtocol!=null)pins.addAll(harvestProtocol.evidence().protectedJobs());
         if(pickupProtocol!=null)pins.addAll(pickupProtocol.evidence().protectedJobs());
-        pins.retainAll(ids);return Set.copyOf(pins);
+        pins.retainAll(ids);
+        // A just-settled job stays hot briefly so readers of hot state see its settlement; the closure holds at most 64 pins.
+        long tick=server.overworld().getGameTime();
+        if(snapshot.revision()!=settlementsRevision){recentSettlements.observe(tick,hot);settlementsRevision=snapshot.revision();}
+        for(UUID id:recentSettlements.pins(tick))if(pins.size()<64)pins.add(id);
+        return Set.copyOf(pins);
     }
     /** Private, bounded historical evidence. This view grants no dispatch preference or authority. */
     /** Host-facing IMP-022 API. No player command/client feature is introduced by this data owner. */
