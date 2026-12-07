@@ -142,6 +142,11 @@ J06_OWNER_AMENDMENT = {
     "core/src/test/java/dev/aivillages/core/kernel/runtime/evidence/NativeJoinedDepositTest.java",
     "e2e/parallel_a/java/dev/aivillages/fabric/RuntimeADepositProbe.java",
     "e2e/parallel_a/java/dev/aivillages/fabric/RuntimeAHarvestProbe.java",
+    # Class 2: a server tick past 5 s logs the server thread's stack; a failed logistics stop logs its native rule.
+    "fabric/src/main/java/dev/aivillages/fabric/AiVillages.java",
+    "fabric/src/main/java/dev/aivillages/fabric/TickStallWatch.java",
+    "fabric/src/main/java/dev/aivillages/fabric/TickWatchdog.java",
+    "fabric/src/test/java/dev/aivillages/fabric/TickStallWatchTest.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

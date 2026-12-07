@@ -26,7 +26,7 @@ public final class FollowObservationAdapter {
         public FollowState step(){return step(java.util.function.BooleanSupplier::getAsBoolean);}
         public FollowState step(java.util.function.Predicate<java.util.function.BooleanSupplier> execute){thread();if(state().terminal())return state();
             FollowState result=advance(execute);
-            // Native traces name the rule that ended a follow; the job reports only TARGET_UNAVAILABLE.
+            // The logistics runtime logs the stop and its diagnostic; game-test traces add native navigation state.
             if(result.terminal() && Boolean.getBoolean("cognitivecraft.gametest.trace"))
                 System.out.println("D10 native follow stop "+result+" diagnostic="+diagnostic+" owned="+(owned!=null)
                         +" navigationDone="+actor.getNavigation().isDone()+" onGround="+actor.onGround());

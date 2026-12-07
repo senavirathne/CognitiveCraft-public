@@ -540,7 +540,7 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
                     && observed.tick() == observed.deadline())
                 stop(ExecutionStatus.SUCCEEDED, null, "live-follow:" + permit.step());
             else if (observed.terminal()) fail(observed.reason() == FollowState.Reason.TRAVEL_LIMIT
-                    ? Reason.BUDGET_EXHAUSTED : Reason.TARGET_UNAVAILABLE);
+                    ? Reason.BUDGET_EXHAUSTED : Reason.TARGET_UNAVAILABLE, observed + " diagnostic=" + follow.diagnostic());
         }
 
         boolean stepRoute() {
@@ -562,9 +562,8 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
                             permission, storage.adapter(), previous));
                     return false;
                 }
-                if (Boolean.getBoolean("cognitivecraft.gametest.trace"))
-                    System.out.println("J02 native route " + job.id() + " " + observed + " " + route.diagnostic());
-                fail(observed.blocker() == MobilityObservation.Blocker.DEADLINE ? Reason.ACTION_TIMEOUT : Reason.TARGET_UNAVAILABLE);
+                fail(observed.blocker() == MobilityObservation.Blocker.DEADLINE ? Reason.ACTION_TIMEOUT : Reason.TARGET_UNAVAILABLE,
+                        observed + " diagnostic=" + route.diagnostic());
             }
             return observed.status() == MobilityObservation.Status.ARRIVED;
         }
@@ -892,9 +891,14 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             fail(clock.millis() >= job.allowance().deadlineEpochMillis() ? Reason.BUDGET_EXHAUSTED : Reason.AUTHORITY_DENIED);
         }
 
-        void fail(Reason reason) {
+        void fail(Reason reason) { fail(reason, null); }
+
+        /** The job outcome keeps only its reason; the log keeps the native rule that decided it. */
+        void fail(Reason reason, String detail) {
             if (cargo || uncertain || mutating) stop(ExecutionStatus.INTERRUPTED, Reason.INTERRUPTED, null);
             else stop(ExecutionStatus.FAILED, reason == null ? Reason.ACTION_FAILED : reason, null);
+            AiVillages.LOG.info("Logistics job {} stopped {} {}{}", permit.step(), stopped.status(), stopped.reason(),
+                    detail == null ? "" : ": " + detail);
         }
 
         void stop(ExecutionStatus status, Reason reason, String evidence) {

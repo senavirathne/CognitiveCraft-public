@@ -75,7 +75,7 @@ for name in ("gametest/stdout.log", "gametest/native-results.xml", "gametest/pha
     if name.endswith("events.jsonl"):
         lines = [line for line in lines if "Logistics" in line or "unavailable in your" in line]
     if name == "gametest/stdout.log":
-        first = [line for line in lines if re.search(r"J02 native route|LEASE_OBSERVATION|Exception:", line)]
+        first = [line for line in lines if re.search(r"Logistics job .* stopped|LEASE_OBSERVATION|Exception:", line)]
         for line in first[:30]:
             print(line[:1700])
     for line in lines[-48:]:

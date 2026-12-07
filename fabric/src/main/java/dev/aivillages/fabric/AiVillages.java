@@ -27,6 +27,7 @@ public final class AiVillages implements ModInitializer {
         ServerLivingEntityEvents.MOB_CONVERSION.register((previous,replacement,params)->{var active=kernel;if(active!=null)active.entityReplacementUnresolved(previous);});
         ServerEntityEvents.ENTITY_LOAD.register((entity,world)->{var active=kernel;if(active!=null)active.entityLoaded(entity);});
         ServerEntityEvents.ENTITY_UNLOAD.register((entity,world)->{var active=kernel;if(active!=null)active.entityUnloaded(entity);});
+        TickWatchdog.register();
         ServerLifecycleEvents.SERVER_STOPPING.register(server->{var active=kernel;kernel=null;if(active!=null)active.close();var current=session;session=null;if(current!=null)current.close();GatewayControl.clearForServerLifecycle();});
     }
     public static boolean controls(Villager v){var current=session;return GatewayControl.controls(v) || current!=null && current.controls(v);}
