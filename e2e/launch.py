@@ -138,7 +138,10 @@ def main() -> None:
                                 raise ValueError("Invalid console command")
                             process.stdin.write(line + "\n")
                         process.stdin.flush()
-                        (box / "control-ack.json").write_text(json.dumps({"id": previous, "sent": True}))
+                        # Replace atomically: readers poll this file while it is written.
+                        staged = box / "control-ack.json.next"
+                        staged.write_text(json.dumps({"id": previous, "sent": True}))
+                        staged.replace(box / "control-ack.json")
                 except (json.JSONDecodeError, FileNotFoundError):
                     pass
             if stopping:

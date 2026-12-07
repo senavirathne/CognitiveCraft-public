@@ -301,7 +301,8 @@ public final class E2EObserver implements ModInitializer {
         return out;
     }
 
-    private void flush() {
+    // The writer thread and the server-stop hook both flush; one append at a time keeps each line whole.
+    private synchronized void flush() {
         var data = pending.getAndSet(null);
         if (data == null) return;
         try {

@@ -28,7 +28,7 @@ api.write_text(subprocess.check_output([java('javap'), '-p', '-cp', os.pathsep.j
 # editing or shadowing B's shared source or touching the production release.
 baseline_source = ROOT / 'e2e/observer/java/dev/aivillages/fabric/E2EObserver.java'
 baseline_sha = digest(baseline_source)
-assert baseline_sha == '2c69ab66892bbe7435d9d41db7ca0b30778b8b83d5c0db536b9a6a301a4672e8', baseline_sha
+assert baseline_sha == 'e540767797ed94242f171c90beb1aa5c96a099f1e8f46ad3a22a8a5b6daf3d2c', baseline_sha
 adapted = baseline_source.read_text()
 replacements = {
     'public final class E2EObserver implements ModInitializer':

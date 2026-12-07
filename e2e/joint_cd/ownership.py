@@ -131,6 +131,10 @@ J06_OWNER_AMENDMENT = {
     "e2e/parallel_a/test_deposit_fixture.py",
     "e2e/parallel_i00/endurance_review.py",
     "e2e/parallel_i00/java/dev/aivillages/fabric/RuntimeI00EnduranceMeter.java",
+    # J06 failure analysis class 3: one writer per evidence file; whole-file state is replaced atomically.
+    "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
+    "e2e/parallel_a/prepare.py",
+    "e2e/launch.py",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
