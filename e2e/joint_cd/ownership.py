@@ -104,10 +104,6 @@ J06_OWNER_AMENDMENT = {
     "core/src/main/java/dev/aivillages/core/kernel/SurvivalGateway.java",
     "core/src/test/java/dev/aivillages/core/kernel/OakLogGatewayTest.java",
     "core/src/test/java/dev/aivillages/core/kernel/OakLogTestSupport.java",
-    # J06 attempt-14: a follow stops a path from before its exclusive custody instead of failing on it.
-    "fabric/src/main/java/dev/aivillages/fabric/logistics/FollowObservationAdapter.java",
-    "fabric/src/gameTest/java/dev/aivillages/fabric/FollowRouteGameTests.java",
-    "fabric/src/gameTest/resources/fabric.mod.json",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
