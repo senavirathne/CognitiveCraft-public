@@ -31,7 +31,11 @@ class DStorageObservationClient:
         require('error'not in result,'native client rejected action: '+str(result));return result
     def console(self,commands):
         box=self.root/'server';nonce=uuid.uuid4().hex;write(box/'control.tmp',{'id':nonce,'commands':commands});(box/'control.tmp').replace(box/'control.json')
-        self.wait(lambda:((p:=box/'control-ack.json').exists() and read(p).get('id')==nonce),'server console handoff')
+        def handed_off():
+            # The frozen launcher writes the acknowledgement in place; a partial read is not yet an answer.
+            try:return read(box/'control-ack.json').get('id')==nonce
+            except (FileNotFoundError,json.JSONDecodeError):return False
+        self.wait(handed_off,'server console handoff')
     def view(self,player,target):
         nonce=uuid.uuid4().hex;self.request(player,'command',text='d-storage view '+target+' '+nonce)
         def feedback():
