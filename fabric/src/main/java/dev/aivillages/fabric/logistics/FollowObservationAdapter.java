@@ -17,6 +17,8 @@ public final class FollowObservationAdapter {
     public FollowObservationAdapter(ServerLevel level,Mob actor,Authority authority,java.util.function.Function<UUID,ServerPlayer> authenticatedPlayers){this.level=Objects.requireNonNull(level);this.actor=Objects.requireNonNull(actor);this.authority=Objects.requireNonNull(authority);this.authenticatedPlayers=Objects.requireNonNull(authenticatedPlayers);}
     public Route start(UUID session,Actor identity,ServerPlayer player){thread();Control c=authority.observe(identity,level.getGameTime());
         if(c==null || !c.authorized() || c.reserved() || !identity.equals(c.actor()) || !nativeIdentity(identity) || !player.getUUID().equals(identity.principal()) || player.level()!=level || !player.isAlive() || authenticatedPlayers.apply(player.getUUID())!=player)throw new SecurityException("current authenticated player and exclusive authority");
+        // Custody is exclusive from here: a path started before it, such as a brain wander, is stale, not another owner's.
+        actor.getNavigation().stop();
         return new Route(FollowPolicy.start(session,identity,feet(),point(player),level.getGameTime(),c.deadline(),c.remainingTravel()));
     }
     public final class Route {
