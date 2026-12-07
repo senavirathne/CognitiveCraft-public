@@ -91,6 +91,8 @@ def main() -> None:
                    "--width", "800", "--height", "600"]
         box = root / "clients" / args.player
     box.mkdir(parents=True, exist_ok=True)
+    # A native JVM crash report belongs with the process evidence, not in the game directory.
+    command.insert(1, "-XX:ErrorFile=" + str(box / "hs_err_pid%p.log"))
     retired_controls = []
     if args.kind == "server":
         # A mailbox belongs to one server process. Sending an old setup or save
