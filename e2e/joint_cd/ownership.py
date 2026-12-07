@@ -135,6 +135,13 @@ J06_OWNER_AMENDMENT = {
     "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
     "e2e/parallel_a/prepare.py",
     "e2e/launch.py",
+    # J06 failure analysis class 2: a reconciliation names the rule that decided it.
+    "core/src/main/java/dev/aivillages/core/kernel/runtime/evidence/DepositEvidenceStore.java",
+    "core/src/main/java/dev/aivillages/core/kernel/runtime/evidence/NativeDeposit.java",
+    "core/src/main/java/dev/aivillages/core/kernel/runtime/evidence/NativeJoinedDeposit.java",
+    "core/src/test/java/dev/aivillages/core/kernel/runtime/evidence/NativeJoinedDepositTest.java",
+    "e2e/parallel_a/java/dev/aivillages/fabric/RuntimeADepositProbe.java",
+    "e2e/parallel_a/java/dev/aivillages/fabric/RuntimeAHarvestProbe.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

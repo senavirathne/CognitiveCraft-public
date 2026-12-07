@@ -7,6 +7,7 @@ import dev.aivillages.core.kernel.StrictJson;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /** Bounded deposit data and pure classification. Data constructors grant no native authority. */
@@ -205,25 +206,36 @@ public final class NativeDeposit {
         return classify(entry,actor,chest,null);
     }
     public static Reconciliation classify(Entry entry,Witness actor,Witness chest,NativePickup.Observation lineage) {
-        var participants=classifyParticipants(entry,actor,chest);
-        if(entry.intent.pickupPrefix==null)return lineage==null?participants:Reconciliation.UNPROVEN;
-        if(participants!=Reconciliation.SAVED_COMPLETE && participants!=Reconciliation.SAVED_NO_EFFECT && participants!=Reconciliation.PREPARED_NO_EFFECT)return participants==Reconciliation.WAIT_WORLD?participants:Reconciliation.UNPROVEN;
-        var joined=NativeJoinedDeposit.classify(entry,lineage);return joined==participants?joined:joined==Reconciliation.WAIT_WORLD?joined:Reconciliation.UNPROVEN;
+        return classify(entry,actor,chest,lineage,rule->{});
     }
-    private static Reconciliation classifyParticipants(Entry entry,Witness actor,Witness chest) {
-        if(actor==null || chest==null)return Reconciliation.WAIT_WORLD;
-        if(!actor.restoredFromNativeSave || !chest.restoredFromNativeSave || actor.marker==null || chest.marker==null
-                || !entry.intent.actor.sameIdentity(actor.participant) || !entry.intent.chest.sameIdentity(chest.participant))return Reconciliation.UNPROVEN;
+    /** As {@link #classify(Entry,Witness,Witness,NativePickup.Observation)}; a verdict that is not a saved or prepared proof reports the one rule that decided it. */
+    public static Reconciliation classify(Entry entry,Witness actor,Witness chest,NativePickup.Observation lineage,Consumer<String> rule) {
+        var participants=classifyParticipants(entry,actor,chest,rule);
+        if(entry.intent.pickupPrefix==null)return lineage==null?participants:refuse(rule,"deposit:unexpected-lineage",Reconciliation.UNPROVEN);
+        if(participants!=Reconciliation.SAVED_COMPLETE && participants!=Reconciliation.SAVED_NO_EFFECT && participants!=Reconciliation.PREPARED_NO_EFFECT)return participants==Reconciliation.WAIT_WORLD?participants:Reconciliation.UNPROVEN;
+        var joined=NativeJoinedDeposit.classify(entry,lineage,rule);
+        if(joined==participants || joined==Reconciliation.WAIT_WORLD)return joined;
+        boolean proof=joined==Reconciliation.SAVED_COMPLETE || joined==Reconciliation.SAVED_NO_EFFECT || joined==Reconciliation.PREPARED_NO_EFFECT;
+        return proof?refuse(rule,"deposit:joined-disagrees",Reconciliation.UNPROVEN):Reconciliation.UNPROVEN;
+    }
+    static Reconciliation refuse(Consumer<String> rule,String name,Reconciliation verdict){rule.accept(name);return verdict;}
+    private static Reconciliation classifyParticipants(Entry entry,Witness actor,Witness chest,Consumer<String> rule) {
+        if(actor==null || chest==null)return refuse(rule,"participants:not-loaded",Reconciliation.WAIT_WORLD);
+        if(!actor.restoredFromNativeSave || !chest.restoredFromNativeSave)return refuse(rule,"participants:not-restored",Reconciliation.UNPROVEN);
+        if(actor.marker==null || chest.marker==null)return refuse(rule,"participants:marker-missing",Reconciliation.UNPROVEN);
+        if(!entry.intent.actor.sameIdentity(actor.participant) || !entry.intent.chest.sameIdentity(chest.participant))return refuse(rule,"participants:identity",Reconciliation.UNPROVEN);
         for(Marker marker:List.of(actor.marker,chest.marker))
-            if(!marker.effect.equals(entry.token()) || !marker.intent.equals(entry.intent.digest()))return Reconciliation.UNPROVEN;
+            if(!marker.effect.equals(entry.token()) || !marker.intent.equals(entry.intent.digest()))return refuse(rule,"participants:marker",Reconciliation.UNPROVEN);
         boolean before=actor.marker.phase==MarkerPhase.PREPARED && chest.marker.phase==MarkerPhase.PREPARED
                 && actor.participant.equals(entry.intent.actor) && chest.participant.equals(entry.intent.chest);
-        if(before)return entry.result==null?Reconciliation.PREPARED_NO_EFFECT:Reconciliation.JOURNAL_AHEAD_OF_PARTICIPANTS;
-        if(actor.marker.phase!=chest.marker.phase || actor.marker.phase==MarkerPhase.MUTATING)return Reconciliation.TORN_PARTICIPANTS;
-        if(entry.result==null || actor.marker.phase!=MarkerPhase.RESULT
-                || !actor.marker.result.equals(entry.result.digest()) || !chest.marker.result.equals(entry.result.digest())
-                || !actor.participant.equals(entry.result.actor) || !chest.participant.equals(entry.result.chest))return Reconciliation.UNPROVEN;
-        return switch(entry.result.live) {case COMPLETE->Reconciliation.SAVED_COMPLETE;case NO_EFFECT->Reconciliation.SAVED_NO_EFFECT;case PARTIAL,UNRECEIPTED_EFFECT->Reconciliation.PARTIAL_UNRESOLVED;};
+        if(before)return entry.result==null?Reconciliation.PREPARED_NO_EFFECT:refuse(rule,"participants:journal-ahead",Reconciliation.JOURNAL_AHEAD_OF_PARTICIPANTS);
+        if(actor.marker.phase!=chest.marker.phase || actor.marker.phase==MarkerPhase.MUTATING)return refuse(rule,"participants:phase",Reconciliation.TORN_PARTICIPANTS);
+        if(entry.result==null)return refuse(rule,"participants:no-result",Reconciliation.UNPROVEN);
+        if(actor.marker.phase!=MarkerPhase.RESULT)return refuse(rule,"participants:phase-not-result",Reconciliation.UNPROVEN);
+        if(!actor.marker.result.equals(entry.result.digest()) || !chest.marker.result.equals(entry.result.digest()))return refuse(rule,"participants:result-marker",Reconciliation.UNPROVEN);
+        if(!actor.participant.equals(entry.result.actor) || !chest.participant.equals(entry.result.chest))return refuse(rule,"participants:state",Reconciliation.UNPROVEN);
+        return switch(entry.result.live) {case COMPLETE->Reconciliation.SAVED_COMPLETE;case NO_EFFECT->Reconciliation.SAVED_NO_EFFECT;
+            case PARTIAL,UNRECEIPTED_EFFECT->refuse(rule,"participants:partial",Reconciliation.PARTIAL_UNRESOLVED);};
     }
     public static byte[] encode(Entry entry) {
         var value=new LinkedHashMap<String,Object>();value.put("schema",entry.intent.pickupPrefix!=null?3L:entry.intent.receiptPrefix==null?1L:2L);value.put("intent",intent(entry.intent));

@@ -101,6 +101,40 @@ final class NativeJoinedDepositTest {
         assertEquals(Reconciliation.SAVED_COMPLETE,classify(e,o.actor(),chest(e),moved));
         assertNotEquals(Reconciliation.SAVED_COMPLETE,classify(e,o.actor(),chest(e),NativePickupTest.members(moved,rows.subList(1,rows.size()))));
     }
+    static List<String> rules(Entry e,Witness actor,Witness chest,NativePickup.Observation o) {
+        var rules=new ArrayList<String>();classify(e,actor,chest,o,rules::add);return rules;
+    }
+    @Test void aDepositVerdictNamesTheOneRuleThatDecidedIt() {
+        var e=entry();var o=saved(e);var p=e.intent().pickupPrefix().pickup();var prior=NativePickupTest.marker(p);var s=o.source().source();
+        assertEquals(List.of(),rules(e,o.actor(),chest(e),o));
+        assertEquals(List.of("participants:not-loaded"),rules(e,o.actor(),null,o));
+        assertEquals(List.of("participants:marker"),rules(e,new Witness(e.result().actor(),prior,true),chest(e),o));
+        assertEquals(List.of("joined:not-loaded"),rules(e,o.actor(),chest(e),null));
+        var replacement=new NativeHarvest.Source(s.dimension(),s.x(),s.y(),s.z(),UUID.randomUUID(),s.revision(),s.state());
+        assertEquals(List.of("joined:source"),rules(e,o.actor(),chest(e),
+                new NativePickup.Observation(o.actor(),new NativeHarvest.SourceWitness(replacement,marker(e),true),null,o.actorTrail(),o.dropTrail(),o.memberships())));
+        assertEquals(List.of("joined:source-marker"),rules(e,o.actor(),chest(e),
+                new NativePickup.Observation(o.actor(),new NativeHarvest.SourceWitness(s,prior,true),null,o.actorTrail(),o.dropTrail(),o.memberships())));
+        var drop=p.intent().harvest().result().drops().getFirst();
+        assertEquals(List.of("joined:live-drop"),rules(e,o.actor(),chest(e),
+                new NativePickup.Observation(o.actor(),o.source(),new NativeHarvest.DropWitness(drop,marker(e),true),o.actorTrail(),o.dropTrail(),o.memberships())));
+        var rows=new ArrayList<>(o.memberships());rows.set(1,rows.getFirst());
+        assertEquals(List.of("joined:membership-duplicate"),rules(e,o.actor(),chest(e),NativePickupTest.members(o,rows)));
+        rows=new ArrayList<>(o.memberships());rows.set(rows.size()-1,NativePickupTest.witness(rows.getLast(),true,true,rows.getLast().frameDigest()));
+        assertEquals(List.of("joined:membership-presence"),rules(e,o.actor(),chest(e),NativePickupTest.members(o,rows)));
+    }
+    @Test void aReconciliationCarriesTheRuleThatDecidedIt() {
+        var e=entry();var o=saved(e);var lineage=new NativePickup.Observation[]{o};
+        var port=new DepositEvidenceStore.NativePort() {
+            public boolean current(Intent intent){throw new AssertionError("No recovery mutation");}public Result execute(Intent intent){throw new AssertionError("No replay");}
+            public Witness restored(Participant expected){return expected.kind()==Kind.ACTOR?o.actor():chest(e);}
+            public NativePickup.Observation restoredLineage(Entry entry){return lineage[0];}
+        };
+        var store=new DepositEvidenceStore(new DepositJournal.Snapshot(e.intent().key().world(),UUID.randomUUID(),1,List.of(e)),(a,b)->new CompletableFuture<>(),port,Clock.fixed(Instant.ofEpochMilli(100),ZoneOffset.UTC),30_000,false);
+        assertNull(store.reconcile(e.intent().key()).rule());
+        lineage[0]=null;var waiting=store.reconcile(e.intent().key());
+        assertEquals(Reconciliation.WAIT_WORLD,waiting.result());assertEquals("joined:not-loaded",waiting.rule());
+    }
     @Test void verificationPublicationWaitsForItsOwnDurableAcknowledgementAndNeverExecutes() {
         var e=entry();var o=saved(e);var pending=new CompletableFuture<DepositJournal.Snapshot>();var next=new DepositJournal.Snapshot[1];
         var port=new DepositEvidenceStore.NativePort() {

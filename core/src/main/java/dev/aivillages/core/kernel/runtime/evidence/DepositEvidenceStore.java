@@ -24,9 +24,11 @@ public final class DepositEvidenceStore {
         public Intent intent(){return intent;}
     }
     public static final class Reconciled {
-        private final DepositEvidenceStore owner;private final Entry entry;private final Reconciliation result;private final Witness actor,chest;private final NativePickup.Observation lineage;
-        private Reconciled(DepositEvidenceStore owner,Entry entry,Reconciliation result,Witness actor,Witness chest,NativePickup.Observation lineage){this.owner=owner;this.entry=entry;this.result=result;this.actor=actor;this.chest=chest;this.lineage=lineage;}
+        private final DepositEvidenceStore owner;private final Entry entry;private final Reconciliation result;private final String rule;private final Witness actor,chest;private final NativePickup.Observation lineage;
+        private Reconciled(DepositEvidenceStore owner,Entry entry,Reconciliation result,String rule,Witness actor,Witness chest,NativePickup.Observation lineage){this.owner=owner;this.entry=entry;this.result=result;this.rule=rule;this.actor=actor;this.chest=chest;this.lineage=lineage;}
         public Entry entry(){return entry;}public Reconciliation result(){return result;}
+        /** The rule that decided a result other than a saved or prepared proof; null otherwise. */
+        public String rule(){return rule;}
         public UUID process(){return owner.process;}
     }
     private record Written(Snapshot snapshot,Throwable failure,long at,long elapsedNanos) { }
@@ -130,11 +132,13 @@ public final class DepositEvidenceStore {
     public Reconciled reconcile(Key key) {
         thread();Entry entry=find(state,key.token());if(entry==null && pending!=null)entry=find(pending,key.token());
         if(entry==null || !entry.intent().key().equals(key))return null;
-        if(fenced || pending!=null)return new Reconciled(this,entry,Reconciliation.UNPROVEN,null,null,null);
-        if(entry.verification()!=null)return new Reconciled(this,entry,entry.verification().outcome(),null,null,null);
+        if(fenced || pending!=null)return new Reconciled(this,entry,Reconciliation.UNPROVEN,fenced?"store:fenced":"store:write-pending",null,null,null);
+        if(entry.verification()!=null)return new Reconciled(this,entry,entry.verification().outcome(),null,null,null,null);
         Witness actor=nativePort.restored(entry.intent().actor()),chest=nativePort.restored(entry.intent().chest());
         var lineage=entry.intent().pickupPrefix()==null?null:nativePort.restoredLineage(entry);
-        return new Reconciled(this,entry,fenced?Reconciliation.UNPROVEN:classify(entry,actor,chest,lineage),actor,chest,lineage);
+        var rule=new String[1];var result=fenced?Reconciliation.UNPROVEN:classify(entry,actor,chest,lineage,r->rule[0]=r);
+        if(fenced)rule[0]="store:fenced";
+        return new Reconciled(this,entry,result,rule[0],actor,chest,lineage);
     }
     /** Persist positive saved evidence before releasing its scoped exclusion. No physical replay. */
     public Code verify(Reconciled proof) {

@@ -30,10 +30,11 @@ public final class RuntimeADepositProbe implements ModInitializer {
                 var protocol=kernel.depositEvidenceOwner();if(protocol==null)return;
                 var evidence=protocol.evidence();
                 if(!ready){ready=true;var body=Map.of("process",process,"pid",ProcessHandle.current().pid(),"world",evidence.snapshot().world());writer.execute(()->write("deposit-ready.json",body));}
-                var classified=new LinkedHashMap<String,String>();
-                for(var entry:evidence.snapshot().entries())classified.put(entry.token(),protocol.reconcile(entry.intent().key()).result().name());
-                pending.set(Map.of("process",process,"pid",ProcessHandle.current().pid(),"time",System.currentTimeMillis(),"gameTick",server.overworld().getGameTime(),
-                        "journal",evidence.snapshot(),"pending",evidence.pending(),"fenced",evidence.fenced(),"reconciliation",classified,"protectedJobs",evidence.protectedJobs(),"metrics",protocol.metrics()));
+                var classified=new LinkedHashMap<String,String>();var decidingRules=new LinkedHashMap<String,String>();
+                for(var entry:evidence.snapshot().entries()){var r=protocol.reconcile(entry.intent().key());classified.put(entry.token(),r.result().name());if(r.rule()!=null)decidingRules.put(entry.token(),r.rule());}
+                pending.set(Map.<String,Object>ofEntries(Map.entry("process",process),Map.entry("pid",ProcessHandle.current().pid()),Map.entry("time",System.currentTimeMillis()),
+                        Map.entry("gameTick",server.overworld().getGameTime()),Map.entry("journal",evidence.snapshot()),Map.entry("pending",evidence.pending()),Map.entry("fenced",evidence.fenced()),
+                        Map.entry("reconciliation",classified),Map.entry("reconciliationRules",decidingRules),Map.entry("protectedJobs",evidence.protectedJobs()),Map.entry("metrics",protocol.metrics())));
                 var command=request.getAndSet(null);if(command==null)return;active=command;
                 String id=command.get("id").getAsString(),op=command.get("op").getAsString();
                 if(op.equals("window-marker")){reply(id,Map.of("status","PASS","gameTick",server.overworld().getGameTime(),"time",System.currentTimeMillis()),null);return;}

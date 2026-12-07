@@ -141,8 +141,9 @@ public final class RuntimeAHarvestProbe implements ModInitializer {
                             "capturePhaseNanos",p.capturePhaseNanos(),"acknowledgementNanos",p.evidence().acknowledgementNanos())));
         }
         var d=kernel.depositEvidenceOwner();if(d!=null) {
-            var dc=new LinkedHashMap<String,String>();for(var e:d.evidence().snapshot().entries())dc.put(e.token(),d.reconcile(e.intent().key()).result().name());
-            result.put("DEPOSIT",Map.of("journal",d.evidence().snapshot(),"pending",d.evidence().pending(),"fenced",d.evidence().fenced(),"reconciliation",dc,"metrics",d.metrics()));
+            var dc=new LinkedHashMap<String,String>();var decidingRules=new LinkedHashMap<String,String>();
+            for(var e:d.evidence().snapshot().entries()){var r=d.reconcile(e.intent().key());dc.put(e.token(),r.result().name());if(r.rule()!=null)decidingRules.put(e.token(),r.rule());}
+            result.put("DEPOSIT",Map.of("journal",d.evidence().snapshot(),"pending",d.evidence().pending(),"fenced",d.evidence().fenced(),"reconciliation",dc,"reconciliationRules",decidingRules,"metrics",d.metrics()));
         }
         return result;
     }
