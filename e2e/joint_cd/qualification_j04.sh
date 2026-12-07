@@ -54,7 +54,7 @@ python3 -m unittest discover -s e2e/joint_cd -p 'test_*.py' -v 2>&1 | tee "$J04_
 python3 e2e/runtime.py prepare 2>&1 | tee "$J04_ROOT/sdk-prepare.log"
 python3 e2e/runtime.py compile 2>&1 | tee "$J04_ROOT/driver-compile.log"
 cc_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
-docker pull "$cc_base_image"
+python3 e2e/fetch.py pull "$cc_base_image"
 docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble
 docker image inspect "$cc_base_image" > "$J04_ROOT/base-image.json"
 docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" \

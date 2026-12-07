@@ -29,7 +29,7 @@ python3 e2e/runtime.py prepare 2>&1 | tee "$J05_ROOT/sdk-prepare.log"
 python3 e2e/runtime.py compile 2>&1 | tee "$J05_ROOT/driver-compile.log"
 if [ "${CC_J05_REUSE_IMAGE:-false}" != "true" ]; then
   cc_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
-  docker pull "$cc_base_image"
+  python3 e2e/fetch.py pull "$cc_base_image"
   docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble
   docker image inspect "$cc_base_image" > "$J05_ROOT/base-image.json"
   docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" \

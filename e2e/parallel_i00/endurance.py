@@ -43,8 +43,9 @@ class EnduranceHarness(JobHarness):
 
     def compose(self, *args):
         if args == ("build", "minecraft"):
+            import fetch
             for image in (JAVA_IMAGE, CLIENT_IMAGE):
-                subprocess.run(["docker", "pull", image], check=True, timeout=300)
+                fetch.pull(image)
         if args == ("up", "-d", "--no-deps", "minecraft") and self.recreate:
             args = ("up", "-d", "--no-deps", "--force-recreate", "minecraft")
             self.recreate = False

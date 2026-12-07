@@ -40,7 +40,7 @@ cc_j02_evidence_root=$(realpath "$J02_ROOT")
     python3 -m unittest -v test_acl_sequences test_resolution_order
 ) 2>&1 | tee "$J02_ROOT/d-storage-policy-regressions.log"
 cc_j02_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
-docker pull "$cc_j02_base_image"
+python3 e2e/fetch.py pull "$cc_j02_base_image"
 docker tag "$cc_j02_base_image" eclipse-temurin:25-jdk-noble
 docker image inspect "$cc_j02_base_image" > "$J02_ROOT/base-image.json"
 docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" \

@@ -145,7 +145,7 @@ jobs:
         run: |
           set -euo pipefail
           cc_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
-          docker pull "$cc_base_image"
+          python3 e2e/fetch.py pull "$cc_base_image"
           docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble
           docker image inspect "$cc_base_image" > "$J00_ROOT/base-image.json"
           docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" \
@@ -516,7 +516,7 @@ jobs:
           python3 e2e/runtime.py prepare
           python3 e2e/runtime.py compile
           cc_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
-          docker pull "$cc_base_image"
+          python3 e2e/fetch.py pull "$cc_base_image"
           docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble
           docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" \
             -f e2e/Dockerfile -t cognitivecraft-e2e:java25 .
@@ -922,7 +922,7 @@ jobs:
       - name: Independently inspect the complete original native evidence in Docker
         if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
         run: |
-          docker pull python:3.12
+          python3 e2e/fetch.py pull python:3.12
           output="$PWD/build/e2e/i00/recovery/$I00_PROFILE"
           mkdir -p "$output"
           docker run --rm --network none --user "$(id -u):$(id -g)" \
@@ -1420,7 +1420,7 @@ jobs:
           set -euo pipefail
           docker version
           docker compose version
-          docker pull "$CC_D_BASE_IMAGE"
+          python3 e2e/fetch.py pull "$CC_D_BASE_IMAGE"
           docker tag "$CC_D_BASE_IMAGE" eclipse-temurin:25-jdk-noble
           docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)" -t cognitivecraft-e2e:java25 -f e2e/Dockerfile . 2>&1 | tee "$D_ROOT/docker-runtime-build.log"
           docker build -t "cognitivecraft-d-tools:$GITHUB_SHA" -f e2e/parallel_d/Dockerfile . 2>&1 | tee "$D_ROOT/docker-tools-build.log"

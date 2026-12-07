@@ -29,7 +29,7 @@ cc_evidence_root=$(realpath "$J01_ROOT")
       python3 -m unittest -v test_acl_sequences test_resolution_order
 ) 2>&1 | tee "$J01_ROOT/d-storage-policy-regressions.log"
 cc_base_image=$(python3 -c 'import json; print(json.load(open("e2e/joint_cd/stage-plan.json"))["frozen_native_image"])')
-docker pull "$cc_base_image"
+python3 e2e/fetch.py pull "$cc_base_image"
 docker tag "$cc_base_image" eclipse-temurin:25-jdk-noble
 docker image inspect "$cc_base_image" > "$J01_ROOT/base-image.json"
 docker build --build-arg E2E_UID="$(id -u)" --build-arg E2E_GID="$(id -g)"   -f e2e/Dockerfile -t cognitivecraft-e2e:java25 . | tee "$J01_ROOT/runtime-build.log"

@@ -77,7 +77,8 @@ def compose(h,*args):
     files=compose_files(h.a10_profile);cmd=['docker','compose','-p',h.project]
     for file in files:cmd+=['-f',str(ROOT/file)]
     if args and args[0]=='build':
-        for image in (JAVA_IMAGE,CLIENT_IMAGE):docker(h,'pull',image)
+        import fetch
+        for image in (JAVA_IMAGE,CLIENT_IMAGE):fetch.retried(lambda image=image:docker(h,'pull',image))
     value=subprocess.run(cmd+list(args),cwd=ROOT,env=h.env,text=True,capture_output=True)
     with (h.root/'docker.log').open('a') as out:out.write(value.stdout+value.stderr)
     if value.returncode:raise RuntimeError('A10 Compose '+value.stderr[-2400:])

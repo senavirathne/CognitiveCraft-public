@@ -150,6 +150,10 @@ J06_OWNER_AMENDMENT = {
     "fabric/src/test/java/dev/aivillages/fabric/TickStallWatchTest.java",
     # Class 6: storage admission waits out world opening within a window instead of a retry count.
     "fabric/src/main/java/dev/aivillages/fabric/storage/StorageRegistration.java",
+    # Class 7: container image pulls retry with backoff through one helper.
+    "e2e/fetch.py",
+    "e2e/parallel_a/freeze_runtime.py",
+    "e2e/parallel_i00/endurance.py",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
