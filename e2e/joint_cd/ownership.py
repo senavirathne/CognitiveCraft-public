@@ -106,6 +106,16 @@ J06_OWNER_AMENDMENT = {
     "core/src/test/java/dev/aivillages/core/kernel/OakLogTestSupport.java",
     # J06 attempt-15: a native trace names the rule that ended a follow (J05-ADV-14/15 inconclusives).
     "fabric/src/main/java/dev/aivillages/fabric/logistics/FollowObservationAdapter.java",
+    # J06 attempt-16: follow proposals stand on their floor's height, not an interpolated one.
+    "fabric/src/gameTest/java/dev/aivillages/fabric/FollowRouteGameTests.java",
+    "fabric/src/gameTest/resources/fabric.mod.json",
+    # J06 attempt-16: D's console handoff waits through a partially written acknowledgement.
+    "e2e/parallel_d/client_runner.py",
+    "e2e/joint_cd/test_d_console_handoff.py",
+    # J06 attempt-16 lifecycle refinement: a just-settled job stays hot before the archive may take it.
+    "core/src/main/java/dev/aivillages/core/kernel/RecentSettlements.java",
+    "core/src/test/java/dev/aivillages/core/kernel/RecentSettlementsTest.java",
+    "fabric/src/main/java/dev/aivillages/fabric/KernelSession.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

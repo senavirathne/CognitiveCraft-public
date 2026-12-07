@@ -41,7 +41,7 @@ public final class FollowObservationAdapter {
                 var result=session.advance(new FollowPolicy.Facts(tick,c.actor(),feet(),key.principal(),target,player!=null,actor.isAlive() && (player==null || player.isAlive()),loaded(feet()) && (player==null || player.level()!=level || loaded(target)),c.authorized(),c.reserved(),c.deadline(),c.remainingTravel(),actor.getNavigation().isDone()));
                 if(result.terminal() || result.reason()==Reason.DISCONNECTED || result.feet().distance(result.target())<=4){stopOwned();return result;}
                 if(result.action()!=Action.MOVE_PROPOSAL)return result;
-                Point end=result.proposal();if(!safe(end))return stop(loaded(end)?Reason.UNREACHABLE:Reason.UNLOADED);
+                Point end=standing(result.proposal());if(!safe(end))return stop(loaded(end)?Reason.UNREACHABLE:Reason.UNLOADED);
                 Path path=actor.getNavigation().createPath(BlockPos.containing(end.x(),end.y(),end.z()),0,16);
                 if(path==null || path.getNodeCount()==0)return stop(session.remainingTravel()<1?Reason.TRAVEL_LIMIT:Reason.UNREACHABLE);
                 // Native navigation may return its current Path, including already walked nodes.
@@ -51,7 +51,7 @@ public final class FollowObservationAdapter {
                 path=new Path(remainingNodes,path.getTarget(),path.canReach());
                 // Every accepted path segment is <=8 loaded blocks, including obstacle detours.
                 double length=0;Point previous=feet();int keep=0;boolean limitedByOwner=false;
-                for(int i=0;i<path.getNodeCount() && i<32;i++){var p=path.getNodePos(i);var node=new Point(end.dimension(),p.getX()+.5,p.getY(),p.getZ()+.5);if(!safe(node))return stop(loaded(node)?Reason.UNREACHABLE:Reason.UNLOADED);double next=previous.distance(node);if(length+next>Math.min(8,session.remainingTravel())){limitedByOwner=session.remainingTravel()<8;break;}length+=next;previous=node;keep++;}
+                for(int i=0;i<path.getNodeCount() && i<32;i++){var p=path.getNodePos(i);var node=standing(new Point(end.dimension(),p.getX()+.5,p.getY(),p.getZ()+.5));if(!safe(node))return stop(loaded(node)?Reason.UNREACHABLE:Reason.UNLOADED);double next=previous.distance(node);if(length+next>Math.min(8,session.remainingTravel())){limitedByOwner=session.remainingTravel()<8;break;}length+=next;previous=node;keep++;}
                 // A cached path can have one unwalked waypoint. Native moveTo
                 // accepts that nonempty suffix; requiring a start node again
                 // would reject ordinary progress before the inherited cap.
@@ -68,6 +68,9 @@ public final class FollowObservationAdapter {
     private Point point(ServerPlayer p){return new Point(p.level().dimension().identifier().toString(),p.getX(),p.getY(),p.getZ());}
     private Point feet(){return new Point(level.dimension().identifier().toString(),actor.getX(),actor.getY(),actor.getZ());}
     private boolean loaded(Point p){var b=BlockPos.containing(p.x(),p.y(),p.z());return p.dimension().equals(level.dimension().identifier().toString()) && level.getChunkSource().getChunkNow(b.getX()>>4,b.getZ()>>4)!=null;}
+    /** Feet on the floor of the point's cell: a partial block such as a path, farmland or slab raises them within it. */
+    private Point standing(Point p){var b=BlockPos.containing(p.x(),p.y(),p.z());var floor=level.getBlockState(b).getCollisionShape(level,b);
+        return floor.isEmpty()?new Point(p.dimension(),p.x(),b.getY(),p.z()):new Point(p.dimension(),p.x(),b.getY()+floor.max(net.minecraft.core.Direction.Axis.Y),p.z());}
     private boolean safe(Point p){if(!loaded(p))return false;var b=BlockPos.containing(p.x(),p.y(),p.z());return level.getWorldBorder().isWithinBounds(b) && level.getFluidState(b).isEmpty() && !level.getBlockState(b.below()).getCollisionShape(level,b.below()).isEmpty() && !level.getBlockCollisions(actor,actor.getBoundingBox().move(p.x()-actor.getX(),p.y()-actor.getY(),p.z()-actor.getZ()).deflate(.001)).iterator().hasNext();}
     private void thread(){if(!level.getServer().isSameThread())throw new IllegalStateException("exclusive server owner required");}
 }
