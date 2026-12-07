@@ -132,11 +132,13 @@ public final class RuntimeAHarvestProbe implements ModInitializer {
     }
     private Map<String,Map<String,Object>> stages(KernelSession kernel) {
         var result=new LinkedHashMap<String,Map<String,Object>>();var h=kernel.harvestEvidenceOwner();var hc=new LinkedHashMap<String,String>();
-        for(var e:h.evidence().snapshot().entries())hc.put(e.token(),h.reconcile(e.intent().key()).result().name());
-        result.put("HARVEST",Map.of("journal",h.evidence().snapshot(),"pending",h.evidence().pending(),"fenced",h.evidence().fenced(),"reconciliation",hc,"metrics",h.metrics()));
+        var hr=new LinkedHashMap<String,String>();
+        for(var e:h.evidence().snapshot().entries()){var r=h.reconcile(e.intent().key());hc.put(e.token(),r.result().name());if(r.rule()!=null)hr.put(e.token(),r.rule());}
+        result.put("HARVEST",Map.of("journal",h.evidence().snapshot(),"pending",h.evidence().pending(),"fenced",h.evidence().fenced(),"reconciliation",hc,"reconciliationRules",hr,"metrics",h.metrics()));
         var p=kernel.pickupEvidenceOwner();if(p!=null) {
-            var pc=new LinkedHashMap<String,String>();for(var e:p.evidence().snapshot().entries())pc.put(e.token(),p.evidence().reconcile(e.intent().key()).result().name());
-            result.put("PICKUP",Map.of("journal",p.evidence().snapshot(),"pending",p.evidence().pending(),"fenced",p.evidence().fenced(),"reconciliation",pc,
+            var pc=new LinkedHashMap<String,String>();var pr=new LinkedHashMap<String,String>();
+            for(var e:p.evidence().snapshot().entries()){var r=p.evidence().reconcile(e.intent().key());pc.put(e.token(),r.result().name());if(r.rule()!=null)pr.put(e.token(),r.rule());}
+            result.put("PICKUP",Map.of("journal",p.evidence().snapshot(),"pending",p.evidence().pending(),"fenced",p.evidence().fenced(),"reconciliation",pc,"reconciliationRules",pr,
                     "metrics",Map.of("captureNanos",p.captureNanos(),"captureCpuNanos",p.captureCpuNanos(),"capturePhaseNames",p.capturePhaseNames(),
                             "capturePhaseNanos",p.capturePhaseNanos(),"acknowledgementNanos",p.evidence().acknowledgementNanos())));
         }

@@ -165,40 +165,74 @@ public final class NativePickup {
         return List.copyOf(result);
     }
     public static Reconciliation classify(Entry entry,Observation observation) {
-        if(observation==null || observation.actor()==null || observation.source()==null)return Reconciliation.WAIT_WORLD;
+        return classify(entry,observation,rule->{});
+    }
+    /** A verdict that is not a saved proof reports the one rule that decided it. */
+    public static Reconciliation classify(Entry entry,Observation observation,java.util.function.Consumer<String> rule) {
+        if(observation==null || observation.actor()==null || observation.source()==null)return refuse(rule,"pickup:not-loaded",Reconciliation.WAIT_WORLD);
         var r=entry.result();var actor=observation.actor();var source=observation.source();
-        if(!actor.restoredFromNativeSave() || !source.restoredFromNativeSave() || actor.marker()==null || source.marker()==null)return Reconciliation.UNPROVEN;
-        if(r==null)return Reconciliation.PARTIAL_UNRESOLVED;
-        if(r.live()!=Live.COMPLETE && r.live()!=Live.NO_EFFECT)return Reconciliation.PARTIAL_UNRESOLVED;
+        String refused=!actor.restoredFromNativeSave()?"pickup:actor-not-restored"
+                :!source.restoredFromNativeSave()?"pickup:source-not-restored"
+                :actor.marker()==null?"pickup:actor-marker-missing"
+                :source.marker()==null?"pickup:source-marker-missing"
+                :null;
+        if(refused!=null)return refuse(rule,refused,Reconciliation.UNPROVEN);
+        if(r==null)return refuse(rule,"pickup:no-result",Reconciliation.PARTIAL_UNRESOLVED);
+        if(r.live()!=Live.COMPLETE && r.live()!=Live.NO_EFFECT)return refuse(rule,"pickup:partial",Reconciliation.PARTIAL_UNRESOLVED);
         var expected=new Marker(entry.token(),entry.intent().digest(),MarkerPhase.RESULT,r.digest());
-        if(!actor.participant().equals(r.actor()) || !source.source().equals(r.source()) || !expected.equals(actor.marker()) || !expected.equals(source.marker()))
-            return Reconciliation.TORN_SAVED_COHORT;
+        String torn=!actor.participant().equals(r.actor())?"pickup:actor-state"
+                :!source.source().equals(r.source())?"pickup:source-state"
+                :!expected.equals(actor.marker())?"pickup:actor-marker"
+                :!expected.equals(source.marker())?"pickup:source-marker"
+                :null;
+        if(torn!=null)return refuse(rule,torn,Reconciliation.TORN_SAVED_COHORT);
         var trail=observation.actorTrail();
-        if(trail==null || !trail.restoredFromNativeSave() || !expected.equals(trail.marker()) || !extendsTrail(trail.trail(),entry.intent().actorTrail()))
-            return Reconciliation.UNPROVEN;
+        refused=trail==null?"pickup:actor-trail-missing"
+                :!trail.restoredFromNativeSave()?"pickup:actor-trail-not-restored"
+                :!expected.equals(trail.marker())?"pickup:actor-trail-marker"
+                :!extendsTrail(trail.trail(),entry.intent().actorTrail())?"pickup:actor-trail"
+                :null;
+        if(refused!=null)return refuse(rule,refused,Reconciliation.UNPROVEN);
         if(r.remaining()!=null) {
             var drop=observation.drop();var dt=observation.dropTrail();
-            if(drop==null)return Reconciliation.WAIT_WORLD;
-            if(!drop.restoredFromNativeSave() || !drop.drop().equals(r.remaining()) || !expected.equals(drop.marker())
-                    || dt==null || !dt.restoredFromNativeSave() || !extendsTrail(dt.trail(),entry.intent().dropTrail()) || !expected.equals(dt.marker()))return Reconciliation.UNPROVEN;
-        }else if(observation.drop()!=null)return Reconciliation.TORN_SAVED_COHORT;
+            if(drop==null)return refuse(rule,"pickup:drop-not-loaded",Reconciliation.WAIT_WORLD);
+            refused=!drop.restoredFromNativeSave()?"pickup:drop-not-restored"
+                    :!drop.drop().equals(r.remaining())?"pickup:drop-state"
+                    :!expected.equals(drop.marker())?"pickup:drop-marker"
+                    :dt==null?"pickup:drop-trail-missing"
+                    :!dt.restoredFromNativeSave()?"pickup:drop-trail-not-restored"
+                    :!extendsTrail(dt.trail(),entry.intent().dropTrail())?"pickup:drop-trail"
+                    :!expected.equals(dt.marker())?"pickup:drop-trail-marker"
+                    :null;
+            if(refused!=null)return refuse(rule,refused,Reconciliation.UNPROVEN);
+        }else if(observation.drop()!=null)return refuse(rule,"pickup:live-drop",Reconciliation.TORN_SAVED_COHORT);
         var observedDrop=r.remaining()!=null?observation.dropTrail().trail():entry.intent().dropTrail();
         List<Member> references=members(trail.trail(),observedDrop);var witnesses=observation.memberships();
-        if(witnesses.size()<references.size())return trail.trail().equals(entry.intent().actorTrail()) && observedDrop.equals(entry.intent().dropTrail())?Reconciliation.WAIT_WORLD:Reconciliation.UNPROVEN;
-        if(witnesses.size()!=references.size() || witnesses.stream().map(MembershipWitness::member).distinct().count()!=witnesses.size())return Reconciliation.UNPROVEN;
+        if(witnesses.size()<references.size())return trail.trail().equals(entry.intent().actorTrail()) && observedDrop.equals(entry.intent().dropTrail())
+                ?refuse(rule,"pickup:memberships-loading",Reconciliation.WAIT_WORLD):refuse(rule,"pickup:memberships-missing",Reconciliation.UNPROVEN);
+        if(witnesses.size()!=references.size())return refuse(rule,"pickup:memberships-extra",Reconciliation.UNPROVEN);
+        if(witnesses.stream().map(MembershipWitness::member).distinct().count()!=witnesses.size())return refuse(rule,"pickup:membership-duplicate",Reconciliation.UNPROVEN);
         var indexed=new HashMap<Member,MembershipWitness>();for(var w:witnesses)indexed.put(w.member(),w);
         var frames=new HashMap<Chunk,String>();
         for(Member ref:references) {
-            var w=indexed.get(ref);if(w==null)return Reconciliation.UNPROVEN;
+            var w=indexed.get(ref);if(w==null)return refuse(rule,"pickup:membership-missing",Reconciliation.UNPROVEN);
             String frame=frames.putIfAbsent(ref.chunk(),w.frameDigest());
-            if(frame!=null && !frame.equals(w.frameDigest()))return Reconciliation.TORN_SAVED_COHORT;
+            if(frame!=null && !frame.equals(w.frameDigest()))return refuse(rule,"pickup:frame-torn",Reconciliation.TORN_SAVED_COHORT);
             boolean present=ref.role()==Role.ACTOR?ref.chunk().equals(trail.trail().current()):
                     r.remaining()!=null && ref.chunk().equals(observedDrop.current());
             UUID incarnation=ref.role()==Role.ACTOR?r.actor().incarnation():entry.intent().harvest().result().drops().getFirst().incarnation();
             long revision=ref.role()==Role.ACTOR?r.actor().revision():r.remaining()==null?
                     entry.intent().harvest().result().drops().getFirst().revision():r.remaining().revision();
-            if(!w.restoredFromNativeSave() || w.marker()==null || !w.incarnation().equals(incarnation) || w.revision()!=revision)return Reconciliation.UNPROVEN;
-            if(!w.marker().equals(expected) || w.savedPresent()!=present || w.currentPresent()!=present)return Reconciliation.TORN_SAVED_COHORT;
+            refused=!w.restoredFromNativeSave()?"pickup:membership-not-restored"
+                    :w.marker()==null?"pickup:membership-marker-missing"
+                    :!w.incarnation().equals(incarnation)?"pickup:membership-incarnation"
+                    :w.revision()!=revision?"pickup:membership-revision"
+                    :null;
+            if(refused!=null)return refuse(rule,refused,Reconciliation.UNPROVEN);
+            torn=!w.marker().equals(expected)?"pickup:membership-marker"
+                    :w.savedPresent()!=present || w.currentPresent()!=present?"pickup:membership-presence"
+                    :null;
+            if(torn!=null)return refuse(rule,torn,Reconciliation.TORN_SAVED_COHORT);
         }
         return r.live()==Live.COMPLETE?Reconciliation.SAVED_COMPLETE:Reconciliation.SAVED_NO_EFFECT;
     }

@@ -135,20 +135,41 @@ public final class NativeHarvest {
         return new Result(intent.digest(),live,source,drops,null,usage,failure,actor,receipt);
     }
     public static Reconciliation classify(Entry entry,Witness actor,SourceWitness source,List<DropWitness> drops) {
-        if(actor==null || source==null || drops==null || drops.stream().anyMatch(Objects::isNull))return Reconciliation.WAIT_WORLD;
-        if(!actor.restoredFromNativeSave() || actor.marker()==null || !entry.intent.actorBefore.sameIdentity(actor.participant())
-                || !source.restoredFromNativeSave || source.marker==null || !entry.intent.source.sameIdentity(source.source)
-                || !source.marker.effect().equals(entry.token()) || !source.marker.intent().equals(entry.intent.digest()))return Reconciliation.UNPROVEN;
+        return classify(entry,actor,source,drops,rule->{});
+    }
+    /** A verdict that is not a saved proof reports the one rule that decided it. */
+    public static Reconciliation classify(Entry entry,Witness actor,SourceWitness source,List<DropWitness> drops,java.util.function.Consumer<String> rule) {
+        if(actor==null || source==null || drops==null || drops.stream().anyMatch(Objects::isNull))return refuse(rule,"harvest:not-loaded",Reconciliation.WAIT_WORLD);
+        String refused=!actor.restoredFromNativeSave()?"harvest:actor-not-restored"
+                :actor.marker()==null?"harvest:actor-marker-missing"
+                :!entry.intent.actorBefore.sameIdentity(actor.participant())?"harvest:actor-identity"
+                :!source.restoredFromNativeSave?"harvest:source-not-restored"
+                :source.marker==null?"harvest:source-marker-missing"
+                :!entry.intent.source.sameIdentity(source.source)?"harvest:source-identity"
+                :!source.marker.effect().equals(entry.token()) || !source.marker.intent().equals(entry.intent.digest())?"harvest:source-marker"
+                :null;
+        if(refused!=null)return refuse(rule,refused,Reconciliation.UNPROVEN);
         // A saved PREPARED source cannot exclude a separately saved spawned drop.
-        if(entry.result==null || source.marker.phase()!=MarkerPhase.RESULT)return Reconciliation.PARTIAL_UNRESOLVED;
-        if(!actor.marker().equals(source.marker) || !actor.participant().equals(entry.result.actor) || !source.marker.result().equals(entry.result.digest()) || !source.source.equals(entry.result.source))return Reconciliation.TORN_SAVED_COHORT;
-        if(drops.size()!=entry.result.drops.size())return Reconciliation.WAIT_WORLD;
+        if(entry.result==null)return refuse(rule,"harvest:no-result",Reconciliation.PARTIAL_UNRESOLVED);
+        if(source.marker.phase()!=MarkerPhase.RESULT)return refuse(rule,"harvest:source-not-result",Reconciliation.PARTIAL_UNRESOLVED);
+        String torn=!actor.marker().equals(source.marker)?"harvest:actor-marker"
+                :!actor.participant().equals(entry.result.actor)?"harvest:actor-state"
+                :!source.marker.result().equals(entry.result.digest())?"harvest:source-result-marker"
+                :!source.source.equals(entry.result.source)?"harvest:source-state"
+                :null;
+        if(torn!=null)return refuse(rule,torn,Reconciliation.TORN_SAVED_COHORT);
+        if(drops.size()!=entry.result.drops.size())return refuse(rule,"harvest:drops-loading",Reconciliation.WAIT_WORLD);
         for(int n=0;n<drops.size();n++) {
             var witness=drops.get(n);
-            if(!witness.restoredFromNativeSave || witness.marker==null || !witness.drop.equals(entry.result.drops.get(n)))return Reconciliation.UNPROVEN;
-            if(!witness.marker.equals(source.marker))return Reconciliation.TORN_SAVED_COHORT;
+            String drop=!witness.restoredFromNativeSave?"harvest:drop-not-restored"
+                    :witness.marker==null?"harvest:drop-marker-missing"
+                    :!witness.drop.equals(entry.result.drops.get(n))?"harvest:drop-state"
+                    :null;
+            if(drop!=null)return refuse(rule,drop,Reconciliation.UNPROVEN);
+            if(!witness.marker.equals(source.marker))return refuse(rule,"harvest:drop-marker",Reconciliation.TORN_SAVED_COHORT);
         }
-        return switch(entry.result.live){case COMPLETE->Reconciliation.SAVED_COMPLETE;case NO_EFFECT->Reconciliation.SAVED_NO_EFFECT;case PARTIAL,UNRECEIPTED_EFFECT->Reconciliation.PARTIAL_UNRESOLVED;};
+        return switch(entry.result.live){case COMPLETE->Reconciliation.SAVED_COMPLETE;case NO_EFFECT->Reconciliation.SAVED_NO_EFFECT;
+            case PARTIAL,UNRECEIPTED_EFFECT->refuse(rule,"harvest:partial",Reconciliation.PARTIAL_UNRESOLVED);};
     }
     public static byte[] encode(Entry entry) {
         return boundedBytes(entryRow(entry));

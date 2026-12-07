@@ -28,6 +28,21 @@ final class NativeHarvestTest {
     static NativeDeposit.Witness actor(Entry e,boolean restored){return new NativeDeposit.Witness(e.result().actor(),marker(e),restored);}
     static SourceWitness source(Entry e,boolean restored){return new SourceWitness(e.result().source(),marker(e),restored);}
     static List<DropWitness> drops(Entry e,boolean restored){return e.result().drops().stream().map(d->new DropWitness(d,marker(e),restored)).toList();}
+    static List<String> rules(Entry e,NativeDeposit.Witness actor,SourceWitness source,List<DropWitness> drops) {
+        var rules=new ArrayList<String>();classify(e,actor,source,drops,rules::add);return rules;
+    }
+    @Test void aHarvestVerdictNamesTheOneRuleThatDecidedIt() {
+        Entry e=completed(intent());var s=e.result().source();
+        assertEquals(List.of(),rules(e,actor(e,true),source(e,true),drops(e,true)));
+        assertEquals(List.of("harvest:not-loaded"),rules(e,null,null,drops(e,true)));
+        assertEquals(List.of("harvest:source-not-restored"),rules(e,actor(e,true),source(e,false),drops(e,true)));
+        assertEquals(List.of("harvest:source-identity"),rules(e,actor(e,true),
+                new SourceWitness(new Source(s.dimension(),s.x(),s.y(),s.z(),UUID.randomUUID(),s.revision(),s.state()),marker(e),true),drops(e,true)));
+        assertEquals(List.of("harvest:source-state"),rules(e,actor(e,true),
+                new SourceWitness(new Source(s.dimension(),s.x(),s.y(),s.z(),s.incarnation(),s.revision()+1,s.state()),marker(e),true),drops(e,true)));
+        assertEquals(List.of("harvest:drops-loading"),rules(e,actor(e,true),source(e,true),List.of()));
+        assertEquals(List.of("harvest:drop-not-restored"),rules(e,actor(e,true),source(e,true),drops(e,false)));
+    }
     @Test void exactOriginalOperationReceiptAndSavedWitnessesRoundTripWithoutNewAuthority() {
         Entry e=completed(intent());assertEquals(e,decode(encode(e)));assertEquals(Reconciliation.UNPROVEN,classify(e,actor(e,true),source(e,false),drops(e,false)));
         assertEquals(Reconciliation.SAVED_COMPLETE,classify(e,actor(e,true),source(e,true),drops(e,true)));

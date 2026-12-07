@@ -95,6 +95,18 @@ final class NativePickupTest {
             assertEquals(i.harvest().result().receipt().batchId(),e.result().receipt().batchId());
         }
     }
+    static List<String> rules(Entry e,Observation o) {
+        var rules=new ArrayList<String>();classify(e,o,rules::add);return rules;
+    }
+    @Test void aPickupVerdictNamesTheOneRuleThatDecidedIt() {
+        var e=completed(intent(harvest(1)),0);var o=saved(e);
+        assertEquals(List.of(),rules(e,o));
+        assertEquals(List.of("pickup:not-loaded"),rules(e,null));
+        assertEquals(List.of("pickup:memberships-loading"),rules(e,members(o,List.of())));
+        assertEquals(List.of("pickup:actor-not-restored"),rules(e,new Observation(new NativeDeposit.Witness(e.result().actor(),marker(e),false),o.source(),null,o.actorTrail(),null,o.memberships())));
+        var wrong=new NativeDeposit.Marker(e.token(),e.intent().digest(),NativeDeposit.MarkerPhase.MUTATING,"");
+        assertEquals(List.of("pickup:actor-marker"),rules(e,new Observation(new NativeDeposit.Witness(e.result().actor(),wrong,true),o.source(),null,o.actorTrail(),null,o.memberships())));
+    }
     @Test void bareAbsenceWithoutEveryNativeFrameNeverProvesPickup() {
         var e=completed(intent(harvest(1)),0);var o=saved(e);
         assertEquals(Reconciliation.WAIT_WORLD,classify(e,members(o,List.of())));

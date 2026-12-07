@@ -43,9 +43,11 @@ public final class PickupEvidenceStore {
         public Entry entry() { return entry; }
     }
     public static final class Reconciled {
-        private final PickupEvidenceStore owner;private final Entry entry;private final Observation observation;private final Reconciliation result;
-        private Reconciled(PickupEvidenceStore owner,Entry entry,Observation observation,Reconciliation result){this.owner=owner;this.entry=entry;this.observation=observation;this.result=result;}
+        private final PickupEvidenceStore owner;private final Entry entry;private final Observation observation;private final Reconciliation result;private final String rule;
+        private Reconciled(PickupEvidenceStore owner,Entry entry,Observation observation,Reconciliation result,String rule){this.owner=owner;this.entry=entry;this.observation=observation;this.result=result;this.rule=rule;}
         public Entry entry(){return entry;}public Observation observation(){return observation;}public Reconciliation result(){return result;}
+        /** The rule that decided a result other than a saved proof; null otherwise. */
+        public String rule(){return rule;}
         public UUID process(){return owner.process;}
     }
     private record Written(Snapshot snapshot,Throwable failure,long at,long elapsedNanos){}
@@ -173,9 +175,12 @@ public final class PickupEvidenceStore {
     public Reconciled reconcile(Key key) {
         thread();Objects.requireNonNull(key);Entry entry=find(state,key);if(entry==null&&pending!=null)entry=find(pending,key);
         if(entry==null)return null;
-        if(fenced||pending!=null||!ancestry(entry))return new Reconciled(this,entry,null,Reconciliation.UNPROVEN);
-        if(entry.verification()!=null)return new Reconciled(this,entry,null,entry.verification().outcome());
-        Observation observation=port.restored(entry);return new Reconciled(this,entry,observation,NativePickup.classify(entry,observation));
+        if(fenced||pending!=null||!ancestry(entry))return new Reconciled(this,entry,null,Reconciliation.UNPROVEN,
+                fenced?"store:fenced":pending!=null?"store:write-pending":"pickup:ancestry");
+        if(entry.verification()!=null)return new Reconciled(this,entry,null,entry.verification().outcome(),null);
+        Observation observation=port.restored(entry);var rule=new String[1];
+        var result=NativePickup.classify(entry,observation,r->rule[0]=r);
+        return new Reconciled(this,entry,observation,result,rule[0]);
     }
     /** Reobserve the whole native cohort and publish verification before releasing any retained owner. */
     public Code verify(Reconciled proof) {

@@ -218,7 +218,8 @@ public final class NativeDeposit {
         boolean proof=joined==Reconciliation.SAVED_COMPLETE || joined==Reconciliation.SAVED_NO_EFFECT || joined==Reconciliation.PREPARED_NO_EFFECT;
         return proof?refuse(rule,"deposit:joined-disagrees",Reconciliation.UNPROVEN):Reconciliation.UNPROVEN;
     }
-    static Reconciliation refuse(Consumer<String> rule,String name,Reconciliation verdict){rule.accept(name);return verdict;}
+    /** Reports the rule that decided a verdict other than a proof, and returns the verdict. */
+    static <V> V refuse(Consumer<String> rule,String name,V verdict){rule.accept(name);return verdict;}
     private static Reconciliation classifyParticipants(Entry entry,Witness actor,Witness chest,Consumer<String> rule) {
         if(actor==null || chest==null)return refuse(rule,"participants:not-loaded",Reconciliation.WAIT_WORLD);
         if(!actor.restoredFromNativeSave || !chest.restoredFromNativeSave)return refuse(rule,"participants:not-restored",Reconciliation.UNPROVEN);

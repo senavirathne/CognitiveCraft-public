@@ -154,6 +154,13 @@ J06_OWNER_AMENDMENT = {
     "e2e/fetch.py",
     "e2e/parallel_a/freeze_runtime.py",
     "e2e/parallel_i00/endurance.py",
+    # Class 2: harvest and pickup reconciliations name their rule too.
+    "core/src/main/java/dev/aivillages/core/kernel/runtime/evidence/HarvestEvidenceStore.java",
+    "core/src/main/java/dev/aivillages/core/kernel/runtime/evidence/NativeHarvest.java",
+    "core/src/main/java/dev/aivillages/core/kernel/runtime/evidence/NativePickup.java",
+    "core/src/main/java/dev/aivillages/core/kernel/runtime/evidence/PickupEvidenceStore.java",
+    "core/src/test/java/dev/aivillages/core/kernel/runtime/evidence/NativeHarvestTest.java",
+    "core/src/test/java/dev/aivillages/core/kernel/runtime/evidence/NativePickupTest.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",
