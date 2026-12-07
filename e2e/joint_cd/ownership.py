@@ -104,6 +104,8 @@ J06_OWNER_AMENDMENT = {
     "core/src/main/java/dev/aivillages/core/kernel/SurvivalGateway.java",
     "core/src/test/java/dev/aivillages/core/kernel/OakLogGatewayTest.java",
     "core/src/test/java/dev/aivillages/core/kernel/OakLogTestSupport.java",
+    # J06 attempt-15: a native trace names the rule that ended a follow (J05-ADV-14/15 inconclusives).
+    "fabric/src/main/java/dev/aivillages/fabric/logistics/FollowObservationAdapter.java",
 }
 J01_COMPOSITION = {
     "core/src/main/java/dev/aivillages/core/kernel/WorldRetentionManager.java",

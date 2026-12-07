@@ -24,7 +24,15 @@ public final class FollowObservationAdapter {
         private Route(FollowPolicy.Session session){this.session=session;}
         public FollowState state(){return session.state();}public FollowPolicy.Goal goal(){return session.goal();}public int pathNodes(){return pathNodes;}public double pathLength(){return pathLength;}public String diagnostic(){return diagnostic;}
         public FollowState step(){return step(java.util.function.BooleanSupplier::getAsBoolean);}
-        public FollowState step(java.util.function.Predicate<java.util.function.BooleanSupplier> execute){thread();if(state().terminal())return state();long tick=level.getGameTime();if(lastStep==tick)return state();lastStep=tick;
+        public FollowState step(java.util.function.Predicate<java.util.function.BooleanSupplier> execute){thread();if(state().terminal())return state();
+            FollowState result=advance(execute);
+            // Native traces name the rule that ended a follow; the job reports only TARGET_UNAVAILABLE.
+            if(result.terminal() && Boolean.getBoolean("cognitivecraft.gametest.trace"))
+                System.out.println("D10 native follow stop "+result+" diagnostic="+diagnostic+" owned="+(owned!=null)
+                        +" navigationDone="+actor.getNavigation().isDone()+" onGround="+actor.onGround());
+            return result;
+        }
+        private FollowState advance(java.util.function.Predicate<java.util.function.BooleanSupplier> execute){long tick=level.getGameTime();if(lastStep==tick)return state();lastStep=tick;
             try{Actor key=goal().actor();Control c=authority.observe(key,tick);ServerPlayer player=authenticatedPlayers.apply(key.principal());
                 if(c==null || !nativeIdentity(key))return stop(Reason.IDENTITY_CHANGED);
                 if(c.reserved() || !actor.getNavigation().isDone() && actor.getNavigation().getPath()!=owned)return stop(Reason.RESOURCE_RESERVED);
