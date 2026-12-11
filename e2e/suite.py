@@ -51,6 +51,7 @@ PROFILES["rb006b"] = ["GP-RB-06B"]
 PROFILES["rb006b-placement"] = ["GP-RB-06B-PLACEMENT"]
 PROFILES["rb007"] = ["GP-RB-07"]
 PROFILES["rb008"] = ["GP-RB-08"]
+PROFILES["ek00-preflight"] = ["W00-ENROLLMENT"]
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -358,17 +359,22 @@ class Harness:
                   "Console setup delivery")
         self.event("console-lifecycle" if lifecycle else "fixture-setup", request)
 
-    def setup(self, two=True, legacy=False):
+    def setup(self, two=True, legacy=False, *, operators=True):
         write_fixture(self.root, "F3" if legacy else "F0")
         self.console(arena_commands(two, legacy))
-        self.console(["op PlayerA", "tp PlayerA 2.5 201 5.5 180 0", "spawnpoint PlayerA 2 201 5"] +
-                     (["op PlayerB", "tp PlayerB 15.5 201 5.5 180 0", "spawnpoint PlayerB 15 201 5"] if two else []))
+        positions = [("PlayerA", 2)] + ([("PlayerB", 15)] if two else [])
+        commands = []
+        for player, x in positions:
+            if operators:
+                commands.append(f"op {player}")
+            commands.extend([f"tp {player} {x + .5} 201 5.5 180 0", f"spawnpoint {player} {x} 201 5"])
+        self.console(commands)
         self.wait(lambda: self.snapshot() and len(self.snapshot()["actors"]) == (2 if two else 1), "Contained adult villagers")
         state = self.snapshot()
         require(all("open=false" in state["blocks"][f"{x},201,4"] for x in ([2, 15] if two else [2])), "Closed pen gates")
         require(all(201 <= a["pos"][1] < 202 for a in state["actors"]), "Villagers safely on floating platform")
         require(all(a["alive"] and not a["baby"] and not a["noAI"] for a in state["actors"]), "Adult villagers must retain normal AI")
-        for player, x in [("PlayerA", 2)] + ([("PlayerB", 15)] if two else []):
+        for player, x in positions:
             self.wait(lambda: (s if (s := self.client_snapshot(player)) and
                               math.dist(s["pos"], [x+.5, 201, 5.5]) < .5 else None), "Synchronized arena spawn " + player)
             candidates = [a for a in state["actors"] if math.dist(a["pos"], [x+.5,201,5.5]) <= 6]
@@ -718,6 +724,58 @@ def smoke(h: Harness):
     h.disconnect("PlayerA")
     return {"citizen": citizen, "entity": h.entities["PlayerA"], "players": h.players,
             "clientJvmRestart": restarted, "modelCalls": 0}
+
+
+def ek00_enrollment(h: Harness):
+    """Exercise the first W00 player action in a fresh world with ordinary permissions."""
+    require(not (h.root / "server/game").exists(), "Enrollment preflight requires a new run directory")
+    h.start("server")
+    h.start("PlayerA")
+    h.start("PlayerB")
+    h.setup(operators=False)
+    players = ("PlayerA", "PlayerB")
+    kernel_nodes = {p: sorted(h.client_snapshot(p)["tree"]["kernel"]) for p in players}
+    require(all("harvest" in nodes and "inference" not in nodes for nodes in kernel_nodes.values()),
+            "Expected the ordinary connected-player command tree")
+    require(not read(h.root / "server/game/ops.json", []), "Fresh world has operators")
+
+    def ready():
+        snapshot = h.snapshot()
+        return snapshot if all("citizens" in snapshot["players"][p] for p in players) else None
+
+    before = h.wait(ready, "Fresh citizen registry visible to the native observer")
+    require(all(not before["players"][p]["citizens"]["citizens"] for p in players),
+            "Fresh world contains an enrolled citizen")
+    actor = min(before["actors"], key=lambda a: math.dist(a["pos"], before["players"]["PlayerA"]["pos"]))
+    require(actor["alive"] and not actor["baby"] and not actor["controlled"]
+            and math.dist(actor["pos"], before["players"]["PlayerA"]["pos"]) < 6,
+            "Expected an unclaimed adult within normal enrollment range")
+    h.actions_active = True
+    response = h.command("PlayerA", "/aivillage kernel enroll",
+                         "Kernel actor=" + UUID_PATTERN + "|(?i:unknown or incomplete command|permission)")
+    citizen_match = re.search("Kernel actor=(" + UUID_PATTERN + ")", response)
+
+    def observe():
+        snapshot = ready()
+        if snapshot is None or snapshot["gameTick"] <= before["gameTick"]:
+            return None
+        citizens = snapshot["players"]["PlayerA"]["citizens"]["citizens"]
+        if citizen_match and not citizens:
+            return None
+        return snapshot
+
+    after = h.wait(observe, "Independent citizen observation after the player command")
+    deltas = {p: after["players"][p]["citizens"]["citizens"] for p in players}
+    evidence = {"commandTrees": kernel_nodes, "feedback": response, "nearestActor": actor,
+                "beforeTick": before["gameTick"], "afterTick": after["gameTick"], "citizensAfter": deltas}
+    atomic(h.root / "cases" / "W00-ENROLLMENT" / "observation.json", evidence)
+    h.screenshot("PlayerA", "enrollment-response", chat=True)
+    require(citizen_match is not None, f"Ordinary player could not enroll the nearby villager: {response}")
+    require(len(deltas["PlayerA"]) == 1 and not deltas["PlayerB"], "Enrollment changed the wrong ownership scope")
+    enrolled = deltas["PlayerA"][0]["actor"]
+    require(enrolled["citizenId"] == citizen_match.group(1) and enrolled["entityId"] == actor["uuid"],
+            "Server enrollment does not match the client's response and the nearby villager")
+    return evidence
 
 
 def commands_and_permissions(h: Harness):
@@ -1572,7 +1630,8 @@ def main():
                 "E2E-CANCEL-001": cancellation, "E2E-MUTATION-001": interference,
                 "E2E-CLIENT-LOSS-001": client_loss, "E2E-RECOVERY-001": graceful_recovery,
                 "E2E-RECOVERY-002": hard_recovery, "E2E-NLU-001": natural_language,
-                "E2E-AI-001": acquire_real_skill, "E2E-LEASE-001": queued_competition}
+                "E2E-AI-001": acquire_real_skill, "E2E-LEASE-001": queued_competition,
+                "W00-ENROLLMENT": ek00_enrollment}
     from lifecycle import scenario as lifecycle_scenario
     registry["GP-E2E-029"] = lifecycle_scenario
     from oak import scenario as oak_scenario
