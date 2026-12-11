@@ -752,12 +752,14 @@ def ek00_enrollment(h: Harness):
             "Expected an unclaimed adult within normal enrollment range")
     h.actions_active = True
     response = h.command("PlayerA", "/aivillage kernel enroll",
-                         "Kernel actor=" + UUID_PATTERN + "|(?i:unknown or incomplete command|permission)")
+                         "Kernel actor=" + UUID_PATTERN
+                         + "|(?i:unknown or incomplete command|incorrect argument for command|permission)")
+    response_observed_at = time.time_ns() // 1_000_000
     citizen_match = re.search("Kernel actor=(" + UUID_PATTERN + ")", response)
 
     def observe():
         snapshot = ready()
-        if snapshot is None or snapshot["gameTick"] <= before["gameTick"]:
+        if snapshot is None or snapshot["time"] <= response_observed_at:
             return None
         citizens = snapshot["players"]["PlayerA"]["citizens"]["citizens"]
         if citizen_match and not citizens:
