@@ -52,6 +52,7 @@ PROFILES["rb006b-placement"] = ["GP-RB-06B-PLACEMENT"]
 PROFILES["rb007"] = ["GP-RB-07"]
 PROFILES["rb008"] = ["GP-RB-08"]
 PROFILES["ek00-preflight"] = ["W00-ENROLLMENT"]
+PROFILES["ek00-harvest-preflight"] = ["W00-HARVEST-INGRESS"]
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -777,6 +778,104 @@ def ek00_enrollment(h: Harness):
     enrolled = deltas["PlayerA"][0]["actor"]
     require(enrolled["citizenId"] == citizen_match.group(1) and enrolled["entityId"] == actor["uuid"],
             "Server enrollment does not match the client's response and the nearby villager")
+    return evidence
+
+
+def ek00_harvest_ingress(h: Harness):
+    """Check the structured request boundary after normal administrator provisioning."""
+    h.fresh(two=True)
+    citizen = h.enroll()
+    h.enroll("PlayerB", "Mira")
+    h.release_gate()
+    h.console(["deop PlayerA", "deop PlayerB"], lifecycle=True)
+
+    def ordinary_command_trees():
+        trees = {player: sorted(h.client_snapshot(player)["tree"]["kernel"]) for player in h.players}
+        return trees if all("harvest" in nodes and "inference" not in nodes for nodes in trees.values()) else None
+
+    trees = h.wait(ordinary_command_trees, "Both players received their ordinary command trees")
+    require(read(h.root / "server/game/ops.json") == [], "Operator privileges still active")
+    catalog = h.command("PlayerA", "/aivillage kernel catalog", "catalog=")
+    require("catalog=[]" in catalog and "inference=false" in catalog,
+            "Expected an empty catalog with inference disabled at startup")
+
+    source, destination = ARENA["source"], ARENA["destination"]
+    chest = ",".join(map(str, destination))
+
+    def physical(snapshot, area):
+        cells = [f"{x},{area[1]},{z}" for x in range(area[0], area[3] + 1)
+                 for z in range(area[2], area[5] + 1)]
+        return {"crops": {cell: snapshot["blocks"][cell] for cell in cells},
+                "chest": snapshot["containers"][chest],
+                "actorInventories": {actor["uuid"]: actor["inventory"] for actor in snapshot["actors"]},
+                "drops": snapshot["drops"],
+                "modelCalls": {key: snapshot[key] for key in ("generationCalls", "needleCalls")}}
+
+    before = h.snapshot()
+    initial = physical(before, source)
+    require(all("minecraft:wheat" in block and "age=7" in block for block in initial["crops"].values())
+            and not initial["chest"] and not initial["drops"], "Expected mature crops and an empty destination")
+    h.actions_active = True
+    command = f"/aivillage kernel harvest {citizen} 4 " + " ".join(map(str, source + destination))
+    denial = h.command("PlayerB", command, "another principal")
+    run = h.submit()
+    view = h.terminal("PlayerA", run)
+    feedback = h.command("PlayerA", f"/aivillage kernel status {run}", "phase=TERMINAL")
+    after = h.snapshot()
+    final = physical(after, source)
+    evidence = {"commandTrees": trees, "catalogBefore": catalog, "request": command, "foreignFeedback": denial,
+                "ownerFeedback": feedback, "ownerView": view, "beforeTick": before["gameTick"],
+                "afterTick": after["gameTick"], "before": initial, "after": final}
+    atomic(h.root / "cases/W00-HARVEST-INGRESS/observation.json", evidence)
+    require(view["routing"]["status"] == "MISSING_IMPLEMENTATION" and view["marker"]["reason"] == "MODEL_UNAVAILABLE",
+            "Authorized harvest did not reach the empty-repository research boundary: " + feedback)
+    require(view["marker"]["effects"] == 0 and not view["receipts"] and final == initial,
+            "A disabled research request changed native custody or attempted inference in the mod")
+    for key in ("runs", "jobs"):
+        require(after["players"]["PlayerB"][key] == before["players"]["PlayerB"][key],
+                "Foreign harvest created a run or job")
+
+    # A second player obtains wheat in survival and physically puts it in the chest.
+    # The requested plot contains only an immature plant.
+    item = "minecraft:wheat"
+    donor_crop = ARENA["reuseSource"][:3]
+    donor_key = ",".join(map(str, donor_crop))
+    require(player_inventory(h, "PlayerB", item) == 0, "PlayerB already has wheat")
+    h.walk("PlayerB", donor_crop, reach=2.0)
+    h.action("PlayerB", "break", pos=donor_crop)
+    h.wait(lambda: "minecraft:air" in h.snapshot()["blocks"][donor_key], "PlayerB broke the donor crop")
+    h.walk("PlayerB", donor_crop, reach=.65)
+    h.wait(lambda: player_inventory(h, "PlayerB", item) == 1, "PlayerB picked up the donor wheat")
+    h.walk("PlayerB", destination)
+    h.action("PlayerB", "open", pos=destination)
+
+    def donor_slot():
+        menu = h.client_snapshot("PlayerB")
+        if menu["menu"] > 0:
+            return next((slot for slot in menu["slots"] if slot["playerInventory"] and slot["item"] == item), None)
+        return None
+
+    slot = h.wait(donor_slot, "PlayerB's synchronized chest and carried wheat")
+    h.action("PlayerB", "menu-click", slot=slot["slot"], quick=True)
+    h.wait(lambda: h.container(destination) == 1 and player_inventory(h, "PlayerB", item) == 0,
+           "Native chest credited the wheat from PlayerB's inventory")
+    h.action("PlayerB", "close-menu")
+    require(h.menu_count("PlayerA", destination) == 1, "PlayerA could not independently see the prefill")
+
+    immature = [4, 201, 10, 4, 201, 10]
+    control_before = physical(h.snapshot(), immature)
+    require("age=2" in control_before["crops"]["4,201,10"], "Expected the immature control crop")
+    control_run = h.submit(amount=1, source=immature)
+    control_view = h.terminal("PlayerA", control_run)
+    control_after = physical(h.snapshot(), immature)
+    control = {"donorCrop": donor_crop, "wheatFromPlayerB": 1, "blockedView": control_view,
+               "before": control_before, "after": control_after}
+    atomic(h.root / "cases/W00-HARVEST-INGRESS/prefill-control.json", control)
+    require(control_view["routing"]["status"] == "BLOCKED" and control_view["marker"]["reason"] == "RESOURCE_MISSING",
+            "Immature crop and PlayerB's wheat were misclassified: " + control_view["description"])
+    require(control_view["marker"]["effects"] == 0 and not control_view["receipts"] and control_after == control_before,
+            "The blocked request touched native custody or credited PlayerB's stock")
+    evidence["prefillControl"] = control
     return evidence
 
 
@@ -1633,7 +1732,7 @@ def main():
                 "E2E-CLIENT-LOSS-001": client_loss, "E2E-RECOVERY-001": graceful_recovery,
                 "E2E-RECOVERY-002": hard_recovery, "E2E-NLU-001": natural_language,
                 "E2E-AI-001": acquire_real_skill, "E2E-LEASE-001": queued_competition,
-                "W00-ENROLLMENT": ek00_enrollment}
+                "W00-ENROLLMENT": ek00_enrollment, "W00-HARVEST-INGRESS": ek00_harvest_ingress}
     from lifecycle import scenario as lifecycle_scenario
     registry["GP-E2E-029"] = lifecycle_scenario
     from oak import scenario as oak_scenario
