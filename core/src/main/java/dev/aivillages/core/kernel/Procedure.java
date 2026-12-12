@@ -12,7 +12,32 @@ public final class Procedure {
     public interface Gateway extends GatewayPort {
         boolean released(UUID run);
         ActionHandle startChild(ValidatedRequest child, RunCorrelation pin, PrimitiveRequirement operation,
-                                Map<String, Value> arguments, Budgets.Ledger usage, ResourceDelivery.Receipt input);
+                                Map<String, Value> arguments, Budgets.Ledger usage, Handoff handoff);
+    }
+
+    /** In-memory only. Created per run, captured by the native writer, consumed by the next call.
+     * A journal cannot reconstruct the live slot identities after a restart. */
+    public static final class Handoff {
+        private ResourceDelivery.Receipt observed, input;
+        private java.util.function.BooleanSupplier unchanged;
+
+        Handoff() {}
+        void capture(ResourceDelivery.Receipt row, java.util.function.BooleanSupplier check) {
+            if (observed != null || row.stage() != ResourceDelivery.Stage.DEPOSIT || row.transformation() == null)
+                throw new IllegalStateException("Unexpected intermediate deposit");
+            observed = row;
+            unchanged = Objects.requireNonNull(check);
+        }
+        void bind(ResourceDelivery.Receipt receipt) {
+            if (input != null || !receipt.equals(observed)) throw new IllegalStateException("Unwitnessed deposit");
+            input = receipt;
+        }
+        ResourceDelivery.Receipt input() { return input; }
+        boolean current() {
+            if (input == null) return false;
+            try { return unchanged.getAsBoolean(); }
+            catch (RuntimeException unavailable) { return false; }
+        }
     }
     private static final String PREFIX = "cognitivecraft:procedure/";
     private static final Set<String> ARGUMENTS = Set.of("actor", "amount", "source", "destination", "other");

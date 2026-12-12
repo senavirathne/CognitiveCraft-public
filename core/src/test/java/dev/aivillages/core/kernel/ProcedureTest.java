@@ -11,7 +11,7 @@ import static dev.aivillages.core.kernel.VersionedSkillRepository.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ProcedureTest {
-    private static final ContainerRef RELAY = new ContainerRef(ACTOR.dimension(), 2, 0, 1);
+    static final ContainerRef RELAY = new ContainerRef(ACTOR.dimension(), 2, 0, 1);
     private final ValidatedRequest bound = new ValidatedRequest(
             Procedure.request(ACTOR, SOURCE, "stick", TARGET, "oak_planks", RELAY),
             OWNER, JobLifecycleStoreTest.observation());
@@ -149,12 +149,13 @@ final class ProcedureTest {
     }
 
     private final JobLifecycleStoreTest.Memory memory = new JobLifecycleStoreTest.Memory(OWNER.scope().worldId());
-    private JobLifecycleStore reopen() {
+    JobLifecycleStore reopen() {
         return new JobLifecycleStore(memory.state, memory,
                 JobLifecycleStore.privateJobs((actor, caller) -> ACTOR.equals(actor) && OWNER.equals(caller)),
                 c -> {}, PlanningGoals.catalog(), JobLifecycleStoreTest.environment(), CLOCK, Jobs.Settings.defaults(), false);
     }
-    private Jobs.Job assign(JobLifecycleStore jobs) {
+    BoundedSkillExecutor.ArtifactSource artifacts() { return catalog; }
+    Jobs.Job assign(JobLifecycleStore jobs) {
         var id = UUID.randomUUID();
         var allowance = OakPlankProduction.executionLimits(CLOCK.millis()).total();
         var created = jobs.create(id, id, bound.request(), OWNER, bound.observation(), allowance, List.of());

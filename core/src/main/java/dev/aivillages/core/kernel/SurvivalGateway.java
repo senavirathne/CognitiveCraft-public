@@ -191,6 +191,7 @@ public final class SurvivalGateway implements GatewayPort {
         /** Explicit placement MOVE keeps the approved block out of the worker's standing footprint. */
         default Movement movePlacement(ActorRef actor,Cell target,FacilityRef approved,int maximum) {return moveRecipe(actor,target,maximum);}
         default RecipeTransaction.Preflight recipePreflight(ValidatedRequest request) {return RecipeTransaction.Preflight.unsupported();}
+        default java.util.function.BooleanSupplier watchIntermediate(ContainerRef target) { return () -> false; }
         default RecipeTransaction.Mutation withdrawRecipeInput(ActorRef actor,ContainerRef source,
                 RecipeTransaction.Preflight captured,String expectedCustody,String expectedSource) {
             return RecipeTransaction.Mutation.blocked(Reason.UNSUPPORTED_PRIMITIVE);
@@ -301,7 +302,7 @@ public final class SurvivalGateway implements GatewayPort {
         String placementCustody="",placementSource="";
         boolean tableWithdrawn,tablePlaced;
         String recipeCustody="",recipeSource="";
-        ResourceDelivery.Receipt input;
+        Procedure.Handoff handoff;
         UUID craftBatch;
         int inputsWithdrawn,outputsProduced,batchOutputs;
         boolean inputPending;
@@ -478,7 +479,7 @@ public final class SurvivalGateway implements GatewayPort {
         return start(request, correlation, primitive, arguments, usage, null);
     }
     ActionHandle start(ValidatedRequest request, RunCorrelation correlation, PrimitiveRequirement primitive,
-                       Map<String, Value> arguments, Budgets.Ledger usage, ResourceDelivery.Receipt input) {
+                       Map<String, Value> arguments, Budgets.Ledger usage, Procedure.Handoff handoff) {
         thread();
         Objects.requireNonNull(request); Objects.requireNonNull(correlation);
         Objects.requireNonNull(arguments); Objects.requireNonNull(usage);
@@ -502,7 +503,7 @@ public final class SurvivalGateway implements GatewayPort {
             else if (!world.acquire(actor, correlation.runId())) invalid = Reason.ACTOR_UNAVAILABLE;
             else {
                 run = new Run(actor, request, correlation, state.inventoryWheat(), world.tick());
-                run.input = input;
+                run.handoff = handoff;
                 if (LogAcquisition.log(run.item)) {
                     ItemStock stock=world.resourceInventory(actor,run.item);
                     if (stock.status()!=ObservationStatus.PRESENT || stock.reason()!=null)
@@ -512,7 +513,7 @@ public final class SurvivalGateway implements GatewayPort {
                 runs.put(correlation.runId(), run);
             }
         } else if (run != null && (!run.request.equals(request) || !run.actor.equals(actor)
-                || !Objects.equals(run.input, input)))
+                || run.handoff != handoff))
             invalid = Reason.REQUEST_INVALID;
         if (invalid == null && !world.holds(actor, correlation.runId())) invalid = Reason.ACTOR_UNAVAILABLE;
         if (invalid == null && op.signature().effects().contains(Effect.MOVE)
@@ -780,9 +781,10 @@ public final class SurvivalGateway implements GatewayPort {
                 finish(action,observed.reason()==null ? Reason.STALE_OBSERVATION : observed.reason(),null,null);return;
             }
             if(definition.axe() && (!Objects.equals(observed.facility(),((FacilityValue)run.request.request().arguments().get("table")).value()) || observed.facilityIdentity().isBlank())) {finish(action,Reason.STALE_OBSERVATION,null,null);return;}
-            if (run.input != null) {
-                var supplied = run.input;
-                if (supplied.stage() != ResourceDelivery.Stage.DEPOSIT || supplied.transformation() == null
+            if (run.handoff != null && run.handoff.input() != null) {
+                var supplied = run.handoff.input();
+                action.usage.debit(Kind.OBSERVATIONS, observed.sourceSlots());
+                if (!run.handoff.current() || supplied.stage() != ResourceDelivery.Stage.DEPOSIT || supplied.transformation() == null
                         || !supplied.runId().equals(run.id) || !supplied.actor().equals(run.actor)
                         || !supplied.origin().equals(run.request.context()) || !supplied.destination().equals(sourceBox)
                         || !supplied.item().equals(definition.input()) || observed.availableInputs() != supplied.quantity()
@@ -811,6 +813,10 @@ public final class SurvivalGateway implements GatewayPort {
                 finish(action,Reason.REQUEST_INVALID,null,null);return;
             }
             action.usage.debit(Kind.ATTEMPTED_EFFECTS,1);
+            if (run.handoff != null && run.handoff.input() != null) {
+                action.usage.debit(Kind.OBSERVATIONS, run.recipe.sourceSlots());
+                if (!run.handoff.current()) { finish(action, Reason.STALE_OBSERVATION, null, null); return; }
+            }
             result=world.withdrawRecipeInput(run.actor,sourceBox,run.recipe,run.recipeCustody,run.recipeSource);
             stage=ResourceDelivery.Stage.WITHDRAW;quantity=result.moved();retained=0;
             if(result.committed()) {run.craftBatch=UUID.randomUUID();run.inputsWithdrawn+=result.moved();run.inputPending=true;}
@@ -827,6 +833,8 @@ public final class SurvivalGateway implements GatewayPort {
             }
             int moved=Math.toIntExact(Math.min(run.batchOutputs,requested-run.deposited));
             action.usage.debit(Kind.ATTEMPTED_EFFECTS,1);
+            if (run.handoff != null && run.handoff.input() == null)
+                action.usage.debit(Kind.OBSERVATIONS, run.recipe.destinationSlots());
             result=world.depositRecipeOutput(run.actor,destinationBox,run.recipe,run.recipeCustody,moved);
             stage=ResourceDelivery.Stage.DEPOSIT;quantity=result.moved();retained=run.batchOutputs-quantity;
             if(result.committed()) {run.batchOutputs-=quantity;run.deposited+=quantity;}
@@ -848,6 +856,8 @@ public final class SurvivalGateway implements GatewayPort {
                     stage==ResourceDelivery.Stage.WITHDRAW ? definition.input() : definition.output(),
                     stage,stage==ResourceDelivery.Stage.WITHDRAW && definition.axe() ? 3 : quantity,new ResourceDelivery.BlockPosition(sourceBox.dimension(),sourceBox.x(),sourceBox.y(),sourceBox.z()),List.of(),transformation);
             run.resourceReceipts.add(receipt);action.resourceReceipts.add(receipt);
+            if (stage == ResourceDelivery.Stage.DEPOSIT && run.handoff != null && run.handoff.input() == null)
+                run.handoff.capture(receipt, world.watchIntermediate(destinationBox));
             if(stage==ResourceDelivery.Stage.WITHDRAW && definition.axe()) {
                 var secondary=new ResourceDelivery.Receipt(UUID.randomUUID(),run.request.context(),run.id,
                         UUID.nameUUIDFromBytes((action.handle.id()+":sticks").getBytes(java.nio.charset.StandardCharsets.UTF_8)),run.craftBatch,

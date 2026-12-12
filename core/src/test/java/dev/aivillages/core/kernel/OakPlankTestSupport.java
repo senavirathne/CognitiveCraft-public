@@ -58,7 +58,7 @@ final class OakPlankTestSupport {
         }
         void require(ActionReceipt receipt) {if(receipt.reason()!=null)throw new AssertionError(receipt.reason());}
     }
-    static final class World implements WorldAccess {
+    static class World implements WorldAccess {
         long tick;int logs=16,actorLogs,actorPlanks,chestPlanks,withdrawals,crafts,deposits,other,craftWaits;
         int outputCapacity=4096;boolean authorized=true,known=true,recipeChanged,fullCustody,targetChanged,unreachable;
         UUID held;

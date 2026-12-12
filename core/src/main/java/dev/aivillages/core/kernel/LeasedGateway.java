@@ -37,7 +37,7 @@ public final class LeasedGateway implements Procedure.Gateway {
         final long started;
         long polled=-1,accounted;
         ActionHandle nativeHandle;
-        ResourceDelivery.Receipt input;
+        Procedure.Handoff handoff;
         ActionReceipt current,saved;
         Ref consuming;
         CropDelivery.CropReceipt consumption;
@@ -221,9 +221,10 @@ public final class LeasedGateway implements Procedure.Gateway {
     public boolean released(UUID run) { checkThread();return !runs.containsKey(run); }
     @Override public ActionHandle startChild(ValidatedRequest child, RunCorrelation pin, PrimitiveRequirement operation,
                                               Map<String, Value> arguments, Budgets.Ledger usage,
-                                              ResourceDelivery.Receipt input) {
+                                              Procedure.Handoff handoff) {
+        Objects.requireNonNull(handoff);
         var handle = start(child, pin, operation, arguments, usage);
-        actions.get(handle.id()).input = input;
+        actions.get(handle.id()).handoff = handoff;
         return handle;
     }
     @Override public ActionHandle start(ValidatedRequest request,RunCorrelation correlation,
@@ -298,7 +299,7 @@ public final class LeasedGateway implements Procedure.Gateway {
             }
         }
         if(action.nativeHandle==null)
-            action.nativeHandle=delegate.start(run.request,run.correlation,action.primitive,action.arguments,action.usage,action.input);
+            action.nativeHandle=delegate.start(run.request,run.correlation,action.primitive,action.arguments,action.usage,action.handoff);
         ActionReceipt answer=delegate.poll(action.nativeHandle);
         action.accounted=ticks.getAsLong();
         action.current=map(answer,handle,answer.terminal(),answer.reason());

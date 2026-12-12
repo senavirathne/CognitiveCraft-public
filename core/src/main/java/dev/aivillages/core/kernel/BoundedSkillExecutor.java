@@ -300,7 +300,7 @@ public final class BoundedSkillExecutor {
         private final List<ResourceDelivery.Receipt> resourceReceipts = new ArrayList<>();
         private final Map<UUID, ResourceDelivery.Receipt> resourceReceiptsById = new HashMap<>();
         private boolean changingWorkspace;
-        private ResourceDelivery.Receipt input;
+        private final Procedure.Handoff handoff;
         private long pendingEffects;
         private Pending pending;
         private long lastTick;
@@ -315,6 +315,7 @@ public final class BoundedSkillExecutor {
             this.limits = limits; this.usage = usage;
             this.pinned = Collections.unmodifiableMap(new LinkedHashMap<>(pinned));
             this.trial = trial;
+            handoff = Procedure.is(request.request().capability()) ? new Procedure.Handoff() : null;
             this.activity=activity;
             integratedAcquisition=activity!=null && LogAcquisition.is(request.request().capability());
             lastTick = tickClock.getAsLong();
@@ -453,7 +454,7 @@ public final class BoundedSkillExecutor {
                         var leaf = Procedure.child(request, frame.ref.capability());
                         if (!leaf.request().arguments().equals(frame.parameters)) throw new InvalidRun();
                         var pin = new RunCorrelation(correlation.runId(), frame.ref, correlation.researchId());
-                        handle = ((Procedure.Gateway) gateway).startChild(leaf, pin, requirement, args, usage, input);
+                        handle = ((Procedure.Gateway) gateway).startChild(leaf, pin, requirement, args, usage, handoff);
                     } else handle = gateway.start(request, correlation, requirement, args, usage);
                     if (handle == null || !handle.runId().equals(correlation.runId())) throw new InvalidRun();
                     boolean observation=integratedAcquisition && signature.effects().equals(Set.of(Effect.OBSERVE));
@@ -464,13 +465,14 @@ public final class BoundedSkillExecutor {
             } else if (node instanceof Result result) {
                 Value value = evaluate(result.value(), frame, cursor);
                 if (stack.size() == 2 && Procedure.is(request.request().capability())) {
+                    var input = handoff.input();
                     var rows = resourceReceipts.subList(input == null ? 0 : 3, resourceReceipts.size());
                     if (!ResourceDelivery.completed(Procedure.child(request, frame.ref.capability()),
                             correlation.runId(), receipts, rows)
                             || Procedure.quantity(request, correlation.runId(), resourceReceipts) != (input == null ? 1 : 2))
                         throw new InvalidRun();
                     if (input == null) {
-                        input = rows.getLast();
+                        handoff.bind(rows.getLast());
                         release.release(correlation.runId());
                         changingWorkspace = true;
                     }

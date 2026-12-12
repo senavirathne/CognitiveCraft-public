@@ -173,6 +173,18 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
             ChoiceAuthority authority, RecipeSources sources, RecipeChoice.FacilityBinding currentFacility) {
         return recipeTransactions.continueRecipeDeposit(request, choice, batch, run, authority, sources, currentFacility);
     }
+    @Override public java.util.function.BooleanSupplier watchIntermediate(ContainerRef target) {
+        var box = recipeContainer(target);
+        if (box == null || box.getContainerSize() > 128) return () -> false;
+        var stacks = new ItemStack[box.getContainerSize()];
+        for (int i = 0; i < stacks.length; i++) stacks[i] = box.getItem(i);
+        String fingerprint = FabricRecipeTransactions.fingerprint(box);
+        return () -> {
+            if (recipeContainer(target) != box || box.getContainerSize() != stacks.length) return false;
+            for (int i = 0; i < stacks.length; i++) if (box.getItem(i) != stacks[i]) return false;
+            return fingerprint.equals(FabricRecipeTransactions.fingerprint(box));
+        };
+    }
     @Override public dev.aivillages.core.kernel.RecipeTransaction.Preflight recipePreflight(ValidatedRequest request) {
         return recipeTransactions.preflight(request);
     }

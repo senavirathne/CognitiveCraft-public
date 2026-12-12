@@ -200,10 +200,14 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
     static final class FakeProcedure implements Procedure.Gateway {
         private final ValidatedRequest root;
         private FakePlanks active;
+        private Procedure.Handoff transfer;
         FakeProcedure(ValidatedRequest root) { this.root = root; }
         public boolean released(UUID run) { return active != null && active.delivered == active.amount(); }
         public ActionHandle startChild(ValidatedRequest child, RunCorrelation pin, PrimitiveRequirement primitive,
-                                       Map<String, Value> args, Budgets.Ledger usage, ResourceDelivery.Receipt input) {
+                                       Map<String, Value> args, Budgets.Ledger usage, Procedure.Handoff handoff) {
+            if (transfer != null && transfer != handoff) throw new IllegalStateException();
+            transfer = handoff;
+            var input = handoff.input();
             if (!child.equals(Procedure.child(root, pin.artifact().capability()))) throw new IllegalArgumentException();
             if (active == null || !active.bound.equals(child)) {
                 var next = new FakePlanks(child, usage);
@@ -213,7 +217,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                     if (input != null || !child.request().arguments().get("source").equals(root.request().arguments().get("source")))
                         throw new IllegalArgumentException();
                 } else {
-                    if (input == null || !released(pin.runId()) || !input.item().equals(next.definition.input())
+                    if (input == null || !transfer.current() || !released(pin.runId()) || !input.item().equals(next.definition.input())
                             || !input.destination().equals(((ContainerValue)child.request().arguments().get("source")).value()))
                         throw new IllegalArgumentException();
                     next.stock = active.delivered;
@@ -226,7 +230,15 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
         }
         public ActionHandle start(ValidatedRequest request, RunCorrelation run, PrimitiveRequirement primitive,
                                   Map<String, Value> args, Budgets.Ledger usage) { throw new IllegalArgumentException(); }
-        public ActionReceipt poll(ActionHandle handle) { return active.poll(handle); }
+        public ActionReceipt poll(ActionHandle handle) {
+            var result = active.poll(handle);
+            for (var row : result.resourceReceipts())
+                if (transfer.input() == null && row.stage() == ResourceDelivery.Stage.DEPOSIT) {
+                    var producer = active;
+                    transfer.capture(row, () -> producer.delivered == row.quantity());
+                }
+            return result;
+        }
         public ActionReceipt cancel(ActionHandle handle) { return active.cancel(handle); }
     }
 
