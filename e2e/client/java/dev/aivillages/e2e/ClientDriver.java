@@ -182,6 +182,13 @@ public final class ClientDriver implements ClientModInitializer {
                 else mc.gameMode.interact(mc.player, entity, new EntityHitResult(entity), InteractionHand.MAIN_HAND);
                 reply(id, Map.of("entityInteractionSent", uuid.toString(), "action", action));
             }
+            case "hotbar" -> {
+                int slot = request.get("slot").getAsInt();
+                if (slot < 0 || slot > 8) throw new IllegalArgumentException("Hotbar slot");
+                mc.gui.setScreen(null);
+                mc.player.getInventory().setSelectedSlot(slot);
+                reply(id, Map.of("selected", mc.player.getInventory().getSelectedSlot()));
+            }
             case "use", "open", "place" -> {
                 releaseKeys(mc); mc.gui.setScreen(null);
                 BlockPos pos = position(request);

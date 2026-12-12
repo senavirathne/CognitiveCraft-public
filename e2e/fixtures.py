@@ -45,7 +45,7 @@ def wait_for_placement_clearance(h, target, deadline):
     return h.wait(clear, "Native initial placement-column clearance " + key, remaining)
 
 
-def commands(two: bool = True, legacy: bool = False) -> list[str]:
+def commands(two: bool = True, legacy: bool = False, *, field: bool = False) -> list[str]:
     result = ["gamerule minecraft:mob_griefing true", "gamerule minecraft:do_mob_spawning false",
               "gamerule minecraft:random_tick_speed 0", "gamerule minecraft:do_daylight_cycle false",
               "time set day", "setworldspawn 2 201 5", "fill -2 200 -2 22 200 16 minecraft:stone",
@@ -76,6 +76,17 @@ def commands(two: bool = True, legacy: bool = False) -> list[str]:
                "fill 11 201 9 11 202 10 minecraft:stone",
                "fill 19 201 12 21 204 14 minecraft:stone",
                "setblock 20 201 13 minecraft:chest", "setblock 20 202 13 minecraft:air"]
+    if field:
+        # No inventory grants, stored skills, mature test crops or loose items.
+        # The players obtain seeds and fertilizer from native terrain blocks.
+        result = [line for line in result if "Items:" not in line and "minecraft:wheat[age=7]" not in line]
+        result += [f"setblock {x} 201 {z} minecraft:wheat[age=2]" for x,z in ((6,6),(7,8),(7,10),(6,12))]
+        result += ["setblock 7 201 12 minecraft:wheat[age=7]",
+                   "fill 0 201 15 17 204 15 minecraft:glass",
+                   "fill 0 204 14 17 204 14 minecraft:glass"]
+        # Open-front stalls keep the dispensed item in ordinary pickup reach.
+        result += [f"fill {x} 201 14 {x} 203 14 minecraft:glass" for x in range(0, 17, 2)]
+        result += [f"setblock {x} 201 14 minecraft:composter[level=8]" for x in range(1, 17, 2)]
     if legacy:
         result += ["setblock 10 201 7 minecraft:crafting_table",
                    "fill 23 200 5 62 200 7 minecraft:stone",
@@ -88,7 +99,11 @@ def commands(two: bool = True, legacy: bool = False) -> list[str]:
 
 
 def write(root: Path, kind: str) -> None:
-    (root / "fixture.json").write_text(json.dumps({"kind": kind, **ARENA}, indent=2) + "\n")
+    fixture = {"kind":kind, **ARENA}
+    if kind == "EK00":
+        fixture.update(seed=6031700, source=[6,201,6]*2, reuseSource=[6,201,12]*2,
+                       matureUnits=0, reuseUnits=0, donor=[7,201,12], reuseDestination=ARENA["destination"])
+    (root / "fixture.json").write_text(json.dumps(fixture, indent=2) + "\n")
 
 
 def legacy_identity_fixture(game: Path, citizen_id: str) -> dict:

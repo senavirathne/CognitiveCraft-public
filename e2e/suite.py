@@ -53,6 +53,7 @@ PROFILES["rb007"] = ["GP-RB-07"]
 PROFILES["rb008"] = ["GP-RB-08"]
 PROFILES["ek00-preflight"] = ["W00-ENROLLMENT"]
 PROFILES["ek00-harvest-preflight"] = ["W00-HARVEST-INGRESS"]
+PROFILES["ek00-live"] = ["W00-LIVE"]
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -361,8 +362,9 @@ class Harness:
         self.event("console-lifecycle" if lifecycle else "fixture-setup", request)
 
     def setup(self, two=True, legacy=False, *, operators=True):
-        write_fixture(self.root, "F3" if legacy else "F0")
-        self.console(arena_commands(two, legacy))
+        field = (self.root / "ek-custody").is_file()
+        write_fixture(self.root, "EK00" if field else "F3" if legacy else "F0")
+        self.console(arena_commands(two, legacy, field=field))
         positions = [("PlayerA", 2)] + ([("PlayerB", 15)] if two else [])
         commands = []
         for player, x in positions:
@@ -1733,6 +1735,8 @@ def main():
                 "E2E-RECOVERY-002": hard_recovery, "E2E-NLU-001": natural_language,
                 "E2E-AI-001": acquire_real_skill, "E2E-LEASE-001": queued_competition,
                 "W00-ENROLLMENT": ek00_enrollment, "W00-HARVEST-INGRESS": ek00_harvest_ingress}
+    from ek00 import scenario as first_harvest
+    registry["W00-LIVE"] = first_harvest
     from lifecycle import scenario as lifecycle_scenario
     registry["GP-E2E-029"] = lifecycle_scenario
     from oak import scenario as oak_scenario

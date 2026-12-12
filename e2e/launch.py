@@ -48,7 +48,8 @@ def main() -> None:
             properties.write_text("online-mode=false\nenforce-secure-profile=false\nwhite-list=false\nenforce-whitelist=false\nserver-ip=127.0.0.1\n"
                                   f"server-port={args.port}\nspawn-protection=0\nview-distance=4\nsimulation-distance=4\n"
                                   "level-type=minecraft:flat\ngenerate-structures=false\ndifficulty=peaceful\n"
-                                  "sync-chunk-writes=true\nmax-players=4\n")
+                                  "sync-chunk-writes=true\nmax-players=4\n"
+                                  + ("level-seed=6031700\ngamemode=survival\n" if (root / "ek-custody").is_file() else ""))
         classpath = [ROOT / "build/server-sdk/minecraft-server.jar"]
         original = (ROOT / "build/server-sdk/runtime-classpath.txt").read_text().split(os.pathsep)
         classpath += [ROOT / "build/server-sdk/libs" / Path(p).name for p in original[1:]]
@@ -103,8 +104,15 @@ def main() -> None:
                 retired = mailbox.with_name(name + "-previous-" + str(uuid.uuid4())[:8])
                 mailbox.rename(retired)
                 retired_controls.append({"path":str(retired),"sha256":digest(retired)})
+    launch = command
+    if args.kind == "server" and (root / "ek-trace").is_file():
+        # Observe only our own JVM and its descendants. Count even failed
+        # loopback attempts when there is no listening inference service.
+        trace = box / ("connections-" + uuid.uuid4().hex + ".log")
+        launch = ["strace", "-f", "-q", "-ttt", "--seccomp-bpf", "-e",
+                  "trace=connect,execve,execveat", "-o", str(trace), "--", *command]
     with (box / "stdout.log").open("a") as output:
-        process = subprocess.Popen(command, cwd=directory, stdin=subprocess.PIPE, stdout=output,
+        process = subprocess.Popen(launch, cwd=directory, stdin=subprocess.PIPE, stdout=output,
                                    stderr=subprocess.STDOUT, text=True)
         (box / "process.json").write_text(json.dumps({"pid": process.pid, "start": time.time(),
                 "kind": args.kind, "command": command, "releaseSha256": digest(ROOT / "fabric/build/libs/ai-villages-0.1.0.jar"),

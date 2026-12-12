@@ -34,6 +34,10 @@ public final class E2EObserver implements ModInitializer {
     private final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor(r -> {
         var thread = new Thread(r, "e2e-observation-writer"); thread.setDaemon(true); return thread;
     });
+    // Opt-in lossless native samples for the EK runner. The ordinary dashboard
+    // coalesces snapshots and can miss a one-tick change in carrier custody.
+    private final boolean custody = Files.isRegularFile(root.resolve("ek-custody"));
+    private final Queue<String> samples = new ArrayBlockingQueue<>(128);
     private long ticks;
     private final int snapshotTicks = Math.max(1, Math.min(5,
             Integer.parseInt(System.getenv().getOrDefault("COGNITIVECRAFT_E2E_SNAPSHOT_TICKS", "5"))));
@@ -44,9 +48,41 @@ public final class E2EObserver implements ModInitializer {
     @Override public void onInitialize() {
         writer.scheduleWithFixedDelay(this::flush, 0, 100, TimeUnit.MILLISECONDS);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (++ticks % snapshotTicks == 0) pending.set(JSON.toJson(snapshot(server)));
+            if (++ticks % snapshotTicks == 0 || custody) {
+                var view = snapshot(server);
+                if (custody) {
+                    var sample = new JsonObject();
+                    for (String key : List.of("gameTick", "time", "actors", "drops", "containerSlots"))
+                        sample.add(key, view.get(key));
+                    var crops = new JsonObject();
+                    for (var entry : view.getAsJsonObject("blocks").entrySet())
+                        if (entry.getValue().getAsString().contains("minecraft:wheat") || entry.getKey().startsWith("6,201,") || entry.getKey().startsWith("7,201,"))
+                            crops.add(entry.getKey(), entry.getValue());
+                    sample.add("crops", crops);
+                    var players = new JsonObject();
+                    for (var player : server.getPlayerList().getPlayers())
+                        players.add(player.getUUID().toString(), JSON.toJsonTree(Map.of(
+                                "slots", slots(player.getInventory()), "survival", player.gameMode() == net.minecraft.world.level.GameType.SURVIVAL,
+                                "pos", List.of(player.getX(), player.getY(), player.getZ()))));
+                    sample.add("players", players);
+                    // Never block a server tick. The independent reader rejects gaps.
+                    samples.offer(JSON.toJson(sample));
+                }
+                if (ticks % snapshotTicks == 0) pending.set(JSON.toJson(view));
+            }
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> { flush(); writer.shutdown(); });
+    }
+
+    private static JsonArray slots(Container inventory) {
+        var result = new JsonArray();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            var stack = inventory.getItem(i);
+            if (!stack.isEmpty()) result.add(JSON.toJsonTree(Map.of("slot", i,
+                    "item", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),
+                    "count", stack.getCount(), "patch", stack.getComponentsPatch().toString())));
+        }
+        return result;
     }
 
     private JsonObject snapshot(MinecraftServer server) {
@@ -66,6 +102,7 @@ public final class E2EObserver implements ModInitializer {
         out.addProperty("arenaLoaded",level.hasChunkAt(new BlockPos(observationArea[0]+3,observationArea[1],observationArea[2]+6)));
         out.addProperty("arenaTicking",level.getChunkSource().isPositionTicking(0L));
         var blocks = new JsonObject(); var containers = new JsonObject();
+        var containerSlots = new JsonObject();
         var placementColumnsClear = new JsonObject();
         for (int x = observationArea[0]; x <= observationArea[3]; x++)
             for (int z = observationArea[2]; z <= observationArea[4]; z++) {
@@ -90,9 +127,11 @@ public final class E2EObserver implements ModInitializer {
                             (contents.has(type) ? contents.get(type).getAsInt() : 0) + item.getCount());
                 }
                 containers.add(key, contents);
+                if (custody) containerSlots.add(key, slots(container));
             }
         }
         out.add("blocks", blocks); out.add("containers", containers);
+        if (custody) out.add("containerSlots", containerSlots);
         out.add("placementColumnsClear", placementColumnsClear);
         var actors = new JsonArray();
         var observedActors = new LinkedHashMap<UUID,Villager>();
@@ -121,18 +160,26 @@ public final class E2EObserver implements ModInitializer {
             actor.addProperty("noAI", villager.isNoAi());
             actor.add("pos", JSON.toJsonTree(List.of(villager.getX(), villager.getY(), villager.getZ())));
             actor.add("inventory", inventory); actor.addProperty("controlled", AiVillages.gatewayControls(villager));
+            if (custody) actor.add("slots", slots(villager.getInventory()));
             actors.add(actor);
         }
         out.add("actors", actors);
         var drops = new JsonArray();
         for (var item : level.getEntitiesOfClass(ItemEntity.class, new AABB(observationArea[0]-2,observationArea[1]-2,observationArea[2]-2,
                 observationArea[3]+3,observationArea[1]+5,observationArea[4]+3))) {
-            drops.add(JSON.toJsonTree(Map.of("uuid", item.getUUID().toString(), "networkId", item.getId(),
+            var drop = JSON.toJsonTree(Map.of("uuid", item.getUUID().toString(), "networkId", item.getId(),
                     "item", BuiltInRegistries.ITEM.getKey(item.getItem().getItem()).toString(),
-                    "count", item.getItem().getCount(), "pos", List.of(item.getX(),item.getY(),item.getZ()))));
+                    "count", item.getItem().getCount(), "pos", List.of(item.getX(),item.getY(),item.getZ()))).getAsJsonObject();
+            if (custody) {
+                var owner = item.getOwner();
+                if (owner != null) drop.addProperty("owner", owner.getUUID().toString());
+                drop.addProperty("patch", item.getItem().getComponentsPatch().toString());
+            }
+            drops.add(drop);
             if (drops.size() == 128) break;
         }
         out.add("drops", drops);
+        if (custody && ticks % snapshotTicks != 0) return out;
         var players = new JsonObject(); var knownPlayers = new JsonObject();
         var kernel = AiVillages.kernel();
         if (kernel != null) try {
@@ -304,9 +351,16 @@ public final class E2EObserver implements ModInitializer {
     // The writer thread and the server-stop hook both flush; one append at a time keeps each line whole.
     private synchronized void flush() {
         var data = pending.getAndSet(null);
-        if (data == null) return;
+        if (data == null && samples.isEmpty()) return;
         try {
             Files.createDirectories(root.resolve("server"));
+            if (custody) {
+                var rows = new StringBuilder();
+                for (String row; (row = samples.poll()) != null;) rows.append(row).append('\n');
+                if (!rows.isEmpty()) Files.writeString(root.resolve("server/custody.jsonl"), rows,
+                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            }
+            if (data == null) return;
             var temp = root.resolve("server/snapshot.tmp");
             Files.writeString(temp, data);
             Files.move(temp, root.resolve("server/snapshot.json"), StandardCopyOption.REPLACE_EXISTING,
