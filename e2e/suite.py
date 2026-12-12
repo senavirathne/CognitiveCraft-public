@@ -54,6 +54,7 @@ PROFILES["rb008"] = ["GP-RB-08"]
 PROFILES["ek00-preflight"] = ["W00-ENROLLMENT"]
 PROFILES["ek00-harvest-preflight"] = ["W00-HARVEST-INGRESS"]
 PROFILES["ek00-live"] = ["W00-LIVE"]
+PROFILES["ek01-ingress"] = ["W01-INGRESS"]
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -1744,6 +1745,8 @@ def main():
                 "W00-ENROLLMENT": ek00_enrollment, "W00-HARVEST-INGRESS": ek00_harvest_ingress}
     from ek00 import scenario as first_harvest
     registry["W00-LIVE"] = first_harvest
+    from ek01 import ingress as procedure_ingress
+    registry["W01-INGRESS"] = procedure_ingress
     from lifecycle import scenario as lifecycle_scenario
     registry["GP-E2E-029"] = lifecycle_scenario
     from oak import scenario as oak_scenario
