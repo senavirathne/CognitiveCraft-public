@@ -871,6 +871,7 @@ jobs:
         run: |
           test "$(git rev-parse origin/integration/ek-executable-knowledge)" = 033f8bc101c6d4d3e2ca9770a1ae60b26028e552
           git merge-base --is-ancestor origin/integration/ek-executable-knowledge HEAD
+          test "$(git rev-parse HEAD:e2e)" = c3eb57defbd41b1082008a8c302347fe6cc9ffde
 
   ek:
     name: EK grouped gameplay on the verified release
