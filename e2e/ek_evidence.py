@@ -71,12 +71,15 @@ def wheat(slots):
     return sum(s["count"] for s in present)
 
 
-def reconcile(rows, events, *, actor, principals, source, destination):
+def reconcile(rows, events, *, actor, principals, source, destination, full=False):
     """One wheat, including a nonempty recipient, must cross every native boundary."""
     plot, box = (",".join(map(str, p)) for p in (source, destination))
     check(rows and "age=7" in rows[0]["crops"][plot], "Missing mature source")
     start = wheat(rows[0]["containerSlots"][box])
     phases = [(0,0,0,0), (1,1,0,0), (1,0,1,0), (1,0,0,1)]
+    if full:
+        check(len(rows[0]["containerSlots"][box]) == 27 and not start, "Expected incompatible full chest")
+        phases.pop()  # The admitted wheat must still be with this actor at the fence.
     changes = []
     drop = None
     for index, row in enumerate(rows):
@@ -107,7 +110,10 @@ def reconcile(rows, events, *, actor, principals, source, destination):
             check(len(changes) < len(phases) and phase == phases[len(changes)], "Unproven wheat transition")
             changes.append({"gameTick":row["gameTick"], "phase":phase, "pos":workers[actor]["pos"],
                             "carrier":workers[actor]["slots"], "recipient":row["containerSlots"][box]})
-    check(len(changes) == len(phases), "No complete delivery chain")
+    check(len(changes) == len(phases), "Incomplete custody chain")
+    if full:
+        check(all(row["containerSlots"][box] == rows[0]["containerSlots"][box] for row in rows),
+              "Full recipient changed during work")
     seen = [event for event in events if event["kind"] == "item-state"
             and event["data"]["networkId"] == drop["networkId"]]
     check(seen and all(e["data"]["uuid"] == drop["uuid"] and e["data"]["item"] == WHEAT
@@ -115,4 +121,46 @@ def reconcile(rows, events, *, actor, principals, source, destination):
     check(any(e["kind"] == "entity-remove" and drop["networkId"] in e["data"]["networkIds"]
               and e["time"] >= seen[-1]["time"] for e in events), "Missing client removal")
     return {"actor":actor, "source":source, "destination":destination, "prefill":start,
-            "drop":drop, "changes":changes, "credited":1, "samples":len(rows)}
+            "drop":drop, "changes":changes, "credited":int(not full), "samples":len(rows)}
+
+
+def saved_trial(world, result, principal, actor):
+    """Correlate the public submission with the separate trial run and its durable grant."""
+    data = Path(world)/"data/cognitivecraft"
+    saved = inventory(world)
+    ident = result["artifact"]
+    body = saved["bodies"][ident]
+    check(saved["count"] == 1 and len(body["origins"]) == 1, "Unexpected additional admission")
+    def records(path):
+        header, *rows = map(json.loads, (data/path).read_text().splitlines())
+        check(header["records"] == len(rows) and header["schema"] == 1, "Incomplete saved records")
+        return rows
+    access = records("knowledge-access/v1/state.jsonl")
+    grant, = [r["value"] for r in access if r["kind"] == "grant" and r["value"]["origin"] == "ACQUISITION"]
+    check(grant["attempt"] == result["run"] and grant["learner"]["actor"]["entityId"] == actor
+          and grant["learner"]["owner"]["principal"]["id"] == principal
+          and grant["method"]["sha256"] == ident, "Acquisition grant not linked to the original actor")
+    check(any(r["kind"] == "legacy-method" and r["value"]["sha256"] == ident for r in access),
+          "No saved shared-method policy")
+    job, = [j for j in records("jobs/v1/state.jsonl") if j["id"] == grant["job"]]
+    attempt, = job["attempts"]
+    execution, = attempt["executions"]
+    check(job["state"] == "SUCCEEDED" and job["usage"]["TRIALS"] == 1 and job["usage"]["CANDIDATES"] >= 1
+          and job["usage"]["OUTPUT_BYTES"] > 0 and attempt["credited"] == 1 and not attempt["uncertain"]
+          and attempt["id"] == grant["attempt"] and execution["run"] == grant["run"]
+          and execution["artifact"] == body["ref"]
+          and sorted(r["sha256"] for r in execution["pinned"]) == body["closure"], "Missing single live trial")
+    return {"job":job["id"],"trial":grant["run"],"attempt":attempt["id"],"usage":job["usage"],
+            "credited":attempt["credited"],"artifact":ident,"pins":execution["pinned"]}
+
+
+def connections(data, *, fresh):
+    """Server-only syscall log, including failed connects and attempted child starts."""
+    lines = data.splitlines()
+    starts = [line for line in lines if "execve(" in line or "execveat(" in line]
+    check(len(starts) == 1 and '/java"' in starts[0] and "= 0" in starts[0],
+          "Missing JVM start, incomplete trace or unexpected child invocation")
+    check(any("exited with 0" in line for line in lines), "Incomplete JVM trace")
+    calls = [line for line in lines if "connect(" in line and "htons(11434)" in line]
+    check(bool(calls) == fresh, "Unexpected inference connection count")
+    return {"connectAttempts":len(calls), "children":len(starts)-1, "traceSha256":sha(data.encode())}

@@ -9,7 +9,7 @@ import subprocess
 import urllib.request
 
 from fixtures import ARENA
-from ek_evidence import inventory, reconcile
+from ek_evidence import connections, inventory, reconcile, saved_trial
 from runtime import digest
 from suite import UUID_PATTERN, atomic, completed_jsonl, delivery, player_inventory, read, require
 
@@ -39,7 +39,15 @@ def provider(h):
     h.env["COGNITIVECRAFT_OLLAMA_MODEL"] = MODEL
     if h.topology == "compose":
         h.compose("--profile", "ai", "up", "-d", "ollama")
-        h.pull_generation_model()
+        identifier = h.compose("--profile","ai","ps","-q","ollama").stdout.strip()
+        info, = json.loads(subprocess.check_output(["docker","inspect",identifier]))
+        require(info["Config"]["Labels"]["com.docker.compose.project"] == h.project, "Unexpected provider")
+        h.event("container-runtime", {"component":"ollama","id":info["Id"],"imageId":info["Image"],
+                "imageReference":info["Config"]["Image"],"startedAt":info["State"]["StartedAt"],
+                "memoryLimit":info["HostConfig"]["Memory"]})
+        h.wait(available, "Local generation service ready")
+        if not any(m["name"] == MODEL and m["digest"] == MODEL_DIGEST for m in service("tags")["models"]):
+            h.pull_generation_model()
     else:
         # Process-only diagnosis uses a separately owned local service.
         require(not available(), "The diagnostic must own its inference endpoint")
@@ -139,8 +147,9 @@ def grow(h, pos, first):
         state = h.wait(lambda: (s if (s := h.snapshot())["blocks"][key(pos)] != old
                                and player_inventory(h, A, MEAL) == before-1 else None), "Fertilized crop")
         stages.append({"state":state["blocks"][key(pos)], "gameTick":state["gameTick"]})
-    require("age=7" in stages[-1]["state"] and all("age=7" in h.client_snapshot(p)["blocks"][key(pos)]
-            for p in (A,B)), "No synchronized mature plant")
+    require("age=7" in stages[-1]["state"], "Player did not grow a mature plant")
+    h.wait(lambda: all("age=7" in h.client_snapshot(p)["blocks"][key(pos)] for p in (A,B)),
+           "Both clients received the mature plant")
     h.screenshot(A, "grown-" + key(pos))
     h.event("player-grown", {"player":h.players[A], "plot":pos, "stages":stages})
 
@@ -161,12 +170,39 @@ def storage_acl(h):
 
 def stop_service(h):
     if h.topology == "compose":
-        h.compose("stop", "ollama")
-        require(not h.compose("ps", "--status", "running", "-q", "ollama").stdout.strip(), "Server still running")
+        h.compose("--profile", "ai", "stop", "ollama")
+        require(not h.compose("--profile","ai","ps", "--status", "running", "-q", "ollama").stdout.strip(), "Server still running")
     else:
         h.ek_service.terminate()
         h.ek_service.wait(timeout=30)
     require(not available(), "Inference endpoint still reachable")
+
+
+def traffic(h, lane, fresh=False):
+    path = h.root/"provider.log"
+    if h.topology == "compose":
+        status = h.compose("--profile","ai","logs","--no-color","--no-log-prefix","ollama")
+        path.write_text(status.stdout + status.stderr)
+    log = path.read_text()
+    calls = [line for line in log.splitlines() if "[GIN]" in line and '"/api/chat"' in line]
+    tags = [line for line in log.splitlines() if "[GIN]" in line and '"/api/tags"' in line]
+    previous = getattr(h, "external_calls", (0, 0))
+    report = {"requests":len(calls)-previous[0], "lookups":len(tags)-previous[1],
+              "accepted":[line for line in calls[previous[0]:] if "| 200 |" in line]}
+    h.external_calls = (len(calls),len(tags))
+    if lane == "before":
+        require(not calls and tags, "Missing service log control or pre-existing research")
+        return
+    if h.topology == "compose":
+        trace, = (h.root/"server").glob("connections-*.log")
+        evidence = h.root/"cases/W00-LIVE"/(lane+"-connections.log")
+        trace.rename(evidence)
+        report.update(connections(evidence.read_text(), fresh=fresh))
+    atomic(h.root/"cases/W00-LIVE"/(lane+"-traffic.json"),report)
+    if fresh:
+        require(report["accepted"] and report["lookups"] >= 1, "Live research did not reach the service")
+    else:
+        require(report["requests"] == report["lookups"] == 0, "Known work contacted inference")
 
 
 def check_identity(h):
@@ -224,12 +260,25 @@ def shutdown(h):
     require(not h.booted, "Previous JVM still running")
 
 
+def no_research(h):
+    # Historical controller totals survive restart. Fresh broker stats do not.
+    stats = h.snapshot()["brokerStats"]
+    require(h.model_calls() == h.ek_counter_baseline and stats["calls"] == stats["dispatched"] == 0,
+            "Known work changed persisted generation counts or dispatched inference")
+
+
 def restart(h, source, lane, enable):
     world = h.root/"server/game/world"
     require(not h.booted and not world.exists(), "Restart requires a clean, stopped installation")
     shutil.copytree(source,world)
-    for component in ("server",A,B):
-        h.start(component)
+    h.actions_active = False
+    h.start("server")
+    h.start(A)
+    h.start(B)
+    if lane == "full":
+        h.console(["fill 12 201 11 20 201 11 minecraft:melon"])
+        h.wait(lambda: all("minecraft:melon" in h.snapshot()["blocks"].get(f"{x},201,11","")
+                           for x in range(12,21)), "Melon supply")
     check_identity(h)
     for p in (A,B):
         require(h.citizens[p] in h.command(p,"/aivillage kernel citizens","citizens="), "Lost citizen")
@@ -241,11 +290,14 @@ def restart(h, source, lane, enable):
     ordinary(h)
     catalog = h.command(A, "/aivillage kernel catalog", "catalog=")
     require("inference="+str(enable).lower() in catalog, "Unexpected inference gate on "+lane)
+    h.ek_counter_baseline = h.model_calls()
+    h.actions_active = True
 
 
 def run(h):
     h.env["COGNITIVECRAFT_STORAGE_REGISTRATION"] = "true"
     h.env["EK_STORAGE_REGISTRATION"] = "true"
+    traffic(h, "before")
     h.fresh(two=True)
     check_identity(h)
     world = h.root/"server/game/world"
@@ -270,12 +322,22 @@ def run(h):
     acquisition = harvest(h, A, FRESH, "acquisition")
     artifact = acquisition["artifact"]
     shutdown(h)
+    traffic(h, "acquisition", fresh=True)
     base = h.root/"stopped/acquired"
     base.parent.mkdir()
     world.rename(base)
+    trial = saved_trial(base, acquisition, h.players[A], h.entities[A])
+    atomic(h.root/"cases/W00-LIVE/trial.json",trial)
     admitted = inventory(base)
     require(admitted["count"] == 1 and artifact in admitted["bodies"], "Missing saved admission")
     atomic(h.root/"cases/W00-LIVE/admitted.json",admitted)
+    return replay(h,base,storage,acquisition)
+
+
+def replay(h,base,storage,acquisition):
+    world = h.root/"server/game/world"
+    admitted = inventory(base)
+    artifact = acquisition["artifact"]
     result = {"acquisition":acquisition, "storage":storage, "diagnostic":h.topology != "compose"}
     for lane, player in (("public",B), ("disabled",A), ("unloaded",A), ("stopped",A)):
         if lane == "unloaded":
@@ -291,11 +353,14 @@ def run(h):
         if player == B:
             h.release_gate(B)
         result[lane] = harvest(h,player,REPLAY,lane,artifact)
-        require(not any(h.model_calls().values()), "Known work invoked a provider")
+        no_research(h)
         shutdown(h)
+        traffic(h,lane)
         saved = base.parent/lane
         world.rename(saved)
         require(inventory(saved) == admitted, "Reload changed admitted bodies, provenance or pins")
+    result["pending"] = preserve_pending(h,base,storage)
+    result["full"] = full_control(h,base)
     return result
 
 
@@ -311,3 +376,87 @@ def scenario(h):
         process = getattr(h,"ek_service",None)
         if process is not None and process.poll() is None:
             stop_service(h)
+
+
+def preserve_pending(h, base, storage):
+    """Create a stopped J06 upgrade input. Do not manufacture journal entries."""
+    restart(h,base,"pending",False)
+    job = h.submit(A,1,REPLAY*2,CHEST,queued=True)
+    view = h.wait(lambda: (j if (j:=h.job_view(A,job)) and j["state"] in ("READY","ACTIVE") else None),
+                  "Public queued job reached a durable pending state")
+    h.stop("server")
+    for player in (A,B):
+        h.stop(player)
+    traffic(h,"pending")
+    target = base.parent/"pending"
+    (h.root/"server/game/world").rename(target)
+    domain = target/"data/cognitivecraft"
+    pending, = [row for row in completed_jsonl(domain/"jobs/v1/state.jsonl") if row.get("id") == job]
+    require(pending["state"] in ("READY","ACTIVE") and not any(a["credited"] for a in pending["attempts"]),
+            "Unsupported pending-job boundary")
+    acl = read(domain/"storage/v1/metadata.current.json")["payload"]["records"]
+    chest, = [row for row in acl if row["storage_id"] == storage]
+    require(chest["owner"]["id"] == h.players[A] and any(g["subject"]["id"] == h.players[B]
+            and "INSPECT" in g["permissions"] for g in chest["acl"]), "Missing saved storage ACL")
+    people = read(domain/"citizens/v1/state.json")["citizens"]
+    require(all(any(c["citizenId"] == h.citizens[p] and c["principal"] == h.players[p]
+                and c["entityId"] == h.entities[p] for c in people) for p in (A,B)), "Missing saved citizens")
+    require(inventory(target) == inventory(base), "Pending work changed old knowledge")
+    manifest = {"release":read(h.root/"metadata.json")["releaseSha256"],"job":job,"submission":view,
+                "storage":storage,"citizens":h.citizens,"files":{str(p.relative_to(target)):digest(p)
+                for p in sorted(target.rglob("*")) if p.is_file()}}
+    atomic(base.parent/"pending-manifest.json",manifest)
+    for path in [*target.rglob("*"), target, base.parent/"pending-manifest.json"]:
+        path.chmod(0o555 if path.is_dir() else 0o444)
+    return job
+
+
+def full_control(h, base):
+    """Reject false credit when there is no recipient slot for wheat."""
+    restart(h,base,"full",False)
+    # The terrain is separate from the player-grown crop and the recipient.
+    # Pick and split real items, never a console inventory mutation.
+    item = "minecraft:melon_slice"
+    for x in range(12,21):
+        pos = [x,201,11]
+        h.walk(B,pos,reach=2)
+        h.action(B,"look",pos=pos)
+        h.action(B,"break",pos=pos)
+        h.wait(lambda: "minecraft:air" in h.snapshot()["blocks"][key(pos)], "Survival melon break")
+        h.walk(B,pos,reach=.55)
+        if player_inventory(h,B,item) >= 27:
+            break
+    h.wait(lambda: player_inventory(h,B,item) >= 27, "Obtained enough incompatible stock")
+    box = ARENA["destinationB"]
+    h.walk(B,box)
+    h.action(B,"open",pos=box)
+    menu = h.wait(lambda: (s if (s:=h.client_snapshot(B))["menu"] > 0 else None), "Full-control recipient menu")
+    held = next(s for s in menu["slots"] if s["playerInventory"] and s["item"] == item and s["count"] >= 27)
+    h.action(B,"menu-click",slot=held["slot"])
+    for index in range(27):
+        h.action(B,"menu-click",slot=index,right=True)
+    h.action(B,"close-menu")
+    h.wait(lambda: h.container(box,item) == 27 and len(h.snapshot()["containerSlots"][key(box)]) == 27,
+           "No free recipient slot")
+    require(h.menu_count(A,box,item) == 27, "Missing full chest control")
+    before = h.snapshot()
+    offset = len(h.events(A))
+    run_id = h.submit(A,1,REPLAY*2,box)
+    view = h.terminal(A,run_id)
+    after = h.snapshot()
+    rows = [r for r in completed_jsonl(h.root/"server/custody.jsonl")
+            if before["time"] <= r["time"] <= after["time"]]
+    native = reconcile(rows,h.events(A)[offset:],actor=h.entities[A],principals=h.players.values(),
+                       source=REPLAY,destination=box,full=True)
+    atomic(h.root/"cases/W00-LIVE/full.json", {"submission":h.last_submission,"view":view,"native":native,
+           "before":before["containerSlots"][key(box)], "after":after["containerSlots"][key(box)]})
+    require(view["routing"]["status"] == "RESOLVED" and view["marker"]["outcome"] == "BLOCKED"
+            and view["marker"]["reason"] == "TARGET_UNAVAILABLE" and h.receipts(view,"DEPOSIT") == 0,
+            "Expected a resolved method blocked at a full recipient")
+    no_research(h)
+    require(after["containerSlots"] == before["containerSlots"],
+            "Full target changed stock or prompted research")
+    shutdown(h)
+    traffic(h,"full")
+    (h.root/"server/game/world").rename(base.parent/"full")
+    return {"credit":native["credited"], "slots":27, "run":run_id}

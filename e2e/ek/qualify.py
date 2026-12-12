@@ -7,10 +7,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import uuid
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ek_evidence import canonical, check, sha
+from ek.owners import audit
+from fetch import pull
 from runtime import ROOT, digest, java
 from suite import atomic
 
@@ -56,6 +59,27 @@ def inputs(archive, candidate):
     return {"j06":original, "candidate":release}
 
 
+def freeze_runtime():
+    # Build once. Preserve shared model bytes across clean, separate worlds.
+    project = uuid.uuid4().hex
+    env = {**os.environ, "E2E_UID":str(os.getuid()), "E2E_GID":str(os.getgid()),
+           "E2E_RUN_DIR":str(OUT), "EK_PROJECT_ID":project}
+    compose = ["docker","compose","-p","ek-"+project,"-f","e2e/compose.yml","--profile","ai"]
+    config = json.loads(subprocess.check_output([*compose,"config","--format","json"],cwd=ROOT,env=env))
+    generation = config["services"]["ollama"]["image"]
+    runtime = config["services"]["minecraft"]["image"]
+    base = json.loads((ROOT/"e2e/joint_cd/stage-plan.json").read_bytes())["frozen_native_image"]
+    for image in (base, generation):
+        print("Fetching", image, flush=True)
+        pull(image)
+    subprocess.run([*compose,"build","--build-arg","E2E_JDK_IMAGE="+base,"minecraft"],
+                   cwd=ROOT,check=True,env=env)
+    images = {i:command("docker","image","inspect","--format","{{.Id}}",i)
+              for i in (base,runtime,generation)}
+    env["EK_RUNTIME_ID"] = images[runtime]
+    return env, images
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True, type=Path)
@@ -70,6 +94,7 @@ def main():
           "EK00 allows only shared harness and verification changes")
     OUT.mkdir(parents=True)
     jars = inputs(args.archive, args.candidate)
+    atomic(OUT/"source-audit.json",audit())
     lock = {"source":head,"tree":command("git","rev-parse","HEAD^{tree}"),"predecessor":BASE,
             "predecessorTree":command("git","rev-parse",BASE+"^{tree}"),"archiveSha256":ARCHIVE,
             "harness":{p:digest(ROOT/p) for p in changed}, "runs":{}}
@@ -77,8 +102,10 @@ def main():
     tests = sorted(p.stem for p in (ROOT/"e2e").glob("test_*.py"))
     subprocess.run([sys.executable,"-m","unittest",*tests],cwd=ROOT/"e2e",check=True)
     subprocess.run([sys.executable,"e2e/runtime.py","prepare"],cwd=ROOT,check=True)
+    env, lock["images"] = freeze_runtime()
     MOD.parent.mkdir(parents=True,exist_ok=True)
     for lane, jar in jars.items():
+        print("Qualifying", lane, digest(jar), flush=True)
         folder = OUT/lane
         lock["runs"][lane] = identify(jar,folder)
         atomic(OUT/"freeze.json",lock)
@@ -86,7 +113,10 @@ def main():
         if lane == "j06":
             subprocess.run([sys.executable,"e2e/runtime.py","compile"],cwd=ROOT,check=True)
         subprocess.run([sys.executable,"e2e/suite.py","--profile","ek00-live","--topology","compose",
-                        "--root",str(folder/"gameplay")],cwd=ROOT,check=True)
+                        "--root",str(folder/"gameplay")],cwd=ROOT,check=True,env=env)
+        for ref, image in lock["images"].items():
+            check(command("docker","image","inspect","--format","{{.Id}}",ref) == image,
+                  "Image changed during qualification")
         check(digest(MOD) == lock["runs"][lane]["sha256"],"Release changed during play")
         check(all(digest(ROOT/p) == value for p,value in lock["harness"].items()),"Instrument changed")
     atomic(OUT/"evidence.json", {str(p.relative_to(OUT)):digest(p)

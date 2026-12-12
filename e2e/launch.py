@@ -109,7 +109,7 @@ def main() -> None:
         # Observe only our own JVM and its descendants. Count even failed
         # loopback attempts when there is no listening inference service.
         trace = box / ("connections-" + uuid.uuid4().hex + ".log")
-        launch = ["strace", "-f", "-q", "-ttt", "--seccomp-bpf", "-e",
+        launch = ["strace", "-f", "-q", "-ttt", "-s", "128", "--seccomp-bpf", "-e",
                   "trace=connect,execve,execveat", "-o", str(trace), "--", *command]
     with (box / "stdout.log").open("a") as output:
         process = subprocess.Popen(launch, cwd=directory, stdin=subprocess.PIPE, stdout=output,

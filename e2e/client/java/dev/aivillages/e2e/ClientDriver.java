@@ -205,7 +205,8 @@ public final class ClientDriver implements ClientModInitializer {
             case "menu-click" -> {
                 int slot = request.get("slot").getAsInt();
                 if (slot < 0 || slot >= mc.player.containerMenu.slots.size()) throw new IllegalArgumentException("Slot");
-                mc.gameMode.handleContainerInput(mc.player.containerMenu.containerId, slot, 0,
+                int button = request.has("right") && request.get("right").getAsBoolean() ? 1 : 0;
+                mc.gameMode.handleContainerInput(mc.player.containerMenu.containerId, slot, button,
                         request.has("quick") && request.get("quick").getAsBoolean()
                                 ? ContainerInput.QUICK_MOVE : ContainerInput.PICKUP, mc.player);
                 reply(id, Map.of("clicked", slot));

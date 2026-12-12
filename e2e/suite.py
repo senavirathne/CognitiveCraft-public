@@ -696,7 +696,10 @@ class Harness:
                 for path in sorted(self.root.rglob(name)) if path.is_file()]
         atomic(self.root/"configuration-manifest.json",{"schema":1,"files":configuration})
         if self.topology == "compose":
-            with contextlib.suppress(Exception): self.compose("down", "--remove-orphans")
+            if getattr(self, "profile", None) == "ek00-live":
+                self.compose("--profile", "ai", "down", "--remove-orphans")
+            else:
+                with contextlib.suppress(Exception): self.compose("down", "--remove-orphans")
 
 
 def smoke(h: Harness):
@@ -1728,6 +1731,10 @@ def main():
     args = parser.parse_args()
     h = Harness(args.root, args.topology, args.seed)
     h.profile = args.profile
+    if args.profile == "ek00-live" and "EK_PROJECT_ID" in os.environ:
+        # Separate evidence and game directories. Only the generation asset
+        # volume survives between the two stopped Compose installations.
+        h.project = "ek-" + uuid.UUID(os.environ["EK_PROJECT_ID"]).hex
     registry = {"E2E-CONN-001": smoke, "E2E-CMD-001": commands_and_permissions,
                 "E2E-SUGGEST-001": privacy, "E2E-PHYSICAL-001": physical, "E2E-LEGACY-001": legacy,
                 "E2E-CANCEL-001": cancellation, "E2E-MUTATION-001": interference,
@@ -1765,7 +1772,12 @@ def main():
     registry["GP-RB-08"] = blueprint_scenario
     try:
         if args.topology == "compose":
-            h.compose("build", "minecraft")
+            if args.profile == "ek00-live" and "EK_RUNTIME_ID" in os.environ:
+                actual = subprocess.check_output(["docker","image","inspect","--format","{{.Id}}",
+                                                  "cognitivecraft-e2e:java25"],text=True).strip()
+                require(actual == os.environ["EK_RUNTIME_ID"], "Frozen EK runtime image changed")
+            else:
+                h.compose("build", "minecraft")
             h.event("docker-images", subprocess.check_output(["docker", "image", "inspect", "cognitivecraft-e2e:java25"], text=True))
         for family in PROFILES[args.profile]:
             started = time.monotonic()
