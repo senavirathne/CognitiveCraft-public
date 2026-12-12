@@ -317,6 +317,11 @@ public final class ResearchAdmissionController {
         if (!allowed(bound)) {
             attempt.finish(ResearchStatus.BLOCKED, Reason.AUTHORITY_DENIED); return attempt;
         }
+        if (Procedure.is(bound.request().capability())) {
+            attempt.observed = route.observation();
+            attempt.generate(Generation.Role.INITIAL, "");
+            return attempt;
+        }
         attempt.generate(Generation.Role.INITIAL, "Current source observation="
                 + route.observation().status()
                 + (RecipeProduction.is(bound.request().capability()) ? ", "+RecipeProduction.of(bound.request().capability()).inputCount()+"=" : LogAcquisition.is(bound.request().capability()) ? ", "+LogAcquisition.count(bound.request().capability())+"=" : ", mature_wheat=")
@@ -356,6 +361,7 @@ public final class ResearchAdmissionController {
                 || !bound.observation().dimension().equals(
                         bound.request().arguments().get("actor") instanceof ActorValue actor
                                 ? actor.value().dimension() : "")) return false;
+        if (Procedure.is(bound.request().capability()) && !Procedure.valid(bound.request())) return false;
         Map<String, Value> args = bound.request().arguments();
         if (args.size() != ResourceDelivery.spec(bound.request().capability()).orElseThrow().parameters().size()) return false;
         for (Parameter parameter : ResourceDelivery.spec(bound.request().capability()).orElseThrow().parameters()) {
@@ -418,6 +424,8 @@ public final class ResearchAdmissionController {
         private int epoch, candidates;
         private UUID expectedGeneration;
         private Generation.Role expectedRole;
+        private ObservationSnapshot observed;
+        private List<ArtifactDescriptor> offered = List.of();
 
         private Attempt(ValidatedRequest bound, Budgets.ResearchLimits limits,
                         ArtifactRef repairParent, EvidenceRef defect, long catalogRevision) {
@@ -441,7 +449,15 @@ public final class ResearchAdmissionController {
             if (!bound.context().equals(caller)) throw new SecurityException("Private research attempt");
         }
         private void generate(Generation.Role role, String context) {
-            String prompt = (CraftingTablePlacement.is(bound.request().capability())
+            boolean procedure = Procedure.is(bound.request().capability());
+            if (procedure) {
+                if (observed == null) { finish(ResearchStatus.BLOCKED, Reason.STALE_OBSERVATION); return; }
+                var choices = resolver.procedureChoices(bound, observed, catalogRevision);
+                if (choices.reason() != null) { finish(ResearchStatus.BLOCKED, choices.reason()); return; }
+                offered = choices.methods();
+            }
+            String prompt = (procedure ? "Satisfy the product roles with available methods. Each required output must be witnessed. "
+                    : CraftingTablePlacement.is(bound.request().capability())
                     ? "Propose independent schema-1 placement of one actual crafting-table item. Observe_table_site once, batchSize 1; select four cycle IDs move_to_input, withdraw_table_item, move_to_placement, place_crafting_table in causal order. Bind actor/source/target/amount runtime parameters; amount is exactly one. No producer, search, demolition or dependency. Completion requires the real consumed-item placement. "
                     : bound.request().capability().equals(WoodenAxeProduction.ID)
                     ? "Propose a parameterized independent wooden-axe recipe method. Supplied oak planks and sticks, real bound table, amount 1..4. "
@@ -462,11 +478,10 @@ public final class ResearchAdmissionController {
             }
             phase = Phase.GENERATING;
             int token = ++epoch;
-            // Only crop-relevant observation, custody and typed movement signatures.
-            // Coordinate-targeted movement and unrelated catalog entries remain undisclosed.
+            // Offer only the signatures or eligible child methods for the current contract.
             Generation.Request request = new Generation.Request(UUID.randomUUID(), bound,
-                    ResourceDelivery.spec(bound.request().capability()).orElseThrow(),primitiveBrief(bound.request().capability()),
-                    List.of(), role, prompt);
+                    ResourceDelivery.spec(bound.request().capability()).orElseThrow(),
+                    procedure ? List.of() : primitiveBrief(bound.request().capability()), offered, role, prompt);
             expectedGeneration = request.id(); expectedRole = role;
             try {
                 generationHandle = generator.generate(request, limits.inference(), inference);
@@ -643,6 +658,17 @@ public final class ResearchAdmissionController {
                 return;
             }
             compiled = ((SkillCompiler.Success) result).skill();
+            if (Procedure.is(bound.request().capability())) {
+                if (observed == null || !offered.stream().map(ArtifactDescriptor::ref)
+                        .toList().containsAll(compiled.program().dependencies())) {
+                    finish(ResearchStatus.NOT_ADMITTED, Reason.KNOWLEDGE_REQUIRED); return;
+                }
+                var current = resolver.procedureChoices(bound, observed, catalogRevision);
+                if (current.reason() != null || !current.methods().equals(offered)) {
+                    finish(ResearchStatus.BLOCKED, current.reason() == null ? Reason.STALE_OBSERVATION : current.reason());
+                    return;
+                }
+            }
             if (!referenceGuard.test(java.util.Set.copyOf(JobArtifactPins.closure(compiled.artifact().descriptor(), artifacts)))) {
                 finish(ResearchStatus.BLOCKED, Reason.STORAGE_UNAVAILABLE); return;
             }

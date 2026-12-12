@@ -44,6 +44,8 @@ public final class CapabilityResolver {
         return spec -> spec.equals(CropDelivery.SPEC)
                 ? new Envelope(Domain.DIRECT_SYNTHESIZABLE,
                         Set.of(Effect.OBSERVE, Effect.HARVEST, Effect.PICKUP, Effect.TRANSFER))
+                : Procedure.spec(spec.id()).filter(spec::equals).isPresent()
+                    ? new Envelope(Domain.DIRECT_SYNTHESIZABLE, spec.effects())
                 : spec.equals(CraftingTablePlacement.SPEC) ? new Envelope(Domain.DIRECT_SYNTHESIZABLE,spec.effects())
                 : RecipeProduction.is(spec.id()) && spec.equals(RecipeProduction.of(spec.id()).spec()) ? new Envelope(Domain.DIRECT_SYNTHESIZABLE,spec.effects())
                 : LogAcquisition.is(spec.id()) && spec.equals(LogAcquisition.spec(spec.id())) ? new Envelope(Domain.DIRECT_SYNTHESIZABLE, spec.effects())
@@ -232,6 +234,23 @@ public final class CapabilityResolver {
                 if(snapshot.counts().getOrDefault("output_capacity",0L)<((IntValue)request.request().arguments().get("amount")).value())
                     return decision(ResolutionStatus.BLOCKED,Reason.TARGET_UNAVAILABLE,null,request,snapshot,-1,List.of(),0,0,false,false);
             }
+            if (Procedure.is(spec.id())) {
+                for (var reason : Reason.values()) {
+                    if (snapshot.counts().getOrDefault("blocked_" + reason.name(), 0L) == 0) continue;
+                    var status = switch (reason) {
+                        case AUTHORITY_DENIED -> ResolutionStatus.UNAUTHORIZED;
+                        case UNSUPPORTED_PRIMITIVE -> ResolutionStatus.UNSUPPORTED_RUNTIME;
+                        case DEPENDENCY_INCOMPATIBLE, ARTIFACT_INCOMPATIBLE -> ResolutionStatus.INCOMPATIBLE;
+                        default -> ResolutionStatus.BLOCKED;
+                    };
+                    return decision(status, reason, null, request, snapshot, -1, List.of(), 0, 0, false, false);
+                }
+                Reason blocked = snapshot.counts().getOrDefault("ready_roles", 0L) == 2 ? null
+                        : snapshot.counts().getOrDefault("missing_inputs", 0L) > 0 ? Reason.RESOURCE_MISSING
+                        : Reason.TARGET_UNAVAILABLE;
+                if (blocked != null) return decision(ResolutionStatus.BLOCKED, blocked, null, request, snapshot,
+                        -1, List.of(), 0, 0, false, false);
+            }
             if (ResourceDelivery.isDelivery(spec.id()) && snapshot.status() == ObservationStatus.ABSENT)
                 return decision(ResolutionStatus.BLOCKED, Reason.RESOURCE_MISSING, null,
                         request, snapshot, -1, List.of(), 0, 0, false, false);
@@ -293,10 +312,62 @@ public final class CapabilityResolver {
                             counter.work, true, fallback);
                 }
             }
+            if (Procedure.is(spec.id())) {
+                var choices = choices(request, snapshot, scan.revision, counter);
+                if (choices.reason() != null)
+                    return decision(choices.reason() == Reason.DEPENDENCY_INCOMPATIBLE
+                                    ? ResolutionStatus.INCOMPATIBLE : choices.reason() == Reason.AUTHORITY_DENIED
+                                    ? ResolutionStatus.UNAUTHORIZED : ResolutionStatus.BLOCKED,
+                            choices.reason(), null, request, snapshot, scan.revision, evaluated,
+                            counter.queries, counter.work, false, fallback);
+            }
             return decision(envelope.domain() == Domain.BROAD_GOAL
                             ? ResolutionStatus.NEEDS_PLANNING : ResolutionStatus.MISSING_IMPLEMENTATION,
                     null, null, request, snapshot, scan.revision, evaluated, counter.queries,
                     counter.work, true, fallback);
+        }
+
+        record Choices(List<ArtifactDescriptor> methods, Reason reason) {
+            Choices { methods = List.copyOf(methods); }
+        }
+
+        Choices procedureChoices(ValidatedRequest root, ObservationSnapshot snapshot, long revision) {
+            return choices(root, snapshot, revision, new Counter());
+        }
+
+        /** Never expose a partial page or disclose a reference that failed the current access policy. */
+        private Choices choices(ValidatedRequest root, ObservationSnapshot snapshot, long revision, Counter work) {
+            var actor = ((ActorValue) root.request().arguments().get("actor")).value();
+            if (!control.controls(actor, root.context())) return new Choices(List.of(), Reason.AUTHORITY_DENIED);
+            CandidateSource source = authoritativeFallback == null ? primary : authoritativeFallback;
+            var permitted = new ArrayList<ArtifactDescriptor>();
+            try {
+                for (var role : Procedure.goal(root.request().capability()).roles()) {
+                    int before = permitted.size();
+                    Scan records = scan(source, role.capability(), work);
+                    if (!records.complete) return new Choices(List.of(), records.reason);
+                    if (records.revision != revision) return new Choices(List.of(), Reason.STALE_OBSERVATION);
+                    var leaf = Procedure.child(root, role.capability());
+                    boolean incompatible = false;
+                    for (var candidate : records.candidates) {
+                        if (!knowledge.mayUse(actor, candidate.ref(), root.context())) continue;
+                        var status = evaluate(candidate, source, actor, leaf, snapshot).state();
+                        if (status == CandidateState.UNAUTHORIZED) return new Choices(List.of(), Reason.AUTHORITY_DENIED);
+                        incompatible |= status == CandidateState.INCOMPATIBLE;
+                        if (status != CandidateState.USABLE) continue;
+                        var method = source.descriptor(candidate.ref()).orElseThrow();
+                        if (method.dependencies().isEmpty()) permitted.add(method);
+                        if (permitted.size() > 16) return new Choices(List.of(), Reason.BUDGET_EXHAUSTED);
+                    }
+                    if (permitted.size() == before) return new Choices(List.of(),
+                            incompatible ? Reason.DEPENDENCY_INCOMPATIBLE : Reason.KNOWLEDGE_REQUIRED);
+                }
+                if (source.revision() != revision) return new Choices(List.of(), Reason.STALE_OBSERVATION);
+                permitted.sort(Comparator.comparing(d -> d.ref().sha256()));
+                return new Choices(permitted, null);
+            } catch (RuntimeException unavailable) {
+                return new Choices(List.of(), Reason.STORAGE_UNAVAILABLE);
+            }
         }
 
         private CapabilitySpec checkedRequest(ValidatedRequest request) {
@@ -315,6 +386,7 @@ public final class CapabilityResolver {
                 throw new IllegalArgumentException("REQUEST_INVALID");
             if (ResourceDelivery.isDelivery(spec.id())) {
                 if (!ResourceDelivery.spec(spec.id()).filter(spec::equals).isPresent()
+                        || Procedure.is(spec.id()) && !Procedure.valid(input)
                         || CraftingTablePlacement.is(spec.id()) && !CraftingTablePlacement.valid(input)
                         || !ResourceDelivery.sourceArea(input).dimension().equals(actor.value().dimension())
                         || !ResourceDelivery.destinationAddress(input).dimension().equals(actor.value().dimension()))
@@ -414,6 +486,8 @@ public final class CapabilityResolver {
             boolean permitted = descriptor.effects().stream().allMatch(effect ->
                     authority.currentlyAllows(actor, effect, request.context()));
             boolean eligible = knowledge.mayUse(actor, ref, request.context());
+            if (Procedure.is(spec.id())) eligible &= descriptor.dependencies().stream()
+                    .allMatch(child -> knowledge.mayUse(actor, child, request.context()));
             Reason unmet = prerequisites.check(request, descriptor, snapshot);
             if (unmet != null && (unmet == Reason.AUTHORITY_DENIED || unmet == Reason.KNOWLEDGE_REQUIRED
                     || unmet == Reason.REQUEST_INVALID)) throw new IllegalArgumentException("Prerequisite reason");

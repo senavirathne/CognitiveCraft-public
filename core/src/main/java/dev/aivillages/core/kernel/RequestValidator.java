@@ -82,7 +82,16 @@ public final class RequestValidator {
                     || !environment.available(source,observation)
                     || !environment.loaded(new Cuboid(target.dimension(),target.x(),target.y(),target.z(),target.x(),target.y(),target.z()),observation))return invalid("$.arguments");
         }
-        if (spec.completion() == Completion.ALL_CHILDREN) {
+        if (Procedure.is(spec.id())) {
+            if (!Procedure.valid(input) || !Procedure.spec(spec.id()).filter(spec::equals).isPresent())
+                return invalid("$.arguments");
+            var actor = ((ActorValue) values.get("actor")).value();
+            if (!environment.enrolled(actor, context) || !actor.dimension().equals(observation.dimension()))
+                return invalid("$.arguments.actor");
+            for (var value : values.values())
+                if (value instanceof ContainerValue box && !environment.available(box.value(), observation))
+                    return invalid("$.arguments");
+        } else if (spec.completion() == Completion.ALL_CHILDREN) {
             if (!spec.equals(PlanningGoals.SPEC) || !PlanningGoals.valid(input)) return invalid("$.arguments");
             var actor=((ActorValue)values.get("actor")).value();
             if(!actor.dimension().equals(observation.dimension()) || !environment.enrolled(actor,context)

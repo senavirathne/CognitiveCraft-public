@@ -816,13 +816,13 @@ public final class KernelSession implements AutoCloseable {
                     public Budgets.ResearchLimits issue(long now) { return researchLimits(now); }
                     public Budgets.ResearchLimits issue(CapabilityId capability,long now) {
                         var base=researchLimits(now);
-                        return (RecipeProduction.is(capability) || CraftingTablePlacement.is(capability)) ? OakPlankProduction.researchLimits(now,base)
+                        return (Procedure.is(capability) || RecipeProduction.is(capability) || CraftingTablePlacement.is(capability)) ? OakPlankProduction.researchLimits(now,base)
                                 : LogAcquisition.is(capability) ? OakLogDelivery.researchLimits(now,base) : base;
                     }
                 },new BootstrapController.ExecutionBudget() {
                     public Budgets.ExecutionLimits issue(long now) { return executionLimits(now); }
                     public Budgets.ExecutionLimits issue(CapabilityId capability,long now) {
-                        return (RecipeProduction.is(capability) || CraftingTablePlacement.is(capability)) ? OakPlankProduction.executionLimits(now)
+                        return (Procedure.is(capability) || RecipeProduction.is(capability) || CraftingTablePlacement.is(capability)) ? OakPlankProduction.executionLimits(now)
                                 : LogAcquisition.is(capability) ? OakLogDelivery.executionLimits(now) : executionLimits(now);
                     }
                 },clock,citizens,jobs);
@@ -888,7 +888,8 @@ public final class KernelSession implements AutoCloseable {
                             return exactRecipeEffects.bindContinuation(job, bound, method, run);
                         }),
                 WorkerDispatcher.leasedClaims(dispatchGateway),
-                job->ResourceDelivery.isDelivery(job.request().request().capability()) && dispatchableSubmission(job),clock,()->server.overworld().getGameTime(),
+                job->ResourceDelivery.isDelivery(job.request().request().capability())
+                        && !Procedure.is(job.request().request().capability()) && dispatchableSubmission(job),clock,()->server.overworld().getGameTime(),
                 WorkerDispatcher.Settings.production());
         if (logisticsEnabled && loaded.exactRecipes() != null) {
             logistics = new FabricLogisticsRuntime(server, jobs, citizens, leases, loaded.exactRecipes(),
@@ -1051,7 +1052,50 @@ public final class KernelSession implements AutoCloseable {
         return Math.multiplyExact(Math.multiplyExact((long)source.maxX()-source.minX()+1,
                 (long)source.maxY()-source.minY()+1),(long)source.maxZ()-source.minZ()+1);
     }
+    private ObservationSnapshot observeProcedure(CapabilityRequest request, ActorRef actor) {
+        if (!Procedure.valid(request)) throw new IllegalArgumentException("Invalid procedure");
+        var tick = server.overworld().getGameTime();
+        var owner = citizens.find(actor.citizenId()).owner();
+        var root = new ValidatedRequest(request, owner, new ObservationRef(UUID.randomUUID(), tick, actor.dimension()));
+        var goal = Procedure.goal(request.capability());
+        long readyRoles = 0, missing = 0;
+        var counts = new HashMap<String, Long>();
+        for (var role : goal.roles()) {
+            var child = Procedure.child(root, role.capability());
+            var current = gatewayWorld().recipePreflight(child);
+            if (current.status() != ObservationStatus.PRESENT || current.reason() != null) {
+                var reason = current.reason() == null ? Reason.STALE_OBSERVATION : current.reason();
+                counts.merge("blocked_" + reason.name(), 1L, Long::sum);
+                continue;
+            }
+            var from = ((ContainerValue) child.request().arguments().get("source")).value();
+            var stock = leases.availableStock(role.recipe().stock(owner.scope().worldId(), from),
+                    current.availableInputs(), owner);
+            if (!stock.usable()) {
+                var reason = stock.reason() == null ? Reason.STALE_OBSERVATION : stock.reason();
+                counts.merge("blocked_" + reason.name(), 1L, Long::sum);
+                continue;
+            }
+            if (goal.input(role).equals("source")) {
+                missing = Math.max(0, role.recipe().inputPerBatch() - stock.available());
+                if (missing != 0) continue;
+            } else if (current.availableInputs() != 0) {
+                // Existing stock in the intermediate store cannot prove the dependency.
+                continue;
+            }
+            if (current.outputCapacity() >= role.units()) readyRoles++;
+        }
+        boolean known = !counts.containsKey("blocked_" + Reason.STALE_OBSERVATION.name());
+        counts.put("ready_roles", readyRoles);
+        counts.put("missing_inputs", missing);
+        counts.put("unknown_cells", known ? 0L : 1L);
+        return new ObservationSnapshot(root.observation(), known ? ObservationStatus.PRESENT : ObservationStatus.UNKNOWN,
+                "source:" + UUID.nameUUIDFromBytes(ResourceDelivery.sourceArea(request).toString().getBytes(StandardCharsets.UTF_8)),
+                tick, 1, counts);
+    }
+
     private ObservationSnapshot observe(CapabilityRequest request, ActorRef actor) {
+        if (Procedure.is(request.capability())) return observeProcedure(request, actor);
         if(CraftingTablePlacement.is(request.capability())) {
             long tick=server.overworld().getGameTime();var context=citizens.find(actor.citizenId()).owner();var area=ResourceDelivery.sourceArea(request);
             var bound=new ValidatedRequest(request,context,new ObservationRef(UUID.randomUUID(),tick,actor.dimension()));
@@ -1686,6 +1730,21 @@ public final class KernelSession implements AutoCloseable {
                 .orElseGet(() -> new TrustedContext(new PrincipalRef(player.getUUID()),
                         new ScopeRef(loaded.initialState().worldId(), player.getUUID())));
     }
+    public BootstrapController.Submission procedure(ServerPlayer player, UUID actorId, ContainerRef stock,
+            String left, ContainerRef first, String right, ContainerRef second) {
+        ready();
+        var owner = caller(player);
+        var citizen = citizens.find(actorId);
+        if (citizen == null || !citizen.owner().equals(owner))
+            return new BootstrapController.Submission(UUID.randomUUID(), false, Reason.AUTHORITY_DENIED);
+        CapabilityRequest request;
+        try { request = Procedure.request(citizen.actor(), stock, left, first, right, second); }
+        catch (IllegalArgumentException invalid) {
+            return new BootstrapController.Submission(UUID.randomUUID(), false, Reason.REQUEST_INVALID);
+        }
+        return submitRequest(request, owner, player);
+    }
+
     public BootstrapController.Submission harvest(ServerPlayer player, UUID actorId, int amount,
             int x1, int y1, int z1, int x2, int y2, int z2, int cx, int cy, int cz) {
         return delivery(CropDelivery.ID,player,actorId,amount,x1,y1,z1,x2,y2,z2,cx,cy,cz);

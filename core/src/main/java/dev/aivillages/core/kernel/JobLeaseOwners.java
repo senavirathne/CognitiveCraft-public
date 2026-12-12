@@ -44,12 +44,24 @@ public final class JobLeaseOwners implements ResourceLeaseService.Owners {
             if(current!=null && current.runId().equals(correlation.runId())
                     // Routing refreshes observation evidence after the job is durably created.
                     // Its typed arguments and authority must still match the current assignment.
-                    && attempt.bound().request().equals(request.request())
                     && attempt.bound().context().equals(request.context())
-                    && current.artifact().equals(correlation.artifact())
+                    && (current.artifact().equals(correlation.artifact())
+                        ? attempt.bound().request().equals(request.request())
+                        : job.state() == Jobs.State.ACTIVE && projected(attempt, current, request, correlation))
                     && jobs.mayControl(job.id(),job.generation(),request.context()))
                 return job;
         }
         throw new SecurityException("No current durable job execution");
+    }
+    private static boolean projected(Jobs.Attempt attempt, Jobs.ExecutionReference current,
+                                     ValidatedRequest request, RunCorrelation correlation) {
+        var root = attempt.bound().request();
+        var ref = correlation.artifact();
+        if (!Procedure.is(root.capability()) || !Procedure.valid(root) || !attempt.open()
+                || !current.artifact().capability().equals(root.capability()) || !current.pinned().contains(ref)
+                || !ref.capability().equals(request.request().capability())) return false;
+        var goal = Procedure.goal(root.capability());
+        return goal.roles().stream().anyMatch(role -> role.capability().equals(ref.capability())
+                && goal.project(root, role).equals(request.request()));
     }
 }

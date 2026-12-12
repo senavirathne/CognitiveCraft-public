@@ -9,7 +9,7 @@ import static dev.aivillages.core.kernel.ResourceLeases.*;
 import static dev.aivillages.core.kernel.Outcomes.Reason;
 
 /** Bounded coordination decorator; the existing gateway remains the only physical effect owner. */
-public final class LeasedGateway implements GatewayPort {
+public final class LeasedGateway implements Procedure.Gateway {
     public record Binding(Owner owner, List<Demand> demands, Long assignmentExpiresTick) {
         public Binding(Owner owner, List<Demand> demands) { this(owner, demands, null); }
         public Binding { Objects.requireNonNull(owner);demands=List.copyOf(demands);
@@ -37,6 +37,7 @@ public final class LeasedGateway implements GatewayPort {
         final long started;
         long polled=-1,accounted;
         ActionHandle nativeHandle;
+        ResourceDelivery.Receipt input;
         ActionReceipt current,saved;
         Ref consuming;
         CropDelivery.CropReceipt consumption;
@@ -218,6 +219,13 @@ public final class LeasedGateway implements GatewayPort {
         return group;
     }
     public boolean released(UUID run) { checkThread();return !runs.containsKey(run); }
+    @Override public ActionHandle startChild(ValidatedRequest child, RunCorrelation pin, PrimitiveRequirement operation,
+                                              Map<String, Value> arguments, Budgets.Ledger usage,
+                                              ResourceDelivery.Receipt input) {
+        var handle = start(child, pin, operation, arguments, usage);
+        actions.get(handle.id()).input = input;
+        return handle;
+    }
     @Override public ActionHandle start(ValidatedRequest request,RunCorrelation correlation,
                                        PrimitiveRequirement primitive,Map<String,Value> arguments,Budgets.Ledger usage) {
         checkThread();Objects.requireNonNull(request);Objects.requireNonNull(correlation);
@@ -290,7 +298,7 @@ public final class LeasedGateway implements GatewayPort {
             }
         }
         if(action.nativeHandle==null)
-            action.nativeHandle=delegate.start(run.request,run.correlation,action.primitive,action.arguments,action.usage);
+            action.nativeHandle=delegate.start(run.request,run.correlation,action.primitive,action.arguments,action.usage,action.input);
         ActionReceipt answer=delegate.poll(action.nativeHandle);
         action.accounted=ticks.getAsLong();
         action.current=map(answer,handle,answer.terminal(),answer.reason());

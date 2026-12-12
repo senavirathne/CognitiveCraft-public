@@ -63,6 +63,13 @@ public final class Jobs {
             if (pinned.isEmpty() || pinned.size() > 16 || !pinned.contains(artifact)
                     || new HashSet<>(pinned).size() != pinned.size())
                 throw new IllegalArgumentException("Exact pinned closure");
+            if (Procedure.is(artifact.capability())) {
+                var goal = Procedure.goal(artifact.capability());
+                var required = Set.of(artifact.capability(), goal.left().capability(), goal.right().capability());
+                if (pinned.size() != required.size()
+                        || !required.equals(new HashSet<>(pinned.stream().map(ArtifactRef::capability).toList())))
+                    throw new IllegalArgumentException("Missing or ambiguous procedure pins");
+            }
         }
     }
     /**

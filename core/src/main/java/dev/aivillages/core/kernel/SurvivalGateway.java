@@ -301,6 +301,7 @@ public final class SurvivalGateway implements GatewayPort {
         String placementCustody="",placementSource="";
         boolean tableWithdrawn,tablePlaced;
         String recipeCustody="",recipeSource="";
+        ResourceDelivery.Receipt input;
         UUID craftBatch;
         int inputsWithdrawn,outputsProduced,batchOutputs;
         boolean inputPending;
@@ -474,6 +475,10 @@ public final class SurvivalGateway implements GatewayPort {
     @Override public ActionHandle start(ValidatedRequest request, RunCorrelation correlation,
                                         PrimitiveRequirement primitive, Map<String, Value> arguments,
                                         Budgets.Ledger usage) {
+        return start(request, correlation, primitive, arguments, usage, null);
+    }
+    ActionHandle start(ValidatedRequest request, RunCorrelation correlation, PrimitiveRequirement primitive,
+                       Map<String, Value> arguments, Budgets.Ledger usage, ResourceDelivery.Receipt input) {
         thread();
         Objects.requireNonNull(request); Objects.requireNonNull(correlation);
         Objects.requireNonNull(arguments); Objects.requireNonNull(usage);
@@ -497,6 +502,7 @@ public final class SurvivalGateway implements GatewayPort {
             else if (!world.acquire(actor, correlation.runId())) invalid = Reason.ACTOR_UNAVAILABLE;
             else {
                 run = new Run(actor, request, correlation, state.inventoryWheat(), world.tick());
+                run.input = input;
                 if (LogAcquisition.log(run.item)) {
                     ItemStock stock=world.resourceInventory(actor,run.item);
                     if (stock.status()!=ObservationStatus.PRESENT || stock.reason()!=null)
@@ -505,7 +511,8 @@ public final class SurvivalGateway implements GatewayPort {
                 }
                 runs.put(correlation.runId(), run);
             }
-        } else if (run != null && (!run.request.equals(request) || !run.actor.equals(actor)))
+        } else if (run != null && (!run.request.equals(request) || !run.actor.equals(actor)
+                || !Objects.equals(run.input, input)))
             invalid = Reason.REQUEST_INVALID;
         if (invalid == null && !world.holds(actor, correlation.runId())) invalid = Reason.ACTOR_UNAVAILABLE;
         if (invalid == null && op.signature().effects().contains(Effect.MOVE)
@@ -773,6 +780,17 @@ public final class SurvivalGateway implements GatewayPort {
                 finish(action,observed.reason()==null ? Reason.STALE_OBSERVATION : observed.reason(),null,null);return;
             }
             if(definition.axe() && (!Objects.equals(observed.facility(),((FacilityValue)run.request.request().arguments().get("table")).value()) || observed.facilityIdentity().isBlank())) {finish(action,Reason.STALE_OBSERVATION,null,null);return;}
+            if (run.input != null) {
+                var supplied = run.input;
+                if (supplied.stage() != ResourceDelivery.Stage.DEPOSIT || supplied.transformation() == null
+                        || !supplied.runId().equals(run.id) || !supplied.actor().equals(run.actor)
+                        || !supplied.origin().equals(run.request.context()) || !supplied.destination().equals(sourceBox)
+                        || !supplied.item().equals(definition.input()) || observed.availableInputs() != supplied.quantity()
+                        || !observed.sourceIdentity().equals(supplied.transformation().destinationIdentity())
+                        || !observed.custodyFingerprint().equals(supplied.transformation().custodyAfter())) {
+                    finish(action, Reason.STALE_OBSERVATION, null, null); return;
+                }
+            }
             if(!observed.recipe().key().equals(definition.recipe())) {finish(action,Reason.ARTIFACT_INCOMPATIBLE,null,null);return;}
             if(observed.availableInputs()<definition.inputs(requested) || definition.axe() && observed.availableSecondary()<definition.secondaryInputs(requested)) {finish(action,Reason.RESOURCE_MISSING,null,null);return;}
             if(observed.outputCapacity()<requested) {finish(action,Reason.TARGET_UNAVAILABLE,null,null);return;}

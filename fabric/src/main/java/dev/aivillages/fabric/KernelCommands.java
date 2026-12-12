@@ -74,8 +74,43 @@ final class KernelCommands {
                 .then(argument("assistance-revision",LongArgumentType.longArg(1,9_007_199_254_740_991L)).then(done))));
     }
 
+    /** Two product names with destinations, and the supply chest. No executable identifiers. */
+    private LiteralArgumentBuilder<CommandSourceStack> procedure() {
+        String[] fields = {"left-product", "left-x", "left-y", "left-z", "right-product",
+                "right-x", "right-y", "right-z", "from", "stock-x", "stock-y", "stock-z"};
+        ArgumentBuilder<CommandSourceStack, ?> tail = argument("stock-z", IntegerArgumentType.integer())
+                .executes(c -> safe(c, (ctx, session) -> {
+                    var player = ctx.getSource().getPlayerOrException();
+                    var dimension = player.level().dimension().identifier().toString();
+                    var result = session.procedure(player, uuid(ctx, "actor-id"),
+                            container(ctx, dimension, "stock"), StringArgumentType.getString(ctx, "left-product"),
+                            container(ctx, dimension, "left"), StringArgumentType.getString(ctx, "right-product"),
+                            container(ctx, dimension, "right"));
+                    tell(ctx, "run=" + result.id() + " accepted=" + result.accepted()
+                            + (result.reason() == null ? "" : " reason=" + result.reason()));
+                    return result.accepted() ? 1 : 0;
+                }));
+        for (int i = fields.length - 2; i >= 0; i--) {
+            String key = fields[i];
+            if (key.equals("from")) tail = literal(key).then(tail);
+            else if (key.endsWith("-product")) tail = argument(key, StringArgumentType.word()).then(tail);
+            else tail = argument(key, IntegerArgumentType.integer()).then(tail);
+        }
+        return literal("procedure").then(argument("actor-id", StringArgumentType.word())
+                .suggests(this::suggestCitizenIds).then(tail));
+    }
+
+    private static dev.aivillages.core.kernel.Contracts.ContainerRef container(
+            CommandContext<CommandSourceStack> context, String dimension, String prefix) {
+        return new dev.aivillages.core.kernel.Contracts.ContainerRef(dimension,
+                IntegerArgumentType.getInteger(context, prefix + "-x"),
+                IntegerArgumentType.getInteger(context, prefix + "-y"),
+                IntegerArgumentType.getInteger(context, prefix + "-z"));
+    }
+
     private void attachCommands(LiteralArgumentBuilder<CommandSourceStack> root) {
         var kernel = literal("kernel");
+        kernel.then(procedure());
         kernel.then(storageCommands());
         if (KernelSession.nativeLogisticsEnabled()) kernel.then(logisticsCommands());
         if (KernelSession.nativeAssistanceEnabled()) kernel.then(assistanceCommands());

@@ -1107,6 +1107,8 @@ public final class JobLifecycleStore {
             if (invocation != null && (artifact != null || !job.attempts().isEmpty() || !worker.equals(job.responsible())
                     || invocation.recipient() != null && !policy.controls(invocation.recipient(), job.origin())))
                 return reject(Reason.AUTHORITY_DENIED, work);
+            if (Procedure.is(job.request().request().capability()) && (job.effects() != 0
+                    || !job.responsible().equals(worker))) return reject(Reason.REQUEST_INVALID, work);
             if (!materialReady(job) || !ResourceDelivery.isDelivery(job.request().request().capability()) && invocation == null
                     || (job.state() != State.READY && !(job.state() == State.WAITING && artifact == null))
                     || job.current() != null && job.current().open()
@@ -1177,6 +1179,8 @@ public final class JobLifecycleStore {
         var same = a.executions().stream().filter(r -> r.runId().equals(reference.runId())).findFirst();
         if (same.isPresent()) return same.get().equals(reference) ? duplicate(job, work)
                 : reject(Reason.REQUEST_INVALID, work);
+        if (Procedure.is(a.bound().request().capability()) && !a.executions().isEmpty())
+            return reject(Reason.REQUEST_INVALID, work);
         if (a.executions().size() == 8) return reject(Reason.STORAGE_LIMIT_REACHED, work);
         var refs = new ArrayList<>(a.executions()); refs.add(reference);
         Attempt next = attempt(a, refs, a.usage(), a.receipts(), a.effects(), a.credited(),
@@ -1993,7 +1997,7 @@ public final class JobLifecycleStore {
                     || !(job.request().request().arguments().get("amount") instanceof IntValue quantity)
                     || quantity.value() < (staging?0:1) || quantity.value() > 64
                     || !(job.request().request().arguments().get("actor") instanceof ActorValue)
-                    || !logistics && (staging || RecipeProduction.is(job.request().request().capability()) || CraftingTablePlacement.is(job.request().request().capability())
+                    || !logistics && (staging || Procedure.is(job.request().request().capability()) || RecipeProduction.is(job.request().request().capability()) || CraftingTablePlacement.is(job.request().request().capability())
                         ? !(job.request().request().arguments().get("source") instanceof ContainerValue)
                         : !(job.request().request().arguments().get("source") instanceof AreaValue))
                     || !logistics && (CraftingTablePlacement.is(job.request().request().capability()) ? !CraftingTablePlacement.valid(job.request().request()) : !(job.request().request().arguments().get("destination") instanceof ContainerValue)))
@@ -2038,6 +2042,9 @@ public final class JobLifecycleStore {
                 var original=job.request().request();
                 var expected=step!=null && step.integrated()?step.invocation():new CapabilityRequest(original.capability(),
                         withWorker(original.arguments(),attempt.worker()),original.heldTable());
+                if (Procedure.is(original.capability()) && (attempt.executions().size() > 1
+                        || !original.equals(attempt.bound().request())))
+                    throw new IllegalArgumentException("Changed procedure binding or execution");
                 if ((original.heldTable() && !attempt.worker().equals(job.responsible()))
                         || !sameBindings(attempt.bound(), new ValidatedRequest(expected,job.origin(),job.request().observation()))
                         || attempt.executions().stream().anyMatch(r -> !r.artifact().capability().equals(expected.capability())))

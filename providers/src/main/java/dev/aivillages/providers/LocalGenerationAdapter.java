@@ -4,6 +4,7 @@ import dev.aivillages.core.kernel.Budgets;
 import dev.aivillages.core.kernel.Contracts;
 import dev.aivillages.core.kernel.CropDelivery;
 import dev.aivillages.core.kernel.ResourceDelivery;
+import dev.aivillages.core.kernel.Procedure;
 import dev.aivillages.core.kernel.Generation;
 import dev.aivillages.core.kernel.Outcomes;
 import dev.aivillages.core.kernel.StrictJson;
@@ -281,6 +282,10 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
                     dev.aivillages.core.kernel.MaterialPlan.decode(content);
                 else dev.aivillages.core.kernel.Plan.decode(content,8192);
             } else {
+            if (Procedure.is(call.request.capability().id())) {
+                candidateIr = ProcedureProposal.expand(call.request, ir);
+                ir = StrictJson.object(candidateIr);
+            }
             if (ResourceDelivery.isDelivery(call.request.capability().id())
                     && ir.get("body") instanceof Map<?, ?>) {
                 var normalized = new java.util.HashMap<String, Object>(ir);
@@ -477,6 +482,19 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
                             Map.of("role","user","content",request.context()))));
             byte[] body=wire.getBytes(StandardCharsets.UTF_8);
             if(body.length>MAX_REQUEST_BYTES)throw new IllegalArgumentException("Request size");return body;
+        }
+        if (Procedure.is(request.capability().id())) {
+            var system = "Propose ordered calls to meet all goals. Goals are unordered. Select methods by their input "
+                    + "and output, and bind each call to its input and output stores. A store can supply only what "
+                    + "it holds at that point. The two goal stores start empty. Use only the listed choices and stores.";
+            var wire = StrictJson.canonical(Map.of("model", config.model(), "stream", false,
+                    "format", ProcedureProposal.shape(request),
+                    "options", Map.of("temperature", 0, "num_predict", config.maxOutputTokens()),
+                    "messages", List.of(Map.of("role", "system", "content", system),
+                            Map.of("role", "user", "content", ProcedureProposal.prompt(request)))));
+            var bytes = wire.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > MAX_REQUEST_BYTES) throw new IllegalArgumentException("Procedure request size");
+            return bytes;
         }
         var primitives = request.primitives().stream().map(p -> Map.of("id", p.id(),
                 "version", (long) p.version(), "fingerprint", p.fingerprint(),

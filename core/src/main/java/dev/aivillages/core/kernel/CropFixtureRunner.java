@@ -54,7 +54,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
             ValidatedRequest bound, Budgets.ResearchLimits limits, Budgets.Ledger usage,
             BooleanSupplier cancelled) {
         long before = usage.snapshot().getOrDefault(Kind.INSTRUCTIONS, 0L);
-        ValidatedRequest small = variant(bound, 1, false);
+        ValidatedRequest small = variant(bound, Procedure.is(bound.request().capability()) ? 2 : 1, false);
         ValidatedRequest changed = variant(bound,CraftingTablePlacement.is(bound.request().capability()) ? 1 : (bound.request().capability().equals(WoodenAxeProduction.ID) || bound.request().capability().equals(CraftingTableProduction.ID)) ? 4 : RecipeProduction.is(bound.request().capability()) ? 5 : 2,true);
         int cases = 0;
         for (ValidatedRequest test : List.of(small, changed)) {
@@ -70,7 +70,8 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
         String fact = skill.artifact().descriptor().ref().sha256() + ":" + small.request()
                 + ":" + changed.request() + ":two-custody-cases";
         return new ResearchAdmissionController.FixtureEvidence(true,
-                new EvidenceRef(sha256(fact), CraftingTablePlacement.is(bound.request().capability()) ? "placement-fixture:1" : RecipeProduction.is(bound.request().capability()) ? "transformation-fixture:1"
+                new EvidenceRef(sha256(fact), Procedure.is(bound.request().capability()) ? "procedure-fixture:1"
+                        : CraftingTablePlacement.is(bound.request().capability()) ? "placement-fixture:1" : RecipeProduction.is(bound.request().capability()) ? "transformation-fixture:1"
                         : LogAcquisition.is(bound.request().capability()) ? "resource-fixture:1" : "crop-fixture:1",
                         bound.context().scope().worldId().toString()),
                 null, cases, Math.min(4_096, usage.snapshot().getOrDefault(
@@ -97,7 +98,8 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                         : dependencies.compatibility(queried);
             }
         };
-        GatewayPort fake = CraftingTablePlacement.is(test.request().capability()) ? new FakePlacement(test,usage) : RecipeProduction.is(test.request().capability()) ? new FakePlanks(test,usage) : new FakeCrops(test, usage);
+        GatewayPort fake = Procedure.is(test.request().capability()) ? new FakeProcedure(test)
+                : CraftingTablePlacement.is(test.request().capability()) ? new FakePlacement(test,usage) : RecipeProduction.is(test.request().capability()) ? new FakePlanks(test,usage) : new FakeCrops(test, usage);
         AtomicLong ticks = new AtomicLong();
         UUID authorization = UUID.randomUUID();
         BoundedSkillExecutor.TrialPermit permit = new BoundedSkillExecutor.TrialPermit(ref,
@@ -139,7 +141,10 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
     private static ValidatedRequest variant(ValidatedRequest original, int amount, boolean change) {
         Map<String, Value> args = new HashMap<>(original.request().arguments());
         args.put("amount", new IntValue(amount));
-        if (change) {
+        if (change && Procedure.is(original.request().capability())) {
+            var store = args.put("destination", args.get("other"));
+            args.put("other", store);
+        } else if (change) {
             if(args.get("source") instanceof ContainerValue c) {
                 var box=c.value();args.put("source",new ContainerValue(new ContainerRef(box.dimension(),box.x()+1,box.y(),box.z())));
             } else {
@@ -191,8 +196,43 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
         public ActionReceipt cancel(ActionHandle h){pending.remove(h);return fail(h,Reason.CANCELLED);}
     }
 
+    /** Simulate only the isolated evidence gate. A consumed intermediate must actually have been output. */
+    static final class FakeProcedure implements Procedure.Gateway {
+        private final ValidatedRequest root;
+        private FakePlanks active;
+        FakeProcedure(ValidatedRequest root) { this.root = root; }
+        public boolean released(UUID run) { return active != null && active.delivered == active.amount(); }
+        public ActionHandle startChild(ValidatedRequest child, RunCorrelation pin, PrimitiveRequirement primitive,
+                                       Map<String, Value> args, Budgets.Ledger usage, ResourceDelivery.Receipt input) {
+            if (!child.equals(Procedure.child(root, pin.artifact().capability()))) throw new IllegalArgumentException();
+            if (active == null || !active.bound.equals(child)) {
+                var next = new FakePlanks(child, usage);
+                next.sourceIdentity = child.request().arguments().get("source").toString();
+                next.destinationIdentity = child.request().arguments().get("destination").toString();
+                if (active == null) {
+                    if (input != null || !child.request().arguments().get("source").equals(root.request().arguments().get("source")))
+                        throw new IllegalArgumentException();
+                } else {
+                    if (input == null || !released(pin.runId()) || !input.item().equals(next.definition.input())
+                            || !input.destination().equals(((ContainerValue)child.request().arguments().get("source")).value()))
+                        throw new IllegalArgumentException();
+                    next.stock = active.delivered;
+                    next.custody = active.custody;
+                    next.sequence = active.sequence;
+                }
+                active = next;
+            }
+            return active.start(child, pin, primitive, args, usage);
+        }
+        public ActionHandle start(ValidatedRequest request, RunCorrelation run, PrimitiveRequirement primitive,
+                                  Map<String, Value> args, Budgets.Ledger usage) { throw new IllegalArgumentException(); }
+        public ActionReceipt poll(ActionHandle handle) { return active.poll(handle); }
+        public ActionReceipt cancel(ActionHandle handle) { return active.cancel(handle); }
+    }
+
     /** Explicit fake fixture only; passing this data simulation never proves Minecraft crafting. */
     private static final class FakePlanks implements GatewayPort {
+        String sourceIdentity = "fake-source", destinationIdentity = "fake-target";
         final ValidatedRequest bound;final Budgets.Ledger usage;
         final Map<ActionHandle,Map.Entry<RunCorrelation,Map.Entry<Operation,Map<String,Value>>>> pending=new HashMap<>();
         boolean prepared,inputHeld;int position,stock,outputs,delivered,sequence;UUID batch;
@@ -240,7 +280,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
             usage.debit(Kind.ATTEMPTED_EFFECTS,1);usage.debit(Kind.COMMITTED_EFFECTS,1);
             String before=custody;custody=RecipeTransaction.fingerprint("fake-custody:"+(++sequence));
             var a=bound.request().arguments();var source=((ContainerValue)a.get("source")).value();
-            var t=new RecipeTransaction.Transformation(recipe,consumed,produced,0,retained,before,custody,"fake-source","fake-target",definition.axe() ? ((FacilityValue)bound.request().arguments().get("table")).value() : null,definition.axe() ? "fake-table" : "");
+            var t=new RecipeTransaction.Transformation(recipe,consumed,produced,0,retained,before,custody,sourceIdentity,destinationIdentity,definition.axe() ? ((FacilityValue)bound.request().arguments().get("table")).value() : null,definition.axe() ? "fake-table" : "");
             var receipt=new ResourceDelivery.Receipt(UUID.randomUUID(),bound.context(),action.getKey().runId(),handle.id(),batch,
                     ((ActorValue)a.get("actor")).value(),ResourceLeases.point(source),((ContainerValue)a.get("destination")).value(),
                     stage==ResourceDelivery.Stage.WITHDRAW ? definition.input() : definition.output(),stage,q,

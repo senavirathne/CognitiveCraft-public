@@ -122,6 +122,9 @@ public final class SkillCompiler {
             Block root = block(body, variables, context, "$.body", 0, true);
             if (!(root.nodes().get(root.nodes().size() - 1) instanceof Result))
                 fail("$.body", "MISSING_RESULT");
+            if (Procedure.is(id) && (!Procedure.spec(id).filter(spec::equals).isPresent()
+                    || !Procedure.covers(id, root.nodes()) || direct.values().stream().anyMatch(d -> !d.dependencies().isEmpty())))
+                fail("$.body", "PROCEDURE_COVERAGE");
             if (!context.calledDependencies.equals(direct.keySet()))
                 fail("$.dependencies", "UNUSED_DEPENDENCY");
 

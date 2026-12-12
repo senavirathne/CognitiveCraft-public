@@ -91,16 +91,23 @@ public final class ResourceDelivery {
     }
 
     public static boolean isDelivery(CapabilityId id) {
-        return CropDelivery.ID.equals(id) || LogAcquisition.is(id) || RecipeProduction.is(id) || CraftingTablePlacement.is(id);
+        return CropDelivery.ID.equals(id) || resource(id);
     }
-    public static boolean resource(CapabilityId id) {return LogAcquisition.is(id) || RecipeProduction.is(id) || CraftingTablePlacement.is(id);}
+    public static boolean resource(CapabilityId id) {
+        return Procedure.spec(id).isPresent() || LogAcquisition.is(id) || RecipeProduction.is(id) || CraftingTablePlacement.is(id);
+    }
     public static Optional<CapabilitySpec> spec(CapabilityId id) {
+        if (Procedure.is(id)) return Procedure.spec(id);
         return CraftingTablePlacement.is(id) ? Optional.of(CraftingTablePlacement.SPEC) : id.equals(CropDelivery.ID) ? Optional.of(CropDelivery.SPEC)
                 : LogAcquisition.is(id) ? Optional.of(LogAcquisition.spec(id))
                 : RecipeProduction.is(id) ? Optional.of(RecipeProduction.of(id).spec()) : Optional.empty();
     }
     public static boolean completed(ValidatedRequest bound, UUID run, List<CropDelivery.CropReceipt> crops,
                                     List<Receipt> resources) {
+        if (Procedure.is(bound.request().capability())) {
+            try { return crops.isEmpty() && Procedure.quantity(bound, run, resources) == 2; }
+            catch (IllegalArgumentException invalid) { return false; }
+        }
         if(CraftingTablePlacement.is(bound.request().capability()))return crops.isEmpty() && CraftingTablePlacement.completed(bound,run,resources);
         if (bound.request().capability().equals(CropDelivery.ID))
             return resources.isEmpty() && CropDelivery.completed(bound, run, crops);
@@ -120,6 +127,7 @@ public final class ResourceDelivery {
 
     public static boolean matches(ValidatedRequest bound, UUID run, Receipt r) {
         if(r.choice()!=null)return false;
+        if (Procedure.is(bound.request().capability())) return Procedure.matches(bound, run, r);
         if(CraftingTablePlacement.is(bound.request().capability()))return CraftingTablePlacement.matches(bound,run,r);
         if(RecipeProduction.is(bound.request().capability()))return TransformationDelivery.matches(bound,run,r);
         if(!LogAcquisition.is(bound.request().capability()) || r.transformation()!=null || r.placement()!=null) return false;
@@ -132,6 +140,7 @@ public final class ResourceDelivery {
 
     /** Exact duplicates are idempotent; changed IDs/operation claims and over-pickup/deposit fail closed. */
     public static long quantity(ValidatedRequest bound, UUID run, List<Receipt> receipts) {
+        if (Procedure.is(bound.request().capability())) return Procedure.quantity(bound, run, receipts);
         if(CraftingTablePlacement.is(bound.request().capability()))return CraftingTablePlacement.quantity(bound,run,receipts);
         if(RecipeProduction.is(bound.request().capability()))return TransformationDelivery.quantity(bound,run,receipts);
         if (!LogAcquisition.is(bound.request().capability()) || receipts.size() > MAX_RECEIPTS)

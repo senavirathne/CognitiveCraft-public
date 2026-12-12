@@ -101,7 +101,7 @@ public final class ResearchChecks {
     private static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
     }
-    private static final class Model implements GenerationPort {
+    static final class Model implements GenerationPort {
         final List<String> responses = new ArrayList<>();
         final List<Generation.Role> roles = new ArrayList<>();
         CompletableFuture<Generation.Result> pending;

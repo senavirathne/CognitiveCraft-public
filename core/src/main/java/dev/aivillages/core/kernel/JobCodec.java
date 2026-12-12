@@ -291,7 +291,11 @@ final class JobCodec {
             return Map.of("schema",4L,"binding","attempt","id",r.receiptId().toString(),"run",r.runId().toString(),"operation",r.operationId().toString(),
                     "batch",r.batchId().toString(),"stage",r.stage().name(),"quantity",r.quantity(),"placement",evidence);
         }
-        if(r.transformation()!=null) {
+        // Child transformations have distinct physical endpoints. Keep the existing full
+        // schema-2 receipt instead of inferring both endpoints from the root arguments.
+        if (Procedure.is(bound.request().capability()) && !Procedure.matches(bound, r.runId(), r))
+            throw new IllegalArgumentException("Procedure receipt binding");
+        if(r.transformation()!=null && !Procedure.is(bound.request().capability())) {
             if(!TransformationDelivery.matches(bound,r.runId(),r))throw new IllegalArgumentException("Transformation attempt binding");
             if(RecipeProduction.of(bound.request().capability()).axe()) {
                 var fields=new LinkedHashMap<String,Object>();

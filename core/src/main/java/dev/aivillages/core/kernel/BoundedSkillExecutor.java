@@ -175,6 +175,9 @@ public final class BoundedSkillExecutor {
                 new HashSet<>(), 0, new int[] {0});
         if (invalid != null) return new Rejected(invalid);
         SkillCompiler.CompiledSkill root = pinned.get(artifact);
+        if (Procedure.is(request.request().capability())
+                && (!Procedure.valid(request.request()) || !(gateway instanceof Procedure.Gateway)))
+            return new Rejected(Reason.REQUEST_INVALID);
         if (!arguments(root.artifact().descriptor().parameters(), request.request().arguments()))
             return new Rejected(Reason.REQUEST_INVALID);
         RecipeActivityContinuation.Point resume = null;
@@ -296,6 +299,8 @@ public final class BoundedSkillExecutor {
         private final Map<UUID, CropDelivery.CropReceipt> receiptsById = new HashMap<>();
         private final List<ResourceDelivery.Receipt> resourceReceipts = new ArrayList<>();
         private final Map<UUID, ResourceDelivery.Receipt> resourceReceiptsById = new HashMap<>();
+        private boolean changingWorkspace;
+        private ResourceDelivery.Receipt input;
         private long pendingEffects;
         private Pending pending;
         private long lastTick;
@@ -336,6 +341,18 @@ public final class BoundedSkillExecutor {
         public Progress tick(TrustedContext caller) {
             thread(); control(caller);
             if (terminal != null) return snapshot();
+            if (Procedure.is(request.request().capability())) {
+                try {
+                    for (var ref : pinned.keySet()) {
+                        if (trial && ref.equals(correlation.artifact())) continue;
+                        if (!eligibility.mayUse(actor(request), ref, request.context())) {
+                            finish(ExecutionStatus.BLOCKED, Reason.KNOWLEDGE_REQUIRED); return snapshot();
+                        }
+                    }
+                } catch (RuntimeException unavailable) {
+                    finish(ExecutionStatus.BLOCKED, Reason.STORAGE_UNAVAILABLE); return snapshot();
+                }
+            }
             // Before polling a pending primitive as well as before beginning another one.
             // finish() retains the gateway's actual partial receipts and cancels future effects.
             if (!trial && eligibility instanceof AttemptEligibilityPolicy attempts
@@ -361,6 +378,10 @@ public final class BoundedSkillExecutor {
                 }
             }
             lastTick = now;
+            if (changingWorkspace) {
+                if (!((Procedure.Gateway) gateway).released(correlation.runId())) return snapshot();
+                changingWorkspace = false;
+            }
             if (pending != null) {
                 boolean readOnly=integratedAcquisition && pending.observation();
                 poll(elapsed);
@@ -389,6 +410,7 @@ public final class BoundedSkillExecutor {
                     performed++;
                     Node node = cursor.nodes.get(cursor.position++);
                     execute(frame, cursor, node);
+                    if (changingWorkspace) return snapshot();
                 }
             } catch (Budgets.Exhausted exhausted) {
                 finish(ExecutionStatus.BLOCKED, Reason.BUDGET_EXHAUSTED);
@@ -426,7 +448,13 @@ public final class BoundedSkillExecutor {
                     PrimitiveSignature signature = primitives.find(requirement.id(), requirement.version()).orElse(null);
                     if (signature == null || !signature.fingerprint().equals(requirement.fingerprint())
                             || !arguments(signature.parameters(), args)) throw new InvalidRun();
-                    ActionHandle handle = gateway.start(request, correlation, requirement, args, usage);
+                    ActionHandle handle;
+                    if (Procedure.is(request.request().capability())) {
+                        var leaf = Procedure.child(request, frame.ref.capability());
+                        if (!leaf.request().arguments().equals(frame.parameters)) throw new InvalidRun();
+                        var pin = new RunCorrelation(correlation.runId(), frame.ref, correlation.researchId());
+                        handle = ((Procedure.Gateway) gateway).startChild(leaf, pin, requirement, args, usage, input);
+                    } else handle = gateway.start(request, correlation, requirement, args, usage);
                     if (handle == null || !handle.runId().equals(correlation.runId())) throw new InvalidRun();
                     boolean observation=integratedAcquisition && signature.effects().equals(Set.of(Effect.OBSERVE));
                     pending = new Pending(handle, call.resultType(), call.into(), clock.millis(), observation);
@@ -435,6 +463,18 @@ public final class BoundedSkillExecutor {
                 }
             } else if (node instanceof Result result) {
                 Value value = evaluate(result.value(), frame, cursor);
+                if (stack.size() == 2 && Procedure.is(request.request().capability())) {
+                    var rows = resourceReceipts.subList(input == null ? 0 : 3, resourceReceipts.size());
+                    if (!ResourceDelivery.completed(Procedure.child(request, frame.ref.capability()),
+                            correlation.runId(), receipts, rows)
+                            || Procedure.quantity(request, correlation.runId(), resourceReceipts) != (input == null ? 1 : 2))
+                        throw new InvalidRun();
+                    if (input == null) {
+                        input = rows.getLast();
+                        release.release(correlation.runId());
+                        changingWorkspace = true;
+                    }
+                }
                 stack.pop();
                 record("return", frame.ref);
                 if (stack.isEmpty()) {
@@ -567,7 +607,8 @@ public final class BoundedSkillExecutor {
             terminal = new Execution(status, reason, effects,
                     status == ExecutionStatus.SUCCEEDED ?
                             new EvidenceRef(correlation.runId().toString(),
-                                    CraftingTablePlacement.is(request.request().capability()) ? "table-placement:1"
+                                    Procedure.is(request.request().capability()) ? "bound-procedure:1"
+                                            : CraftingTablePlacement.is(request.request().capability()) ? "table-placement:1"
                                             : RecipeProduction.is(request.request().capability()) ? "transformation-delivery:1"
                                             : LogAcquisition.is(request.request().capability())
                                             ? "resource-delivery:1" : "crop-delivery:1",
