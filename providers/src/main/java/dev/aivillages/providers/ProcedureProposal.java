@@ -38,7 +38,7 @@ final class ProcedureProposal {
         var supplied = goal.roles().stream().filter(r -> goal.input(r).equals("source"))
                 .map(r -> r.recipe().input().id()).toList();
         return StrictJson.canonical(Map.of("goals", targets, "availableAtSource", supplied,
-                "methods", methods, "request", request.context()));
+                "methods", methods, "revision", request.role().repair()));
     }
 
     static Map<String, Object> shape(Generation.Request request) {

@@ -39,6 +39,14 @@ final class ProcedureProposalTest {
         assertFalse(message.contains("9999"));
         assertTrue(message.contains("m2"));
     }
+    @Test void repairDoesNotForwardDiagnosticContextOrPreviousReferences() {
+        var repair = new Generation.Request(UUID.randomUUID(), bound, request.capability(),
+                List.of(), request.dependencies(), Generation.Role.REPAIR,
+                "internal " + actor.citizenId() + " " + first.ref().sha256() + " " + principal.id());
+        assertEquals(ProcedureProposal.prompt(request).replace("\"revision\":false", "\"revision\":true"),
+                ProcedureProposal.prompt(repair));
+        assertNotEquals(ProcedureProposal.prompt(request), ProcedureProposal.prompt(repair));
+    }
     @Test void selectedAlternativeSurvivesAndAnInvalidOrderIsNeverRepairedByTheAdapter() {
         var selected = ProcedureProposal.expand(request, Map.of("calls",List.of(one,two)));
         var compiled = assertInstanceOf(SkillCompiler.Success.class, compiler.compile(selected)).skill();

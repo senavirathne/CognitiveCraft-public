@@ -3,11 +3,13 @@ import copy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from uuid import UUID
 import unittest
 
 from ek.transport import project, link
 from ek_evidence import canonical, sha
-from ek01 import A, B, assert_visible, public_example, request
+from ek01 import A, B, STICK, assert_visible, changed_pack, gateway_trace, public_example, request
 
 
 class Ingress(unittest.TestCase):
@@ -48,6 +50,44 @@ class Ingress(unittest.TestCase):
             h.changed = True
             with self.assertRaisesRegex(AssertionError, "changed the world"):
                 public_example(h)
+
+
+class PublicControls(unittest.TestCase):
+    def test_recipe_copy_changes_only_the_declared_yield(self):
+        original = {STICK:{"pattern":["X","X"],"result":{"id":STICK,"count":4}},
+                    "pack":{"description":"compatibility fixture","pack_format":1}}
+        sealed = copy.deepcopy(original)
+        with TemporaryDirectory() as tmp:
+            world = Path(tmp)
+            changed_pack(world, original)
+            self.assertEqual(sealed, original)
+            sealed[STICK]["result"]["count"] = 3
+            root = world/"datapacks/ek-compatibility"
+            self.assertEqual(sealed[STICK], json.loads((root/"data/minecraft/recipe/stick.json").read_bytes()))
+            self.assertEqual({"pack":original["pack"]}, json.loads((root/"pack.mcmeta").read_bytes()))
+            with self.assertRaisesRegex(AssertionError, "prior recipe"):
+                changed_pack(world, original)
+
+    def test_gateway_trace_binds_each_receipt_to_the_run_method_and_time(self):
+        expected = ["a"*64, "b"*64]
+        rows, log = [], []
+        for i, stage in enumerate(["WITHDRAW", "CRAFT", "DEPOSIT"] * 2):
+            rid = str(UUID(int=i+1))
+            rows.append({"receiptId":rid, "runId":"trial", "stage":stage})
+            log.append(f"PROCEDURE_EFFECT run=trial method={expected[i//3]} receipt={rid} stage={stage} tick={i}")
+        with TemporaryDirectory() as tmp:
+            h = SimpleNamespace(root=Path(tmp), family="public", server_log=lambda: "\n".join(lines))
+            path = h.root/"cases/public/learn.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"view":{"resourceReceipts":rows}}))
+            lines = list(log)
+            self.assertEqual("trial", gateway_trace(h, "learn", expected)["run"])
+            for lines in (log[1:], log + log[:1],
+                          [log[0].replace(expected[0], expected[1]), *log[1:]],
+                          [log[0].replace("trial", "other"), *log[1:]],
+                          [log[0].replace("tick=0", "tick=9"), *log[1:]]):
+                with self.assertRaises(AssertionError):
+                    gateway_trace(h, "learn", expected)
 
 
 class ProviderEvidence(unittest.TestCase):

@@ -275,10 +275,12 @@ def no_research(h):
             "Known work changed persisted generation counts or dispatched inference")
 
 
-def restart(h, source, lane, enable):
+def restart(h, source, lane, enable, *, prepare_copy=None):
     world = h.root/"server/game/world"
     require(not h.booted and not world.exists(), "Restart requires a clean, stopped installation")
     shutil.copytree(source,world)
+    if prepare_copy is not None:
+        prepare_copy(world)
     h.actions_active = False
     h.start("server")
     h.start(A)

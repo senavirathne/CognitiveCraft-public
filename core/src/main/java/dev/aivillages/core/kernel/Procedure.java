@@ -33,8 +33,10 @@ public final class Procedure {
             input = receipt;
         }
         ResourceDelivery.Receipt input() { return input; }
+        // Retained terminal records must not keep native containers or their world alive.
+        void close() { unchanged = null; }
         boolean current() {
-            if (input == null) return false;
+            if (input == null || unchanged == null) return false;
             try { return unchanged.getAsBoolean(); }
             catch (RuntimeException unavailable) { return false; }
         }

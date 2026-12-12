@@ -118,8 +118,9 @@ public final class KernelSession implements AutoCloseable {
     private LanguageRequests language;
     private ServerPlayer interpretingPlayer;
     private Loaded loaded;
-    private record CatalogDisplay(VersionedSkillRepository.CatalogRevision revision,String rows) { }
-    private volatile CatalogDisplay catalogDisplay;
+    private record CatalogDisplay(VersionedSkillRepository.CatalogRevision revision, long accessRevision,
+                                  long citizensRevision, String rows) { }
+    private final Map<TrustedContext, CatalogDisplay> catalogDisplays = new LinkedHashMap<>();
     private BootstrapController controller;
     private SurvivalGateway gateway;
     private FabricGatewayWorld worldAccess;
@@ -635,6 +636,8 @@ public final class KernelSession implements AutoCloseable {
                 AIWorkBroker.sessionLimits(clock.millis()), request -> {
                     var actor = ((ActorValue)request.bound().request().arguments().get("actor")).value();
                     return control.controls(actor, request.bound().context())
+                            && (!Procedure.is(request.capability().id()) || request.dependencies().stream()
+                                .allMatch(d -> access.mayUse(actor, d.ref(), request.bound().context())))
                             && (request.role().planning()
                                 ? CropDelivery.SPEC.effects()
                                 : ResourceDelivery.spec(request.bound().request().capability()).orElseThrow().effects()).stream()
@@ -1065,7 +1068,8 @@ public final class KernelSession implements AutoCloseable {
             var current = gatewayWorld().recipePreflight(child);
             if (current.status() != ObservationStatus.PRESENT || current.reason() != null) {
                 var reason = current.reason() == null ? Reason.STALE_OBSERVATION : current.reason();
-                counts.merge("blocked_" + reason.name(), 1L, Long::sum);
+                if (reason == Reason.UNSUPPORTED_PRIMITIVE) counts.merge("unsupported_recipes", 1L, Long::sum);
+                else counts.merge("blocked_" + reason.name(), 1L, Long::sum);
                 continue;
             }
             var from = ((ContainerValue) child.request().arguments().get("source")).value();
@@ -2369,14 +2373,23 @@ public final class KernelSession implements AutoCloseable {
             throw new SecurityException("This kernel catalog requires an enrolled citizen in your scope");
         var repository=loaded.repository();
         var revision=repository.catalogRevision();
-        var display=catalogDisplay;
-        if(display==null || !display.revision().equals(revision) || !revision.available()) {
-            display=new CatalogDisplay(revision,catalogRows(repository));
-            if(revision.available() && repository.catalogRevision().equals(revision))catalogDisplay=display;
+        var access = loaded.access();
+        var rights = access.snapshot().revision();
+        var identities = citizens.snapshot().revision();
+        var display = catalogDisplays.get(owner);
+        if (display == null || !display.revision().equals(revision) || display.accessRevision() != rights
+                || display.citizensRevision() != identities || access.readOnly() || !revision.available()) {
+            display = new CatalogDisplay(revision, rights, identities, catalogRows(repository, access.knownMethods(owner)));
+            if (access.snapshot().revision() != rights || citizens.snapshot().revision() != identities
+                    || !repository.catalogRevision().equals(revision)) throw new IllegalStateException("Catalog changed");
+            if (revision.available() && !access.readOnly()) {
+                if (catalogDisplays.size() >= 64) catalogDisplays.clear();
+                catalogDisplays.put(owner, display);
+            }
         }
         return display.rows()+" recentModelCalls="+controller.modelCalls(owner)+" inference="+controller.inferenceEnabled();
     }
-    private String catalogRows(VersionedSkillRepository repository) {
+    private String catalogRows(VersionedSkillRepository repository, Set<ArtifactRef> known) {
         var page = repository.page(CropDelivery.ID, "", 8);
         var birch=repository.page(BirchLogDelivery.ID,"",8);var birchPlanks=repository.page(BirchPlankProduction.ID,"",8);
         var oak=repository.page(OakLogDelivery.ID,"",8);
@@ -2385,18 +2398,21 @@ public final class KernelSession implements AutoCloseable {
         var axes=repository.page(WoodenAxeProduction.ID,"",8);
         var tables=repository.page(CraftingTableProduction.ID,"",8);
         var placement=repository.page(CraftingTablePlacement.ID,"",8);
-        return "catalog=" + page.candidates().stream().map(candidate ->
-                candidate.ref().sha256() + "/" + candidate.admission() + "/"
-                        + candidate.compatibility().status()).toList()
-                + " birchCatalog="+birch.candidates().stream().map(c->c.ref().sha256()+"/"+c.admission()+"/"+c.compatibility().status()).toList()
-                + " birchPlankCatalog="+birchPlanks.candidates().stream().map(c->c.ref().sha256()+"/"+c.admission()+"/"+c.compatibility().status()).toList()
-                + " oakCatalog="+oak.candidates().stream().map(c -> c.ref().sha256()+"/"+c.admission()+"/"+c.compatibility().status()).toList()
-                + " plankCatalog="+planks.candidates().stream().map(c -> c.ref().sha256()+"/"+c.admission()+"/"+c.compatibility().status()).toList()
-                + " stickCatalog="+sticks.candidates().stream().map(c -> c.ref().sha256()+"/"+c.admission()+"/"+c.compatibility().status()).toList()
-                + " axeCatalog="+axes.candidates().stream().map(c->c.ref().sha256()+"/"+c.admission()+"/"+c.compatibility().status()).toList()
-                + " tableItemCatalog="+tables.candidates().stream().map(c->c.ref().sha256()+"/"+c.admission()+"/"+c.compatibility().status()).toList()
-                + " placementCatalog="+placement.candidates().stream().map(c->c.ref().sha256()+"/"+c.admission()+"/"+c.compatibility().status()).toList()
+        return "catalog=" + catalogPage(page, known)
+                + " birchCatalog=" + catalogPage(birch, known)
+                + " birchPlankCatalog=" + catalogPage(birchPlanks, known)
+                + " oakCatalog=" + catalogPage(oak, known)
+                + " plankCatalog=" + catalogPage(planks, known)
+                + " stickCatalog=" + catalogPage(sticks, known)
+                + " axeCatalog=" + catalogPage(axes, known)
+                + " tableItemCatalog=" + catalogPage(tables, known)
+                + " placementCatalog=" + catalogPage(placement, known)
                 + " revision=" + page.revision();
+    }
+
+    private static List<String> catalogPage(VersionedSkillRepository.Page page, Set<ArtifactRef> known) {
+        return page.candidates().stream().filter(c -> known.contains(c.ref()))
+                .map(c -> c.ref().sha256() + "/" + c.admission() + "/" + c.compatibility().status()).toList();
     }
 
     public CitizenRegistry.Change name(ServerPlayer player, UUID citizenId, String name) {

@@ -111,6 +111,22 @@ final class KernelCommands {
     private void attachCommands(LiteralArgumentBuilder<CommandSourceStack> root) {
         var kernel = literal("kernel");
         kernel.then(procedure());
+        kernel.then(literal("personal-learning").then(argument("actor-id", StringArgumentType.word())
+                .suggests(this::suggestCitizenIds)
+                .executes(ctx -> {
+                    tell(ctx, "This citizen will stop using shared methods and keep personal grants. "
+                            + "This change is permanent. Append confirm to opt in.");
+                    return 1;
+                })
+                .then(literal("confirm").executes(ctx -> safe(ctx, (c, session) -> {
+                    var player = c.getSource().getPlayerOrException();
+                    var citizen = session.citizen(player, uuid(c, "actor-id"));
+                    var server = player.level().getServer();
+                    session.requirePersonalLearning(citizen.actor(), citizen.owner()).whenComplete((result, error) ->
+                            server.execute(() -> tell(c, "personal-learning="
+                                    + (error == null ? result.code().name() : "UNAVAILABLE"))));
+                    return 1;
+                })))));
         kernel.then(storageCommands());
         if (KernelSession.nativeLogisticsEnabled()) kernel.then(logisticsCommands());
         if (KernelSession.nativeAssistanceEnabled()) kernel.then(assistanceCommands());

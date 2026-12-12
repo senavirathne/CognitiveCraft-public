@@ -616,7 +616,10 @@ public final class BoundedSkillExecutor {
                                             ? "resource-delivery:1" : "crop-delivery:1",
                                     request.context().scope().domainId().toString()) : null);
             try { if (stopConfirmed) release.release(correlation.runId()); }
-            finally { record(status.name(), correlation.artifact()); }
+            finally {
+                if (handoff != null) handoff.close();
+                record(status.name(), correlation.artifact());
+            }
         }
         private boolean stopConfirmed = true;
         /** An uncertain cancellation may not be used as evidence permitting reassignment. */

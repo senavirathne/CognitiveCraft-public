@@ -275,6 +275,24 @@ final class ProcedureTest {
                 job.allowance(), OWNER).accepted());
     }
 
+    @Test void anInstalledRecipeChangeBlocksTheAdmittedGraphAndNeverStartsResearch() {
+        var initial = observed();
+        var changed = new ObservationSnapshot(initial.reference(), initial.status(), initial.targetIdentity(), 1, 1,
+                Map.of("ready_roles", 1L, "unsupported_recipes", 1L));
+        assertEquals(ResolutionStatus.UNSUPPORTED_RUNTIME, resolver.resolve(bound, changed).routing().status());
+        var parent = admit(program(false,false));
+        assertEquals(parent, resolver.resolve(bound, initial).routing().artifact());
+        var rejected = resolver.resolve(bound, changed);
+        assertEquals(ResolutionStatus.INCOMPATIBLE, rejected.routing().status());
+        assertEquals(Reason.DEPENDENCY_INCOMPATIBLE, rejected.routing().reason());
+        assertNull(rejected.routing().artifact());
+        assertEquals(parent, rejected.candidates().getFirst().ref());
+        catalog.hidden.add(supply);
+        assertEquals(Reason.KNOWLEDGE_REQUIRED, resolver.resolve(bound, changed).routing().reason());
+        catalog.hidden.clear();
+        assertEquals(parent, resolver.resolve(bound, initial).routing().artifact());
+    }
+
     @Test void environmentalRefusalsNeverBecomeLearningOpportunities() {
         var initial = observed();
         var cases = Map.of(Reason.AUTHORITY_DENIED, ResolutionStatus.UNAUTHORIZED,

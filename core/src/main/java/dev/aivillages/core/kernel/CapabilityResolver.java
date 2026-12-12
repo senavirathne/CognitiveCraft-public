@@ -245,8 +245,11 @@ public final class CapabilityResolver {
                     };
                     return decision(status, reason, null, request, snapshot, -1, List.of(), 0, 0, false, false);
                 }
-                Reason blocked = snapshot.counts().getOrDefault("ready_roles", 0L) == 2 ? null
-                        : snapshot.counts().getOrDefault("missing_inputs", 0L) > 0 ? Reason.RESOURCE_MISSING
+                // A missing installed recipe makes an existing eligible graph incompatible.
+                // Without a prior graph the runtime cannot support this outcome at all.
+                long unsupported = snapshot.counts().getOrDefault("unsupported_recipes", 0L);
+                Reason blocked = snapshot.counts().getOrDefault("missing_inputs", 0L) > 0 ? Reason.RESOURCE_MISSING
+                        : snapshot.counts().getOrDefault("ready_roles", 0L) + unsupported == 2 ? null
                         : Reason.TARGET_UNAVAILABLE;
                 if (blocked != null) return decision(ResolutionStatus.BLOCKED, blocked, null, request, snapshot,
                         -1, List.of(), 0, 0, false, false);
@@ -313,6 +316,9 @@ public final class CapabilityResolver {
                 }
             }
             if (Procedure.is(spec.id())) {
+                if (snapshot.counts().getOrDefault("unsupported_recipes", 0L) > 0)
+                    return decision(ResolutionStatus.UNSUPPORTED_RUNTIME, Reason.UNSUPPORTED_PRIMITIVE, null,
+                            request, snapshot, scan.revision, evaluated, counter.queries, counter.work, true, fallback);
                 var choices = choices(request, snapshot, scan.revision, counter);
                 if (choices.reason() != null)
                     return decision(choices.reason() == Reason.DEPENDENCY_INCOMPATIBLE
@@ -488,6 +494,10 @@ public final class CapabilityResolver {
             boolean eligible = knowledge.mayUse(actor, ref, request.context());
             if (Procedure.is(spec.id())) eligible &= descriptor.dependencies().stream()
                     .allMatch(child -> knowledge.mayUse(actor, child, request.context()));
+            if (Procedure.is(spec.id()) && eligible && permitted
+                    && snapshot.counts().getOrDefault("unsupported_recipes", 0L) > 0)
+                return new CandidateEvidence(ref, CandidateState.INCOMPATIBLE,
+                        List.of(Reason.DEPENDENCY_INCOMPATIBLE), fingerprint);
             Reason unmet = prerequisites.check(request, descriptor, snapshot);
             if (unmet != null && (unmet == Reason.AUTHORITY_DENIED || unmet == Reason.KNOWLEDGE_REQUIRED
                     || unmet == Reason.REQUEST_INVALID)) throw new IllegalArgumentException("Prerequisite reason");

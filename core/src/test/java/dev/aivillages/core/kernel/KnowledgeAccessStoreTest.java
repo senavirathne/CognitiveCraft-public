@@ -63,6 +63,26 @@ class KnowledgeAccessStoreTest {
             assertFalse(f.access.mayUse(f.learner,METHOD,f.f.scene.owner));assertEquals(Code.DUPLICATE,f.access.migrateSharedAccess(()->false).code());
         }
     }
+    @Test void catalogDoesNotDisclosePersonalOrUnlearnedMethodsToAnotherOwner() throws Exception {
+        try (var f = new Fixture(temp)) {
+            var owner = f.f.scene.owner;
+            var other = f.f.scene.foreign;
+            assertTrue(f.access.knownMethods(other).isEmpty());
+            var novice = JobLifecycleStoreTest.actor();
+            f.enroll(novice, other);
+            f.observe(true);
+            assertTrue(f.access.knownMethods(other).contains(METHOD));
+            assertEquals(Code.DENIED, f.access.requirePersonalLearning(novice, owner, () -> false).code());
+            assertEquals(Code.APPLIED, f.access.requirePersonalLearning(novice, other, () -> false).code());
+            f.methods.available.put(NEXT, null);
+            assertTrue(f.access.knownMethods(other).isEmpty());
+            assertTrue(f.access.knownMethods(owner).contains(METHOD));
+            assertFalse(f.access.knownMethods(owner).contains(NEXT));
+            f.methods.available.put(METHOD, Reason.ARTIFACT_INCOMPATIBLE);
+            assertFalse(f.access.mayUse(f.teacher, METHOD, owner));
+            assertTrue(f.access.knownMethods(owner).contains(METHOD));
+        }
+    }
     @Test void knownButUnlearnedAndIncompatibleAreDifferentFromSynthesisGaps()throws Exception{
         try(var f=new Fixture(temp)){
             assertEquals(Reason.KNOWLEDGE_REQUIRED,f.access.evaluateUse(f.learner,METHOD,f.f.scene.owner).reason());

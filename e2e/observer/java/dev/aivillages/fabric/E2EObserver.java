@@ -1,6 +1,17 @@
 package dev.aivillages.fabric;
 
 import com.google.gson.*;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.metadata.pack.PackMetadataSection;
+import net.minecraft.util.InclusiveRange;
+import net.minecraft.world.item.crafting.Recipe;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -29,6 +40,9 @@ public final class E2EObserver implements ModInitializer {
     private final boolean assessment = Files.exists(root.resolve("observation-area.json"));
     private final int assessmentMaxDy = assessmentMaxDy();
     private JsonObject vanillaRecipeEvidence;
+    private final Path recipeProbe = root.resolve("ek-observe-recipes.json");
+    private final boolean probeRecipes = Files.isRegularFile(recipeProbe);
+    private JsonObject installed;
     private JsonObject assessmentLanguageEvidence;
     private final AtomicReference<String> pending = new AtomicReference<>();
     private final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -85,6 +99,28 @@ public final class E2EObserver implements ModInitializer {
         return result;
     }
 
+    /** Read the live registry through the game's codec. No pack installation or reload here. */
+    private JsonObject installedRecipes(MinecraftServer server) {
+        try {
+            if (Files.size(recipeProbe) > 2048) throw new IllegalArgumentException("Bounded recipe observation");
+            var ids = JsonParser.parseString(Files.readString(recipeProbe)).getAsJsonArray();
+            if (ids.isEmpty() || ids.size() > 16) throw new IllegalArgumentException("Recipe count");
+            var version = SharedConstants.getCurrentVersion().packVersion(PackType.SERVER_DATA);
+            var metadata = new PackMetadataSection(Component.literal("Isolated recipe compatibility check"),
+                    new InclusiveRange<>(version, version));
+            var data = new JsonObject();
+            data.add("pack", PackMetadataSection.SERVER_TYPE.codec().encodeStart(JsonOps.INSTANCE, metadata).getOrThrow());
+            data.add("selected", JSON.toJsonTree(server.getPackRepository().getSelectedIds()));
+            var ops = RegistryOps.create(JsonOps.INSTANCE, server.overworld().registryAccess());
+            for (var id : ids) {
+                var key = ResourceKey.create(Registries.RECIPE, Identifier.parse(id.getAsString()));
+                var recipe = server.getRecipeManager().byKey(key).orElseThrow().value();
+                data.add(id.getAsString(), Recipe.DIRECT_CODEC.encodeStart(ops, recipe).getOrThrow());
+            }
+            return data;
+        } catch (java.io.IOException failed) { throw new IllegalStateException("Recipe observation unavailable", failed); }
+    }
+
     private JsonObject snapshot(MinecraftServer server) {
         var out = new JsonObject();
         out.addProperty("time", System.currentTimeMillis());
@@ -93,6 +129,10 @@ public final class E2EObserver implements ModInitializer {
         out.addProperty("java", System.getProperty("java.version"));
         var level = server.overworld();
         out.addProperty("gameTick", level.getGameTime());
+        if (probeRecipes) {
+            if (installed == null) installed = installedRecipes(server);
+            out.add("installedRecipes", installed);
+        }
         if (assessment) {
             if (vanillaRecipeEvidence == null) vanillaRecipeEvidence = vanillaRecipes(server);
             out.add("assessmentVanillaRecipes",vanillaRecipeEvidence);

@@ -92,6 +92,21 @@ public final class KnowledgeAccessStore implements AttemptEligibilityPolicy,Auto
         if(actor==null||caller==null||!caller.scope().worldId().equals(snapshot().world()))return null;
         var value=source.enrollment(actor);return value!=null&&value.owner().equals(caller)?value:null;
     }
+    /** Catalog visibility only. An old method can remain visible for diagnosis even when incompatible. */
+    public Set<ArtifactRef> knownMethods(TrustedContext caller) {
+        var state = snapshot();
+        var citizens = source.citizens();
+        if (caller == null || readOnly() || !state.migrated() || citizens == null
+                || !state.world().equals(citizens.worldId()) || !state.world().equals(caller.scope().worldId()))
+            return Set.of();
+        var enrolled = new HashSet<Enrollment>();
+        for (var entry : citizens.citizens())
+            if (entry.owner().equals(caller)) enrolled.add(new Enrollment(entry.actor(), caller));
+        var result = new HashSet<ArtifactRef>();
+        if (!state.personalCitizens().containsAll(enrolled)) result.addAll(state.legacyMethods());
+        for (var grant : state.grants()) if (enrolled.contains(grant.learner())) result.add(grant.method());
+        return Set.copyOf(result);
+    }
     public Decision evaluateUse(ActorRef actor,ArtifactRef method,TrustedContext caller){
         if(readOnly()||!snapshot().migrated())return Decision.deny(Reason.STORAGE_UNAVAILABLE);
         var enrolled=enrollment(actor,caller);if(enrolled==null)return Decision.deny(Reason.AUTHORITY_DENIED);

@@ -864,6 +864,9 @@ public final class SurvivalGateway implements GatewayPort {
                         run.actor,receipt.source(),destinationBox,ResourceDelivery.STICK,stage,2,receipt.sourceBlock(),List.of(),transformation);
                 run.resourceReceipts.add(secondary);action.resourceReceipts.add(secondary);
             }
+            if (run.handoff != null && Boolean.getBoolean("cognitivecraft.gametest.trace"))
+                System.out.println("PROCEDURE_EFFECT run=" + run.id + " method=" + run.correlation.artifact().sha256()
+                        + " receipt=" + receipt.receiptId() + " stage=" + stage + " tick=" + world.tick());
             run.recipeCustody=result.custodyAfter();
             if(!result.sourceAfter().isEmpty())run.recipeSource=result.sourceAfter();
             if(Boolean.getBoolean("cognitivecraft.gametest.trace"))System.out.println((definition.table() ? "RB006A_EFFECT run=" : definition.axe() ? "RB004_EFFECT run=" : run.request.request().capability().equals(StickProduction.ID) ? "RB003_EFFECT run=" : "RB002_EFFECT run=")+run.id+" stage="+stage+" quantity="+quantity+" retained="+retained);

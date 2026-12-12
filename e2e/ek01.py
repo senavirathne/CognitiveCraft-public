@@ -93,8 +93,8 @@ def supply(h, pos, target):
     require(h.menu_count(A, target, LOG) == 1, "Owner did not see donor's delivery")
 
 
-def run_id(h, text):
-    answer = h.command(A, text, "run=" + UUID_PATTERN)
+def run_id(h, text, player=A):
+    answer = h.command(player, text, "run=" + UUID_PATTERN)
     require("accepted=true" in answer, "Player submission refused " + answer)
     return re.search("run=(" + UUID_PATTERN + ")", answer).group(1)
 
@@ -113,7 +113,7 @@ def learn_leaf(h, command, source, target, ingredient, consumed, product, quanti
     return view["marker"]["artifactSha256"]
 
 
-def controls(h):
+def controls(h, leaves):
     """Public negative controls run over the same stock and eligible actor."""
     before = h.snapshot()
     foreign = request(h.citizens[A], SUPPLY, ("stick", FINAL), ("oak_planks", RELAY))
@@ -125,8 +125,21 @@ def controls(h):
     require(all(before[k] == after[k] for k in ("containerSlots", "generationCalls", "needleCalls"))
             and all(before["players"][p]["runs"].keys() == after["players"][p]["runs"].keys()
                     for p in (A, B)), "Unsafe input or foreign player caused work")
-    atomic(h.root/"cases"/h.family/"negative.json", {"foreign": denial, "invalid": refusal,
-           "start": before["gameTick"], "end": after["gameTick"]})
+    # Exercise an enrolled actor with valid bindings but no personal child grants.
+    opt = "/aivillage kernel personal-learning " + h.citizens[B]
+    h.command(B, opt, "permanent")
+    h.command(B, opt + " confirm", "personal-learning=APPLIED")
+    foreign_catalog = h.command(B, "/aivillage kernel catalog", "catalog=")
+    own_catalog = h.command(A, "/aivillage kernel catalog", "catalog=")
+    require(all(ref not in foreign_catalog and ref in own_catalog for ref in leaves), "Catalog leaked a foreign child")
+    attempt = run_id(h, request(h.citizens[B], SUPPLY, ("stick", FINAL), ("oak_planks", RELAY)), B)
+    blocked = h.terminal(B, attempt)
+    require(blocked["routing"]["status"] == "BLOCKED" and blocked["marker"]["reason"] == "KNOWLEDGE_REQUIRED"
+            and all(ref not in json.dumps(blocked) for ref in leaves)
+            and blocked["marker"]["effects"] == blocked["marker"]["modelCalls"] == 0
+            and h.snapshot()["containerSlots"] == before["containerSlots"], "Inaccessible leaf was exposed or used")
+    atomic(h.root/"cases"/h.family/"negative.json", {"foreign": denial, "invalid": refusal, "personal": blocked,
+           "catalog": foreign_catalog, "start": before["gameTick"], "end": h.snapshot()["gameTick"]})
 
 
 def check_public_result(h, run, source, relay, target, leaves, parent=None):
@@ -166,6 +179,7 @@ def public_regression(h):
     require(h.topology == "compose", "W01 uses the grouped Docker installation")
     (h.root/"ek-trace").touch()
     h.env["EK_INFERENCE_PORT"] = "11435"
+    atomic(h.root/"ek-observe-recipes.json", [PLANK, STICK])
     monitor = ObservationServer(h.root/"cases"/h.family/"calls.jsonl")
     try:
         monitor.start()
@@ -210,10 +224,11 @@ def public_regression(h):
                         "failure": str(failure)}
             raise AssertionError("Unexpected predecessor result")
         start = len(monitor.chats)
-        controls(h)
+        controls(h, leaves)
         require(len(monitor.chats) == start, "A refusal reached the generation service")
         run = public_example(h)
         parent = check_public_result(h, run, SUPPLY, RELAY, FINAL, leaves)
+        recipes = h.snapshot()["installedRecipes"]
         shutdown(h)
         transport = traffic(h, "admission", True, family=h.family)
         require(len(monitor.chats) == transport["requests"], "Service log disagrees with request capture")
@@ -228,19 +243,87 @@ def public_regression(h):
         require(1 <= len(proposals) <= 2, "Missing or excess provider calls")
         saved = acquired/"data/cognitivecraft/skills/v1/bodies"/(parent+".json")
         proof = link(proposals[-1], json.loads(saved.read_bytes())["ir"], leaves)
+        proof["trial"] = gateway_trace(h, "learn", proof["selected"])
         atomic(h.root/"cases"/h.family/"edges.json", proof)
         stop_service(h)
         monitor.stop()
+        incompatible(h, acquired, recipes, after)
         restart(h, acquired, "public", True)
+        require(h.snapshot()["installedRecipes"] == recipes, "Original runtime was not restored")
         require(h.menu_count(A, REUSE_SOURCE, LOG) == 1 and h.menu_count(A, REUSE_RELAY, PLANK) == 0
                 and h.menu_count(A, REUSE_FINAL, STICK) == 0, "Bad replay stores")
         replay = run_id(h, request(h.citizens[A], REUSE_SOURCE, ("stick", REUSE_FINAL),
                                    ("oak_planks", REUSE_RELAY)))
         check_public_result(h, replay, REUSE_SOURCE, REUSE_RELAY, REUSE_FINAL, leaves, parent)
+        before_shortage = h.snapshot()
+        shortage = run_id(h, request(h.citizens[A], REUSE_SOURCE, ("stick", REUSE_FINAL),
+                                     ("oak_planks", REUSE_RELAY)))
+        blocked = h.terminal(A, shortage)
+        require(blocked["routing"]["status"] == "BLOCKED" and blocked["marker"]["reason"] == "RESOURCE_MISSING"
+                and blocked["marker"]["effects"] == blocked["marker"]["modelCalls"] == 0
+                and h.snapshot()["containerSlots"] == before_shortage["containerSlots"], "Missing input produced work")
+        atomic(h.root/"cases"/h.family/"shortage.json", blocked)
         no_research(h)
         shutdown(h)
         traffic(h, "replay", family=h.family)
+        proof["reuse"] = gateway_trace(h, "replay", proof["selected"])
+        atomic(h.root/"cases"/h.family/"edges.json", proof)
         require(inventory(world) == after, "Rebinding changed the saved program")
         return {"case": "public", "leaves": sorted(leaves), "parent": parent, "trial": run, "reuse": replay}
     finally:
         monitor.stop()
+
+
+def gateway_trace(h, label, expected):
+    """Corroborate the loaded graph with the exact child used by the physical writer."""
+    record = json.loads((h.root/"cases"/h.family/(label+".json")).read_bytes())
+    rows = record["view"]["resourceReceipts"]
+    trial = rows[0]["runId"]
+    pattern = r"PROCEDURE_EFFECT run=" + re.escape(trial) + (
+        r" method=([a-f0-9]{64}) receipt=([a-f0-9-]{36}) stage=([A-Z]+) tick=(\d+)")
+    trace = re.findall(pattern, h.server_log())
+    require(len(trace) == len(rows) == 6, "Missing or duplicate physical calls")
+    ticks = [int(tick) for _, _, _, tick in trace]
+    require(ticks == sorted(ticks), "Physical calls went backwards in time")
+    for i, (method, receipt, stage, _) in enumerate(trace):
+        require(rows[i]["runId"] == trial and method == expected[i // 3]
+                and receipt == rows[i]["receiptId"] and stage == rows[i]["stage"],
+                "Actual gateway use differs from the proposed child")
+    return {"run":trial, "effects":trace}
+
+
+def changed_pack(world, installed):
+    """Change only a native recipe on a stopped disposable copy, using the installed codec output."""
+    import copy
+    pack = world/"datapacks/ek-compatibility"
+    require(not pack.exists(), "Unexpected prior recipe challenge")
+    variant = copy.deepcopy(installed[STICK])
+    require(variant["result"]["id"] == STICK and variant["result"]["count"] == 4, "Incorrect public recipe")
+    variant["result"]["count"] = 3
+    atomic(pack/"pack.mcmeta", {"pack":installed["pack"]})
+    atomic(pack/"data/minecraft/recipe/stick.json", variant)
+
+
+def incompatible(h, source, original, admitted):
+    restart(h, source, "changed", True, prepare_copy=lambda world: changed_pack(world, original))
+    before = h.snapshot()
+    observed = before["installedRecipes"]
+    require("file/ek-compatibility" in observed["selected"] and observed[PLANK] == original[PLANK]
+            and observed[STICK]["result"]["count"] == 3, "Native recipe change was not actually loaded")
+    require(h.menu_count(A, REUSE_SOURCE, LOG) == 1 and h.menu_count(A, REUSE_RELAY, PLANK) == 0
+            and h.menu_count(A, REUSE_FINAL, STICK) == 0, "Changed-copy inputs not ready")
+    run = run_id(h, request(h.citizens[A], REUSE_SOURCE, ("stick", REUSE_FINAL), ("oak_planks", REUSE_RELAY)))
+    view = h.terminal(A, run)
+    atomic(h.root/"cases"/h.family/"incompatible.json", {"before":original, "changed":observed, "view":view})
+    require(view["routing"]["status"] == "INCOMPATIBLE"
+            and view["marker"]["reason"] == "DEPENDENCY_INCOMPATIBLE"
+            and view["marker"]["effects"] == view["marker"]["modelCalls"] == 0
+            and not view.get("resourceReceipts") and before["containerSlots"] == h.snapshot()["containerSlots"],
+            "Changed recipe was dispatched, regenerated or misclassified")
+    no_research(h)
+    h.screenshot(A, "recipe-incompatible", chat=True)
+    shutdown(h)
+    traffic(h, "changed", family=h.family)
+    copy = h.root/"stopped/changed"
+    (h.root/"server/game/world").rename(copy)
+    require(inventory(copy) == admitted == inventory(source), "Compatibility check modified admission history")
