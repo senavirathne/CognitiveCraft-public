@@ -119,3 +119,58 @@ class TrafficTests(unittest.TestCase):
         for bad in ("",self.START,self.STOP,self.START+self.START+self.STOP):
             with self.assertRaises(ValueError):
                 evidence.connections(bad,fresh=False)
+
+    FIRST = {"pid":21, "time":1234550}
+    HELPER = ('32 1234.51 execve("/opt/java/openjdk/lib/jspawnhelper", '
+              '["/opt/java/openjdk/lib/jspawnhelper", "25.0.4.1+1-LTS", "129:130:132"], '
+              '0x123 /* 17 vars */) = 0\n')
+    LOOKUP = ('32 1234.52 execve("/usr/sbin/uname", ["uname", "-o"], 0x321 /* 1 var */) '
+              '= -1 ENOENT (No such file or directory)\n')
+    IDENTIFY = '32 1234.53 execve("/usr/bin/uname", ["uname", "-o"], 0x321 /* 1 var */) = 0\n'
+    CHILD_EXIT = '32 1234.54 +++ exited with 0 +++\n'
+
+    def observe(self, body, first=None):
+        return evidence.connections(self.START+body+self.STOP, fresh=False, first=first or self.FIRST)
+
+    def test_records_bootstrap_probe_and_path_misses(self):
+        report = self.observe(self.HELPER+self.LOOKUP+self.IDENTIFY+self.CHILD_EXIT)
+        self.assertEqual(0, report["connectAttempts"])
+        self.assertEqual(1, report["children"])
+        self.assertEqual(1, report["startupProbes"][0]["failedLookups"])
+        self.assertEqual([("uname","-o")], report["startupProbes"][0]["executed"])
+
+    def test_unknown_or_late_process_is_never_exempt(self):
+        for start in (self.IDENTIFY, self.HELPER, self.HELPER+self.IDENTIFY.replace("uname","generate"),
+                      self.HELPER+self.LOOKUP.replace("uname","generate"),
+                      self.HELPER+self.IDENTIFY.replace("1234.53","1234.56"),
+                      self.HELPER+self.IDENTIFY.replace('"-o"', '"-o", "extra"'),
+                      self.HELPER+self.IDENTIFY.replace("/usr/bin/","/tmp/"),
+                      self.HELPER+self.IDENTIFY.replace("execve(", "execveat(")):
+            with self.subTest(call=start), self.assertRaises(ValueError):
+                self.observe(start+self.CHILD_EXIT)
+
+    def test_known_startup_probe_does_not_hide_early_or_failed_connect(self):
+        probes = self.HELPER+self.IDENTIFY+self.CHILD_EXIT
+        with self.assertRaises(ValueError):
+            self.observe(self.FAILED+probes)
+        with self.assertRaises(ValueError):
+            self.observe(probes+self.FAILED.replace("22 ", "32 "))
+
+    def test_exits_match_the_actual_jvm_and_probe(self):
+        body = self.HELPER+self.IDENTIFY
+        with self.assertRaises(ValueError):
+            self.observe(body)
+        with self.assertRaises(ValueError):
+            self.observe(body+self.CHILD_EXIT, {"pid":77, "time":1234550})
+        with self.assertRaises(ValueError):
+            evidence.connections(self.START+body+self.CHILD_EXIT, fresh=False, first=self.FIRST)
+        with self.assertRaises(ValueError):
+            self.observe(body+self.CHILD_EXIT, {"pid":21, "time":1222000})
+
+    def test_missing_hardware_probe_only_allows_an_observed_lookup_failure(self):
+        probe = self.LOOKUP.replace("uname","cpuid").replace('"-o"','"-1r"')
+        exit_code = self.CHILD_EXIT.replace("with 0","with 255")
+        report = self.observe(self.HELPER+probe+exit_code)
+        self.assertEqual([], report["startupProbes"][0]["executed"])
+        with self.assertRaises(ValueError):
+            self.observe(self.HELPER+probe+self.CHILD_EXIT)

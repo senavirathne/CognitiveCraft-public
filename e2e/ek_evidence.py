@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 WHEAT = "minecraft:wheat"
@@ -154,13 +155,86 @@ def saved_trial(world, result, principal, actor):
             "credited":attempt["credited"],"artifact":ident,"pins":execution["pinned"]}
 
 
-def connections(data, *, fresh):
-    """Server-only syscall log, including failed connects and attempted child starts."""
-    lines = data.splitlines()
-    starts = [line for line in lines if "execve(" in line or "execveat(" in line]
-    check(len(starts) == 1 and '/java"' in starts[0] and "= 0" in starts[0],
-          "Missing JVM start, incomplete trace or unexpected child invocation")
-    check(any("exited with 0" in line for line in lines), "Incomplete JVM trace")
-    calls = [line for line in lines if "connect(" in line and "htons(11434)" in line]
+# The pinned image probes the host during JVM initialization. Only these
+# read-only argv signatures may complete, and only before the first server tick
+# observed by the native sampler. Missing hardware tools may only fail lookup.
+_BOOT_COMMANDS = {
+    ("uname", "-o"): "/usr/bin/uname",
+    ("id", "-u"): "/usr/bin/id",
+    ("/sbin/ldconfig", "-p"): "/sbin/ldconfig",
+    ("/sbin/ldconfig.real", "-p"): "/sbin/ldconfig.real",
+}
+_MISSING_TOOLS = {("lshw", "-class", "processor"), ("lshw", "-C", "display"),
+                  ("dmidecode", "-t", "4"), ("dmidecode", "--type", "17"),
+                  ("cpuid", "-1r"), ("lspci", "-vnnm")}
+_HELPER = "/opt/java/openjdk/lib/jspawnhelper"
+
+
+def startup_probe(pid, starts, exits):
+    """Account for one Java subprocess, including failed executable path searches."""
+    commands = []
+    for line in starts:
+        result = re.fullmatch(r'execve\("([^"]+)", (\[.*\]), 0x[0-9a-f]+(?: /\* \d+ vars? \*/)?\)'
+                              r'\s+= (0|-1 ENOENT \(No such file or directory\))', line)
+        check(result, "Unknown or incomplete child execution")
+        path, args, status = result.groups()
+        commands.append((path, tuple(json.loads(args)), status == "0"))
+    helper, argv, ok = commands[0]
+    check(ok and helper == _HELPER and len(argv) == 3 and argv[0] == helper
+          and re.fullmatch(r'[\w.+-]+', argv[1]) and re.fullmatch(r'\d+:\d+:\d+', argv[2])
+          and len(commands) >= 2, "Unattributed or incomplete Java child")
+    command = commands[1][1]
+    found = []
+    for path, args, ok in commands[1:]:
+        if ok:
+            check(_BOOT_COMMANDS.get(args) == path, "Unexpected child invocation")
+            found.append(args)
+        else:
+            check(not found and args == command and (args in _MISSING_TOOLS or args in _BOOT_COMMANDS)
+                  and Path(path).name == args[0] and str(Path(path).parent) in {
+                      "/opt/java/openjdk/bin", "/usr/local/sbin", "/usr/local/bin",
+                      "/usr/sbin", "/usr/bin", "/sbin", "/bin"}, "Unexpected child lookup")
+    if found:
+        check(found == [command] or found == [("/sbin/ldconfig", "-p"), ("/sbin/ldconfig.real", "-p")],
+              "Unexpected child chain")
+    check(exits.get(pid) == (0 if found else 255), "Missing or inconsistent child exit")
+    return {"pid":pid, "argv":command, "executed":found, "failedLookups":len(starts)-1-len(found)}
+
+
+def connections(data, *, fresh, first=None):
+    """Check every connect and exec from JVM start to its own clean exit."""
+    entries = []
+    exits = {}
+    for line in data.splitlines():
+        if not any(token in line for token in ("execve", "connect(", "exited with", "detached")):
+            continue
+        match = re.fullmatch(r'\s*(\d+)\s+(\d+\.\d+)\s+(.+)', line)
+        check(match and "detached" not in line, "Missing syscall identity or detached trace")
+        pid, timestamp, call = match.groups()
+        exit_code = re.fullmatch(r'\+\+\+ exited with (\d+) \+\+\+', call)
+        if exit_code:
+            exits[int(pid)] = int(exit_code[1])
+        else:
+            entries.append((int(pid),float(timestamp),call))
+    check(entries, "Missing JVM start")
+    server, start, launch = entries[0]
+    check(launch.startswith('execve("/opt/java/openjdk/bin/java", ') and launch.endswith("= 0")
+          and exits.get(server) == 0, "Missing JVM start or exit")
+    if first is not None:
+        check(first["pid"] == server and start < first["time"]/1000, "Unmatched native JVM sample")
+    probes = {}
+    calls = []
+    for pid, timestamp, call in entries[1:]:
+        if call.startswith("connect("):
+            # No exemption for startup connections, refused sockets or child requests.
+            if "htons(11434)" in call:
+                calls.append({"pid":pid, "time":timestamp, "syscall":call})
+            continue
+        check(first is not None and pid != server and start <= timestamp < first["time"]/1000,
+              "Child execution outside server initialization")
+        probes.setdefault(pid,[]).append(call)
+    children = [startup_probe(pid, commands, exits) for pid,commands in probes.items()]
     check(bool(calls) == fresh, "Unexpected inference connection count")
-    return {"connectAttempts":len(calls), "children":len(starts)-1, "traceSha256":sha(data.encode())}
+    return {"connectAttempts":len(calls), "connections":calls, "children":len(children),
+            "startupProbes":children, "pid":server, "firstSample":first["time"] if first else None,
+            "traceSha256":sha(data.encode())}

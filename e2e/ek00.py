@@ -197,7 +197,13 @@ def traffic(h, lane, fresh=False):
         trace, = (h.root/"server").glob("connections-*.log")
         evidence = h.root/"cases/W00-LIVE"/(lane+"-connections.log")
         trace.rename(evidence)
-        report.update(connections(evidence.read_text(), fresh=fresh))
+        # Each restart appends to the same file. Read the first native sample
+        # for this JVM, even if Docker reused a PID from the previous one.
+        with (h.root/"server/observations.jsonl").open("rb") as observations:
+            observations.seek(getattr(h, "observation_offset", 0))
+            first = json.loads(observations.readline())
+            h.observation_offset = observations.seek(0, os.SEEK_END)
+        report.update(connections(evidence.read_text(), fresh=fresh, first=first))
     atomic(h.root/"cases/W00-LIVE"/(lane+"-traffic.json"),report)
     if fresh:
         require(report["accepted"] and report["lookups"] >= 1, "Live research did not reach the service")
