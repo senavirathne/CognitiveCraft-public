@@ -8,6 +8,7 @@ from uuid import UUID
 import unittest
 
 from ek.transport import project, link
+from ek00 import traffic
 from ek_evidence import canonical, sha
 from ek01 import A, B, STICK, assert_visible, changed_pack, gateway_trace, public_example, request
 
@@ -67,6 +68,20 @@ class PublicControls(unittest.TestCase):
             self.assertEqual({"pack":original["pack"]}, json.loads((root/"pack.mcmeta").read_bytes()))
             with self.assertRaisesRegex(AssertionError, "prior recipe"):
                 changed_pack(world, original)
+
+    def test_failed_direct_connection_to_the_provider_also_disqualifies_reuse(self):
+        with TemporaryDirectory() as tmp:
+            h = SimpleNamespace(root=Path(tmp), topology="compose", env={"EK_INFERENCE_PORT":"11435"},
+                                compose=lambda *_: SimpleNamespace(stdout="", stderr=""))
+            server = h.root/"server"
+            server.mkdir()
+            (server/"observations.jsonl").write_text('{"pid":21,"time":1234550}\n')
+            (server/"connections-21.log").write_text(
+                '21 1234.5 execve("/opt/java/openjdk/bin/java", ["java"], 0x0) = 0\n'
+                '22 1234.6 connect(1, {sin_port=htons(11435)}, 28) = -1 ECONNREFUSED\n'
+                '21 1234.7 +++ exited with 0 +++\n')
+            with self.assertRaisesRegex(AssertionError, "direct access"):
+                traffic(h, "replay", family="W01-PUBLIC")
 
     def test_gateway_trace_binds_each_receipt_to_the_run_method_and_time(self):
         expected = ["a"*64, "b"*64]

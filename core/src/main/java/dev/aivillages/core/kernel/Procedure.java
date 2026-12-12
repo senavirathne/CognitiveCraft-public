@@ -100,6 +100,10 @@ public final class Procedure {
     }
     public static CapabilityRequest request(ActorRef actor, ContainerRef source, String left, ContainerRef leftStore,
                                             String right, ContainerRef rightStore) {
+        if (left == null || right == null) throw new IllegalArgumentException("Two outcomes required");
+        // The request is a set of (product, store) pairs. Descending lexical order preserves
+        // the existing public key. The proposed program still determines execution order.
+        if (left.compareTo(right) < 0) return request(actor, source, right, rightStore, left, leftStore);
         var request = new CapabilityRequest(new CapabilityId(PREFIX + left + "/" + right, 1),
                 Map.of("actor", new ActorValue(actor), "amount", new IntValue(2), "source", new ContainerValue(source),
                         "destination", new ContainerValue(leftStore), "other", new ContainerValue(rightStore)));

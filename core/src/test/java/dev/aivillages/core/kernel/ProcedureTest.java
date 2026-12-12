@@ -83,6 +83,18 @@ final class ProcedureTest {
         assertEquals(bound.request(), assertInstanceOf(RequestCodec.Valid.class,
                 RequestCodec.decodeStored(RequestCodec.encode(bound.request()))).request());
     }
+    @Test void reversingTheRequestedRolesReusesTheSameBodyWithTheCorrectDestinations() {
+        var parent = admit(program(false, false));
+        var swapped = Procedure.request(ACTOR, SOURCE, "oak_planks", RELAY, "stick", TARGET);
+        assertEquals(bound.request(), swapped);
+        var changed = Procedure.request(ACTOR, SOURCE, "oak_planks", TARGET, "stick", RELAY);
+        assertNotEquals(bound.request(), changed);
+        var fresh = new ValidatedRequest(changed, OWNER, bound.observation());
+        assertEquals(parent, resolver.resolve(fresh, observed()).routing().artifact());
+        assertEquals(new ContainerValue(TARGET), Procedure.child(fresh, supply.capability()).request().arguments().get("destination"));
+        assertEquals(new ContainerValue(TARGET), Procedure.child(fresh, consume.capability()).request().arguments().get("source"));
+        assertEquals(new ContainerValue(RELAY), Procedure.child(fresh, consume.capability()).request().arguments().get("destination"));
+    }
     @Test void compilerChecksOrderCoverageAndExactArgumentsAtLoad() {
         var compiled = assertInstanceOf(SkillCompiler.Success.class, compiler.compile(program(false, false))).skill();
         assertEquals(Set.of(supply, consume), Set.copyOf(compiled.program().dependencies()));
@@ -392,8 +404,9 @@ final class ProcedureTest {
         try (var repo = VersionedSkillRepository.open(world, runtime, Limits.defaults(), guard,
                 TrustedContext::equals, FaultInjector.none())) {
             assertTrue(repo.resolve(parent).usable());
-            var fresh = new ValidatedRequest(Procedure.request(ACTOR, SOURCE, "stick", RELAY, "oak_planks", TARGET),
+            var fresh = new ValidatedRequest(Procedure.request(ACTOR, SOURCE, "oak_planks", TARGET, "stick", RELAY),
                     OWNER, bound.observation());
+            assertEquals(parent, route(repo).resolve(fresh, observed()).routing().artifact());
             var interpreter = interpreter(new ResearchAdmissionController.TrialArtifacts(repo),
                     new ResearchAdmissionController.TrialGrants(CLOCK), fresh, () -> {});
             var correlation = new RunCorrelation(UUID.randomUUID(), parent, null);

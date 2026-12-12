@@ -204,7 +204,12 @@ def traffic(h, lane, fresh=False, *, family="W00-LIVE"):
             observations.seek(getattr(h, "observation_offset", 0))
             first = json.loads(observations.readline())
             h.observation_offset = observations.seek(0, os.SEEK_END)
-        report.update(connections(evidence.read_text(), fresh=fresh, first=first))
+        calls_trace = evidence.read_text()
+        upstream = h.env.get("EK_INFERENCE_PORT", "11434")
+        if upstream != "11434":
+            require(f"htons({upstream})" not in calls_trace,
+                    "Server attempted direct access to the monitored inference service")
+        report.update(connections(calls_trace, fresh=fresh, first=first))
     atomic(h.root/"cases"/family/(lane+"-traffic.json"),report)
     if fresh:
         require(report["accepted"] and report["lookups"] >= 1, "Live research did not reach the service")

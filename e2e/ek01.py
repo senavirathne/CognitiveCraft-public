@@ -252,8 +252,9 @@ def public_regression(h):
         require(h.snapshot()["installedRecipes"] == recipes, "Original runtime was not restored")
         require(h.menu_count(A, REUSE_SOURCE, LOG) == 1 and h.menu_count(A, REUSE_RELAY, PLANK) == 0
                 and h.menu_count(A, REUSE_FINAL, STICK) == 0, "Bad replay stores")
-        replay = run_id(h, request(h.citizens[A], REUSE_SOURCE, ("stick", REUSE_FINAL),
-                                   ("oak_planks", REUSE_RELAY)))
+        # Reverse the player's listing order as well as changing all three stores.
+        replay = run_id(h, request(h.citizens[A], REUSE_SOURCE, ("oak_planks", REUSE_RELAY),
+                                   ("stick", REUSE_FINAL)))
         check_public_result(h, replay, REUSE_SOURCE, REUSE_RELAY, REUSE_FINAL, leaves, parent)
         before_shortage = h.snapshot()
         shortage = run_id(h, request(h.citizens[A], REUSE_SOURCE, ("stick", REUSE_FINAL),
