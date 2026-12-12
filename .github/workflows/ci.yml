@@ -853,3 +853,106 @@ jobs:
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:$PWD:ro" -w "$PWD" python:3.12-slim python3 e2e/parallel_a/artifact_export.py read --control .github/parallel-a-evidence.json --directory build/parallel-a/evidence-export
   # END A-OWNED READ-ONLY ARTIFACT INSPECTION
+
+  ek-source:
+    name: Check EK ancestry and select the grouped run
+    if: >-
+      github.ref == 'refs/heads/work/ek00-first-harvest' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK00 ')))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the exact accepted predecessor
+        run: |
+          test "$(git rev-parse origin/integration/ek-executable-knowledge)" = 033f8bc101c6d4d3e2ca9770a1ae60b26028e552
+          git merge-base --is-ancestor origin/integration/ek-executable-knowledge HEAD
+
+  ek:
+    name: EK grouped gameplay on the verified release
+    needs: [ek-source, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v4
+        with:
+          name: cognitivecraft-imp008-${{ github.sha }}-${{ github.run_id }}
+          path: build/ek-candidate
+      - name: Fetch the frozen J06 build archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16037309187/zip" > build/ek-j06.zip
+          echo "441bed7314aed2623d0bf72970ab50c88bbd775a3bc54519cab30c4abed0f61a  build/ek-j06.zip" | sha256sum --check
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/e2e-sdk
+            build/server-sdk
+          key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
+      - name: Verify original and candidate gameplay with independent evidence
+        run: python3 e2e/ek/qualify.py --archive build/ek-j06.zip --candidate build/ek-candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ek-gameplay-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 90
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            build/e2e/ek/
+            build/e2e-sdk/integrity.json
+            build/e2e-driver/client.jar
+            build/e2e-driver/observer.jar
+
+  ek-regression-accomplishment-evidence:
+    needs: ek-source
+    uses: ./.github/workflows/accomplishment-evidence.yml
+
+  ek-regression-knowledge-apprenticeship:
+    needs: ek-source
+    uses: ./.github/workflows/knowledge-apprenticeship.yml
+
+  ek-regression-primitive-diagnostics:
+    needs: ek-source
+    uses: ./.github/workflows/primitive-diagnostics.yml
+
+  ek-regression-goal-planning:
+    needs: ek-source
+    uses: ./.github/workflows/goal-planning.yml
+
+  ek-regression-observed-knowledge:
+    needs: ek-source
+    uses: ./.github/workflows/observed-knowledge.yml
+
+  ek-regression-world-retention:
+    needs: ek-source
+    uses: ./.github/workflows/world-retention.yml
+
+  ek-regression-save-compatibility:
+    needs: ek-source
+    uses: ./.github/workflows/save-compatibility.yml
+
+  ek-regression-blueprint-boundary:
+    needs: ek-source
+    uses: ./.github/workflows/blueprint-boundary.yml
+
+  ek-regression-prerequisites:
+    needs: ek-source
+    uses: ./.github/workflows/prerequisites.yml
