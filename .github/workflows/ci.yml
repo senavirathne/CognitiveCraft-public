@@ -870,6 +870,7 @@ jobs:
       - name: Require the exact accepted predecessor
         run: |
           test "$(git rev-parse origin/integration/ek-executable-knowledge)" = 033f8bc101c6d4d3e2ca9770a1ae60b26028e552
+          test "$(git rev-parse origin/integration/ek-executable-knowledge^{tree})" = 90d10411a4f173adb864458f3b835d9fceb32c8b
           git merge-base --is-ancestor origin/integration/ek-executable-knowledge HEAD
           test "$(git rev-parse HEAD:e2e)" = 134087d3d53291425a4964888f59648a6986b440
 
