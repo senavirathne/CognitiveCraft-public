@@ -37,7 +37,7 @@ services:
   ollama:
     image: ollama/ollama:0.12.10
     profiles: [ai]
-    ports: ["127.0.0.1:11434:11434"]
+    ports: ["127.0.0.1:${EK_INFERENCE_PORT:-11434}:11434"]
     volumes: [ollama-models:/root/.ollama]
     mem_limit: 7g
 volumes:

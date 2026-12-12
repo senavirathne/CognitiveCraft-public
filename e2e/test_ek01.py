@@ -1,0 +1,99 @@
+"""Public regression and synthetic transport checks. No player outcome is inferred here."""
+import copy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from ek.transport import project, link
+from ek_evidence import canonical, sha
+from ek01 import A, B, assert_visible, public_example, request
+
+
+class Ingress(unittest.TestCase):
+    def test_role_bindings_have_no_method_identifier_or_order_selector(self):
+        self.assertEqual("/aivillage kernel procedure actor stick 1 2 3 oak_planks 4 5 6 from 7 8 9",
+                         request("actor", [7,8,9], ("stick", [1,2,3]), ("oak_planks", [4,5,6])))
+
+    def test_public_baseline_requires_both_players_and_individual_commands(self):
+        tree = ["make-planks", "make-sticks"]
+        for other in (tree[:1], tree + ["inference"], tree + ["enroll"]):
+            with self.assertRaisesRegex(AssertionError, "individual outcomes"):
+                assert_visible({A:tree + ["procedure"], B:other})
+        with self.assertRaisesRegex(AssertionError, "no bounded procedure"):
+            assert_visible({A:tree + ["procedure"], B:tree})
+        assert_visible({p:tree + ["procedure"] for p in (A, B)})
+
+    def test_predecessor_observation_is_saved_before_failure(self):
+        class Previous:
+            citizens = {A:"actor"}
+            def client_snapshot(self, player):
+                return {"tree":{"kernel":["make-planks", "make-sticks"]}}
+            def command(self, player, text, pattern):
+                return "Incorrect argument for command"
+            def quiet(self, n):
+                self.tick += n
+            def snapshot(self):
+                return {"players":{A:{"runs":{}}}, "gameTick":self.tick, "containerSlots":{},
+                        "generationCalls":self.tick if self.changed else 0}
+
+        with TemporaryDirectory() as tmp:
+            h = Previous()
+            h.root = Path(tmp)
+            h.tick, h.changed = 1, False
+            with self.assertRaisesRegex(AssertionError, "no bounded procedure"):
+                public_example(h)
+            record = json.loads((h.root/"cases/W01-INGRESS/request.json").read_text())
+            self.assertEqual([0,0], record["calls"])
+            h.changed = True
+            with self.assertRaisesRegex(AssertionError, "changed the world"):
+                public_example(h)
+
+
+class ProviderEvidence(unittest.TestCase):
+    def setUp(self):
+        methods = [{"choice":"m0"}, {"choice":"m1"}]
+        prompt = {"request":"private input ignored", "goals":[], "methods":methods}
+        self.sent = canonical({"messages":[{"content": json.dumps(prompt)}],
+                               "format":{"properties":{"calls":{}}}})
+        self.calls = [{"choice":"m1", "from":"source", "to":"other"},
+                      {"choice":"m0", "from":"other", "to":"destination"}]
+        self.reply = canonical({"message":{"content":json.dumps({"calls":self.calls})}, "private":"hidden"})
+        self.refs = [{"sha256":c*64} for c in "ab"]
+        self.ir = {"dependencies":self.refs, "body":[{"op":"call", "kind":"skill", "ref":ref,
+                    "args":{"source":{"param":call["from"]}, "destination":{"param":call["to"]}}}
+                    for call, ref in zip(self.calls, reversed(self.refs))] + [{"op":"result","value":{"param":"amount"}}]}
+
+    def test_only_redacted_proposal_and_digests_survive(self):
+        row = project(self.sent, self.reply, 200)
+        self.assertEqual(sha(self.reply), row["outputSha256"])
+        self.assertNotIn(b"private", canonical(row))
+        self.assertNotIn(b"hidden", canonical(row))
+        self.assertEqual(self.calls, row["calls"])
+        self.assertEqual(["b"*64, "a"*64], link(row, self.ir, {"a"*64,"b"*64})["selected"])
+
+    def test_reordered_rebound_or_substituted_body_cannot_match(self):
+        row = project(self.sent, self.reply, 200)
+        for mutation in ("order", "from", "pin", "missing"):
+            ir = copy.deepcopy(self.ir)
+            if mutation == "order":
+                ir["body"][:2] = ir["body"][1::-1]
+            if mutation == "from":
+                ir["body"][1]["args"]["source"]["param"] = "source"
+            if mutation == "pin":
+                ir["body"][1]["ref"]["sha256"] = "f"*64
+            if mutation == "missing":
+                ir["dependencies"].pop()
+            with self.assertRaises(ValueError, msg=mutation):
+                link(row, ir, {"a"*64,"b"*64})
+
+    def test_malformed_or_injected_response_retains_only_a_digest(self):
+        for value in ["broken", '{"calls":[],"calls":[]}', "{}", json.dumps({"calls":self.calls, "extra":"private"}),
+                      json.dumps({"calls":[self.calls[0], dict(self.calls[1], choice="private")]})]:
+            raw = canonical({"message":{"content":value}})
+            row = project(self.sent, raw, 200)
+            self.assertNotIn(b"private", canonical(row))
+            self.assertNotIn("calls", row)
+            self.assertEqual(sha(raw), row["outputSha256"])
+            with self.assertRaises(ValueError):
+                link(row, self.ir, {"a"*64,"b"*64})

@@ -178,7 +178,7 @@ def stop_service(h):
     require(not available(), "Inference endpoint still reachable")
 
 
-def traffic(h, lane, fresh=False):
+def traffic(h, lane, fresh=False, *, family="W00-LIVE"):
     path = h.root/"provider.log"
     if h.topology == "compose":
         status = h.compose("--profile","ai","logs","--no-color","--no-log-prefix","ollama")
@@ -195,7 +195,8 @@ def traffic(h, lane, fresh=False):
         return
     if h.topology == "compose":
         trace, = (h.root/"server").glob("connections-*.log")
-        evidence = h.root/"cases/W00-LIVE"/(lane+"-connections.log")
+        evidence = h.root/"cases"/family/(lane+"-connections.log")
+        evidence.parent.mkdir(parents=True, exist_ok=True)
         trace.rename(evidence)
         # Each restart appends to the same file. Read the first native sample
         # for this JVM, even if Docker reused a PID from the previous one.
@@ -204,11 +205,12 @@ def traffic(h, lane, fresh=False):
             first = json.loads(observations.readline())
             h.observation_offset = observations.seek(0, os.SEEK_END)
         report.update(connections(evidence.read_text(), fresh=fresh, first=first))
-    atomic(h.root/"cases/W00-LIVE"/(lane+"-traffic.json"),report)
+    atomic(h.root/"cases"/family/(lane+"-traffic.json"),report)
     if fresh:
         require(report["accepted"] and report["lookups"] >= 1, "Live research did not reach the service")
     else:
         require(report["requests"] == report["lookups"] == 0, "Known work contacted inference")
+    return report
 
 
 def check_identity(h):

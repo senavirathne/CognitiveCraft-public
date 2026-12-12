@@ -55,6 +55,9 @@ PROFILES["ek00-preflight"] = ["W00-ENROLLMENT"]
 PROFILES["ek00-harvest-preflight"] = ["W00-HARVEST-INGRESS"]
 PROFILES["ek00-live"] = ["W00-LIVE"]
 PROFILES["ek01-ingress"] = ["W01-INGRESS"]
+PROFILES["ek01-public-base"] = ["W01-PUBLIC"]
+PROFILES["ek01-public"] = ["W01-PUBLIC"]
+EK_COMPOSE = {"ek00-live", "ek01-public-base", "ek01-public"}
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -697,7 +700,7 @@ class Harness:
                 for path in sorted(self.root.rglob(name)) if path.is_file()]
         atomic(self.root/"configuration-manifest.json",{"schema":1,"files":configuration})
         if self.topology == "compose":
-            if getattr(self, "profile", None) == "ek00-live":
+            if getattr(self, "profile", None) in EK_COMPOSE:
                 self.compose("--profile", "ai", "down", "--remove-orphans")
             else:
                 with contextlib.suppress(Exception): self.compose("down", "--remove-orphans")
@@ -1732,7 +1735,7 @@ def main():
     args = parser.parse_args()
     h = Harness(args.root, args.topology, args.seed)
     h.profile = args.profile
-    if args.profile == "ek00-live" and "EK_PROJECT_ID" in os.environ:
+    if args.profile in EK_COMPOSE and "EK_PROJECT_ID" in os.environ:
         # Separate evidence and game directories. Only the generation asset
         # volume survives between the two stopped Compose installations.
         h.project = "ek-" + uuid.UUID(os.environ["EK_PROJECT_ID"]).hex
@@ -1745,7 +1748,8 @@ def main():
                 "W00-ENROLLMENT": ek00_enrollment, "W00-HARVEST-INGRESS": ek00_harvest_ingress}
     from ek00 import scenario as first_harvest
     registry["W00-LIVE"] = first_harvest
-    from ek01 import ingress as procedure_ingress
+    from ek01 import ingress as procedure_ingress, public_regression
+    registry["W01-PUBLIC"] = public_regression
     registry["W01-INGRESS"] = procedure_ingress
     from lifecycle import scenario as lifecycle_scenario
     registry["GP-E2E-029"] = lifecycle_scenario
@@ -1775,7 +1779,7 @@ def main():
     registry["GP-RB-08"] = blueprint_scenario
     try:
         if args.topology == "compose":
-            if args.profile == "ek00-live" and "EK_RUNTIME_ID" in os.environ:
+            if args.profile in EK_COMPOSE and "EK_RUNTIME_ID" in os.environ:
                 actual = subprocess.check_output(["docker","image","inspect","--format","{{.Id}}",
                                                   "cognitivecraft-e2e:java25"],text=True).strip()
                 require(actual == os.environ["EK_RUNTIME_ID"], "Frozen EK runtime image changed")
