@@ -854,12 +854,16 @@ jobs:
           docker run --rm --network none --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:$PWD:ro" -w "$PWD" python:3.12-slim python3 e2e/parallel_a/artifact_export.py read --control .github/parallel-a-evidence.json --directory build/parallel-a/evidence-export
   # END A-OWNED READ-ONLY ARTIFACT INSPECTION
 
+  # EK01 source: pending
   ek-source:
     name: Check EK ancestry and select the grouped run
     if: >-
-      github.ref == 'refs/heads/work/ek00-first-harvest' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK00 ')))
+      (github.ref == 'refs/heads/work/ek00-first-harvest' &&
+       (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK00 ')))) ||
+      (github.ref == 'refs/heads/work/ek01-learn-procedure' &&
+       (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK01 '))))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -867,7 +871,11 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Require the exact accepted predecessor
+      - name: Require the exact EK01 event and accepted predecessor
+        if: github.ref == 'refs/heads/work/ek01-learn-procedure'
+        run: python3 e2e/ek/lineage.py
+      - name: Require the exact EK00 predecessor
+        if: github.ref == 'refs/heads/work/ek00-first-harvest'
         run: |
           test "$(git rev-parse origin/integration/ek-executable-knowledge)" = 033f8bc101c6d4d3e2ca9770a1ae60b26028e552
           test "$(git rev-parse origin/integration/ek-executable-knowledge^{tree})" = 90d10411a4f173adb864458f3b835d9fceb32c8b
@@ -896,7 +904,15 @@ jobs:
         with:
           name: cognitivecraft-imp008-${{ github.sha }}-${{ github.run_id }}
           path: build/ek-candidate
+      - name: Fetch the accepted EK00 release for the public comparison
+        if: github.ref == 'refs/heads/work/ek01-learn-procedure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16631135399/zip" > build/ek-base.zip
+          echo "120d5d3bd55d72435af99c436f0cc307192f33c34e88017e54b42a440f935730  build/ek-base.zip" | sha256sum --check
       - name: Fetch the frozen J06 build archive
+        if: github.ref == 'refs/heads/work/ek00-first-harvest'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -909,7 +925,11 @@ jobs:
             build/server-sdk
           key: minecraft-client-26.3-702fe591-fabric-0195-linux-v1
       - name: Verify original and candidate gameplay with independent evidence
+        if: github.ref == 'refs/heads/work/ek00-first-harvest'
         run: python3 e2e/ek/qualify.py --archive build/ek-j06.zip --candidate build/ek-candidate
+      - name: Run the public EK01 comparison and cumulative W00 gameplay
+        if: github.ref == 'refs/heads/work/ek01-learn-procedure'
+        run: python3 e2e/ek/qualify.py --archive build/ek-base.zip --candidate build/ek-candidate --public-ek01
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -923,38 +943,55 @@ jobs:
             build/e2e-driver/client.jar
             build/e2e-driver/observer.jar
 
+  ek-owners:
+    needs: [ek-source, verify]
+    if: github.ref == 'refs/heads/work/ek01-learn-procedure'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/shared-owners.yml
+
   ek-regression-accomplishment-evidence:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/accomplishment-evidence.yml
 
   ek-regression-knowledge-apprenticeship:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/knowledge-apprenticeship.yml
 
   ek-regression-primitive-diagnostics:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/primitive-diagnostics.yml
 
   ek-regression-goal-planning:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/goal-planning.yml
 
   ek-regression-observed-knowledge:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/observed-knowledge.yml
 
   ek-regression-world-retention:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/world-retention.yml
 
   ek-regression-save-compatibility:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/save-compatibility.yml
 
   ek-regression-blueprint-boundary:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/blueprint-boundary.yml
 
   ek-regression-prerequisites:
     needs: ek-source
+    if: github.ref == 'refs/heads/work/ek00-first-harvest'
     uses: ./.github/workflows/prerequisites.yml

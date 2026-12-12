@@ -29,6 +29,9 @@ QUALIFIED = "e99aecbc84081fe85e3316c50a1cca375e2a342e"
 
 
 def joint_candidate():
+    if os.environ.get("GITHUB_REF", "").startswith("refs/heads/work/ek"):
+        subprocess.run(["python3", ROOT / "e2e/ek/lineage.py"], check=True, stdout=subprocess.DEVNULL)
+        return True
     return os.environ.get("GITHUB_REF") == JOINT_REF
 
 

@@ -82,6 +82,9 @@ JOINT_REF='refs/heads/integration/qualified-ab-conversation-logistics'
 QUALIFIED='456d41b5e7223205c4a80ce14567fada23d136bd'
 
 def joint_candidate():
+    if os.environ.get('GITHUB_REF', '').startswith('refs/heads/work/ek'):
+        subprocess.run(['python3', REPO / 'e2e/ek/lineage.py'], check=True, stdout=subprocess.DEVNULL)
+        return True
     return os.environ.get('GITHUB_REF') == JOINT_REF
 
 def audit(base=BASE,docs_base=DOCS_BASE,docs_root=None,require_built=False):

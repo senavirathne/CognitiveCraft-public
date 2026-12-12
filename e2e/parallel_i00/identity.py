@@ -32,6 +32,12 @@ def git(*args):
 def event_branch():
     ref = os.environ.get("GITHUB_REF", "")
     branch = ref.removeprefix("refs/heads/")
+    if ref.startswith("refs/heads/work/ek"):
+        try:
+            subprocess.run(["python3", ROOT / "e2e/ek/lineage.py"], check=True, stdout=subprocess.DEVNULL)
+        except subprocess.CalledProcessError as error:
+            raise ValueError("Unverified EK event") from error
+        return branch
     if ref == branch or branch not in (BRANCH, JOINT_BRANCH):
         raise ValueError("I00 requires the exact clean integration event checkout")
     return branch

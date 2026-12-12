@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Reconcile C/D tree ownership with immutable I00 runtime and workflow bytes."""
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -399,7 +400,12 @@ def audit(lock_path=LOCK, jar=None, stage="J00"):
                     and (joint or path in J05_COMPOSITION or path == WORKFLOW),
                     "J05 changed a protected path: " + path)
     if stage == "J06":
-        head, current = current, tree_at("HEAD")
+        # Keep the original J05..J06 boundary. EK descendants must also prove each subsequent delta.
+        tip = "HEAD"
+        if os.environ.get("GITHUB_REF", "").startswith("refs/heads/work/ek"):
+            tip = subprocess.check_output(["python3", ROOT / "e2e/ek/lineage.py"], text=True).strip()
+            require(tip == "033f8bc101c6d4d3e2ca9770a1ae60b26028e552", "Unexpected J06 handoff")
+        head, current = current, tree_at(tip)
         for path in sorted(delta(head, current)):
             joint = path.startswith("e2e/joint_cd/") and not path.startswith((
                 "e2e/joint_cd/contracts/", "e2e/joint_cd/ci-freeze/"))

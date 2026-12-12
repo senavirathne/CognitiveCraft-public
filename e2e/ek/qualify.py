@@ -13,12 +13,14 @@ from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ek_evidence import canonical, check, sha
 from ek.owners import audit
+from ek import lineage
 from fetch import pull
 from runtime import ROOT, digest, java
 from suite import atomic
 
 BASE = "033f8bc101c6d4d3e2ca9770a1ae60b26028e552"
 ARCHIVE = "441bed7314aed2623d0bf72970ab50c88bbd775a3bc54519cab30c4abed0f61a"
+EK00_ARCHIVE = "120d5d3bd55d72435af99c436f0cc307192f33c34e88017e54b42a440f935730"
 J06 = "86c4ad76e19b808b71dc0972946d8e166c461ee41e479df0fab72d57f364aea3"
 CATALOG = "ec46810c3efa9e38a40379cd82ba443d2217447868e647bfade295d8885c101b"
 MOD = ROOT / "fabric/build/libs/ai-villages-0.1.0.jar"
@@ -43,12 +45,14 @@ def identify(jar, folder):
             "nativeLogistics":sum(row["origin"] == "native-logistics" for row in rows)}
 
 
-def inputs(archive, candidate):
-    check(digest(archive) == ARCHIVE, "J06 archive digest mismatch")
+def inputs(archive, candidate, public=False):
+    base = "ek00" if public else "j06"
+    check(digest(archive) == (EK00_ARCHIVE if public else ARCHIVE), "Predecessor archive digest mismatch")
     with ZipFile(archive) as source:
-        data = source.read(str(MOD.relative_to(ROOT)))
-    check(sha(data) == J06, "Wrong J06 binary")
-    original = OUT/"j06"/MOD.name
+        data = source.read("libs/" + MOD.name if public else str(MOD.relative_to(ROOT)))
+    # The EK00 release and J06 were independently measured to be byte-identical.
+    check(sha(data) == J06, "Wrong predecessor binary")
+    original = OUT/base/MOD.name
     original.parent.mkdir(parents=True)
     original.write_bytes(data)
     release, = candidate.rglob(MOD.name)
@@ -56,7 +60,16 @@ def inputs(archive, candidate):
     expected = json.loads(report.read_bytes())
     check(digest(release) == expected["sha256"] and release.stat().st_size == expected["bytes"],
           "Candidate and standard verification audit disagree")
-    return {"j06":original, "candidate":release}
+    return {base:original, "candidate":release}
+
+
+def profiles(public, lane):
+    if not public:
+        return [("ek00-live", "gameplay")]
+    if lane == "ek00":
+        return [("ek01-public-base", "public")]
+    check(lane == "candidate", "Unexpected procedure test lane")
+    return [("ek00-live", "gameplay"), ("ek01-public", "public")]
 
 
 def freeze_runtime():
@@ -84,19 +97,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--candidate", required=True, type=Path)
+    parser.add_argument("--public-ek01", action="store_true",
+                        help="Compare the public example and repeat W00. Does not qualify a blind case.")
     args = parser.parse_args()
     head = command("git","rev-parse","HEAD")
     check(head == os.environ.get("GITHUB_SHA",head) and not command("git","status","--porcelain"),
           "Qualification requires a clean pinned source")
-    command("git","merge-base","--is-ancestor",BASE,head)
+    base = lineage.EK00 if args.public_ek01 else BASE
+    command("git","merge-base","--is-ancestor",base,head)
     changed = command("git","diff","--name-only",BASE,head).splitlines()
-    check(all(p.startswith("e2e/") or p == ".github/workflows/ci.yml" for p in changed),
-          "EK00 allows only shared harness and verification changes")
+    if args.public_ek01:
+        lineage.event()
+    else:
+        check(all(p.startswith("e2e/") or p == ".github/workflows/ci.yml" for p in changed),
+              "EK00 allows only shared harness and verification changes")
     OUT.mkdir(parents=True)
-    jars = inputs(args.archive, args.candidate)
-    atomic(OUT/"source-audit.json",audit())
-    lock = {"source":head,"tree":command("git","rev-parse","HEAD^{tree}"),"predecessor":BASE,
-            "predecessorTree":command("git","rev-parse",BASE+"^{tree}"),"archiveSha256":ARCHIVE,
+    jars = inputs(args.archive, args.candidate, args.public_ek01)
+    if not args.public_ek01:
+        atomic(OUT/"source-audit.json",audit())
+    lock = {"source":head,"tree":command("git","rev-parse","HEAD^{tree}"),"predecessor":base,
+            "predecessorTree":command("git","rev-parse",base+"^{tree}"),"archiveSha256":digest(args.archive),
+            "scope":"public comparison and W00" if args.public_ek01 else "W00",
             "harness":{p:digest(ROOT/p) for p in changed}, "runs":{}}
     atomic(OUT/"freeze.json",lock)
     tests = sorted(p.stem for p in (ROOT/"e2e").glob("test_*.py"))
@@ -110,15 +131,20 @@ def main():
         lock["runs"][lane] = identify(jar,folder)
         atomic(OUT/"freeze.json",lock)
         shutil.copyfile(jar,MOD)
-        if lane == "j06":
+        if lane != "candidate":
             subprocess.run([sys.executable,"e2e/runtime.py","compile"],cwd=ROOT,check=True)
-        subprocess.run([sys.executable,"e2e/suite.py","--profile","ek00-live","--topology","compose",
-                        "--root",str(folder/"gameplay")],cwd=ROOT,check=True,env=env)
-        for ref, image in lock["images"].items():
-            check(command("docker","image","inspect","--format","{{.Id}}",ref) == image,
-                  "Image changed during qualification")
-        check(digest(MOD) == lock["runs"][lane]["sha256"],"Release changed during play")
-        check(all(digest(ROOT/p) == value for p,value in lock["harness"].items()),"Instrument changed")
+            lock["instruments"] = {name:digest(ROOT/"build/e2e-driver"/name) for name in ("client.jar","observer.jar")}
+            atomic(OUT/"freeze.json",lock)
+        for profile, directory in profiles(args.public_ek01, lane):
+            subprocess.run([sys.executable,"e2e/suite.py","--profile",profile,"--topology","compose",
+                            "--root",str(folder/directory)],cwd=ROOT,check=True,env=env)
+            for ref, image in lock["images"].items():
+                check(command("docker","image","inspect","--format","{{.Id}}",ref) == image,
+                      "Image changed during qualification")
+            check(digest(MOD) == lock["runs"][lane]["sha256"],"Release changed during play")
+            check(all(digest(ROOT/p) == value for p,value in lock["harness"].items()),"Source changed")
+            check(all(digest(ROOT/"build/e2e-driver"/p) == value for p,value in lock["instruments"].items()),
+                  "Instrument changed")
     atomic(OUT/"evidence.json", {str(p.relative_to(OUT)):digest(p)
             for p in sorted(OUT.rglob("*")) if p.is_file()})
 

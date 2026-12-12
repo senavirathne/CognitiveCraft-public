@@ -1,0 +1,53 @@
+"""Branch and artifact regressions independent of the blind gameplay population."""
+import os
+import unittest
+from unittest.mock import patch
+
+from ek import lineage
+from ek.qualify import profiles
+
+
+class Ownership(unittest.TestCase):
+    def test_delta_rejects_deletion_mode_changes_and_unowned_sources(self):
+        self.assertEqual({"e2e/ek01.py"}, lineage.inspect_change(":000000 100644 0 a A\te2e/ek01.py"))
+        self.assertEqual({"e2e/suite.py"}, lineage.inspect_change(":100644 100644 a b M\te2e/suite.py"))
+        for raw in [":100644 000000 a 0 D\te2e/suite.py", ":100644 100755 a b M\te2e/suite.py",
+                    ":000000 120000 0 b A\te2e/ek01.py", ":100644 100644 a b M\tcore/build.gradle",
+                    ":100644 100644 a b M\te2e/joint_cd/contracts/contract.schema.json",
+                    ":100644 100644 a b M\t.github/workflows/goal-planning.yml"]:
+            with self.assertRaises(ValueError, msg=raw):
+                lineage.inspect_change(raw)
+
+    def test_exact_marker_binds_the_entire_reviewed_parent(self):
+        parent = "a"*40
+        before = "on: push\n  # EK01 source: pending\n  job"
+        after = before.replace("pending", parent)
+        lineage.marker(before, after, parent)
+        for original, current in [(before, before), (before, after+" altered"), (before, after.replace(parent, "b"*40)),
+                                  (before*2, after*2), ("no marker", "no marker")]:
+            with self.assertRaises(ValueError):
+                lineage.marker(original, current, parent)
+
+    def test_unrelated_event_cannot_enter_joint_mode(self):
+        for ref, head in [("refs/heads/main", "a"), ("refs/tags/"+lineage.BRANCH, "a"),
+                          (lineage.REF+"-fork", "a"), (lineage.REF, "b")]:
+            with patch.dict(os.environ, GITHUB_REF=ref, GITHUB_SHA=head), patch.object(lineage, "git", return_value="a"):
+                with self.assertRaisesRegex(ValueError, "Wrong EK"):
+                    lineage.event()
+
+    def test_current_release_must_descend_from_the_accepted_integration_ref(self):
+        with patch.dict(os.environ, GITHUB_REF=lineage.REF, GITHUB_SHA="a"):
+            with patch.object(lineage, "git", side_effect=["a", "b"]):
+                with self.assertRaisesRegex(ValueError, "accepted predecessor"):
+                    lineage.event()
+            with patch.object(lineage, "git", side_effect=["a", lineage.EK00, " M e2e/suite.py"]):
+                with self.assertRaisesRegex(ValueError, "Dirty"):
+                    lineage.event()
+
+    def test_predecessor_runs_the_public_example_first_and_w00_is_cumulative(self):
+        self.assertEqual([("ek01-public-base", "public")], profiles(True, "ek00"))
+        self.assertEqual([("ek00-live", "gameplay"), ("ek01-public", "public")], profiles(True, "candidate"))
+        for lane in ("j06", "candidate"):
+            self.assertEqual([("ek00-live", "gameplay")], profiles(False, lane))
+        with self.assertRaises(ValueError):
+            profiles(True, "j06")
