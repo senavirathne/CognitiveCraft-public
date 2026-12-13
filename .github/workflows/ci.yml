@@ -854,7 +854,7 @@ jobs:
           docker run --rm --network none --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:$PWD:ro" -w "$PWD" python:3.12-slim python3 e2e/parallel_a/artifact_export.py read --control .github/parallel-a-evidence.json --directory build/parallel-a/evidence-export
   # END A-OWNED READ-ONLY ARTIFACT INSPECTION
 
-  # EK01 source: pending
+  # EK01 source: 006858c727275de8dda025b832dc0b912ea19cb3
   ek-source:
     name: Check EK ancestry and select the grouped run
     if: >-
