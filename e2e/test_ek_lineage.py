@@ -46,7 +46,8 @@ class Ownership(unittest.TestCase):
 
     def test_predecessor_runs_the_public_example_first_and_w00_is_cumulative(self):
         self.assertEqual([("ek01-public-base", "public")], profiles(True, "ek00"))
-        self.assertEqual([("ek00-live", "gameplay"), ("ek01-public", "public")], profiles(True, "candidate"))
+        self.assertEqual([("ek00-live", "gameplay"), ("ek01-public", "public"), ("ek01-blind", "blind")],
+                         profiles(True, "candidate"))
         for lane in ("j06", "candidate"):
             self.assertEqual([("ek00-live", "gameplay")], profiles(False, lane))
         with self.assertRaises(ValueError):

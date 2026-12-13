@@ -64,7 +64,7 @@ final class ProcedureTest {
     }
     private Map<String,Object> call(ArtifactRef ref, String from, String to) {
         return Map.of("op", "call", "kind", "skill", "ref", JobCodec.ref(ref), "args",
-                Map.of("actor", Map.of("param","actor"), "amount", Map.of("int",4),
+                Map.of("actor", Map.of("param","actor"), "amount", Map.of("int",RecipeProduction.of(ref.capability()).outputPerBatch()),
                         "source", Map.of("param",from), "destination", Map.of("param",to)), "into", to + "Result");
     }
     private String program(boolean reverse, boolean bypass) {
@@ -95,6 +95,26 @@ final class ProcedureTest {
         assertEquals(new ContainerValue(TARGET), Procedure.child(fresh, consume.capability()).request().arguments().get("source"));
         assertEquals(new ContainerValue(RELAY), Procedure.child(fresh, consume.capability()).request().arguments().get("destination"));
     }
+    @Test void materialFlowAndYieldDoNotDependOnWhichRoleSortsFirst() {
+        var end = admit(TableTestSupport.program());
+        var goal = Procedure.request(ACTOR, SOURCE, "crafting_table", TARGET, "oak_planks", RELAY);
+        var request = new ValidatedRequest(goal, OWNER, bound.observation());
+        assertEquals(new IntValue(1), Procedure.child(request, end.capability()).request().arguments().get("amount"));
+        var input = StrictJson.canonical(Map.of("schema",1,"capability",goal.capability().name(),
+                "capabilityVersion",1,"dependencies",List.of(JobCodec.ref(end), JobCodec.ref(supply)),
+                "body",List.of(call(supply,"source","destination"), call(end,"destination","other"),
+                        Map.of("op","result","value",Map.of("param","amount")))));
+        var skill = assertInstanceOf(SkillCompiler.Success.class, compiler.compile(input)).skill();
+        var runner = new CropFixtureRunner(catalog, PlanningGoals.catalog(), GatewayPrimitives.instance(),
+                (a,r,c) -> !catalog.hidden.contains(r), Runnable::run, CLOCK);
+        var limits = envelope();
+        var usage = new Budgets.Ledger(limits.total(), CLOCK);
+        var result = runner.evaluate(skill, request, limits, usage, () -> false).toCompletableFuture().join();
+        assertTrue(result.passed(), result.toString());
+        assertEquals(2, result.cases());
+        assertEquals(12L, usage.snapshot().get(Budgets.Kind.COMMITTED_EFFECTS));
+    }
+
     @Test void compilerChecksOrderCoverageAndExactArgumentsAtLoad() {
         var compiled = assertInstanceOf(SkillCompiler.Success.class, compiler.compile(program(false, false))).skill();
         assertEquals(Set.of(supply, consume), Set.copyOf(compiled.program().dependencies()));

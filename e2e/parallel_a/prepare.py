@@ -27,6 +27,18 @@ api.write_text(subprocess.check_output([java('javap'), '-p', '-cp', os.pathsep.j
 # Adapt the reviewed frozen observer under a distinct test-only class, without
 # editing or shadowing B's shared source or touching the production release.
 baseline_source = ROOT / 'e2e/observer/java/dev/aivillages/fabric/E2EObserver.java'
+# EK extends the shared observer. Preserve the exact verified J06 input for A's
+# independent, non-loading adaptation without replacing the current checkout.
+baseline_revision = "HEAD"
+if os.environ.get("GITHUB_REF", "").startswith("refs/heads/work/ek"):
+    baseline_revision = subprocess.check_output(
+        [sys.executable, ROOT / "e2e/ek/lineage.py"], cwd=ROOT, text=True).strip()
+    assert baseline_revision == "033f8bc101c6d4d3e2ca9770a1ae60b26028e552"
+    relative = baseline_source.relative_to(ROOT).as_posix()
+    baseline_source = ROOT / "build/parallel-a/source-audit" / relative
+    baseline_source.parent.mkdir(parents=True, exist_ok=True)
+    baseline_source.write_bytes(subprocess.check_output(
+        ["git", "show", baseline_revision + ":" + relative], cwd=ROOT))
 baseline_sha = digest(baseline_source)
 assert baseline_sha == 'e540767797ed94242f171c90beb1aa5c96a099f1e8f46ad3a22a8a5b6daf3d2c', baseline_sha
 adapted = baseline_source.read_text()
@@ -197,7 +209,8 @@ with ZipFile(release) as packaged:
 assert digest(release) == before
 (ROOT / 'build/parallel-a/observer-adaptation.json').write_text(json.dumps({
     'baselinePath': baseline_source.relative_to(ROOT).as_posix(), 'baselineSha256': baseline_sha,
-    'baselineGitBlob': '3617591542864ee1390abf87da674539094bf901',
+    'baselineRevision': baseline_revision,
+    'baselineGitBlob': subprocess.check_output(['git', 'hash-object', baseline_source], cwd=ROOT, text=True).strip(),
     'adaptedSourceSha256': digest(generated), 'releaseSha256': before,
     'secondarySourceSha256': digest(secondary_source), 'secondaryArea': [319,208,63,340,78],
     'observerSha256': digest(observer), 'claim': 'test-only existing chunk reads; unload gate still required',

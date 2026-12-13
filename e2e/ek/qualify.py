@@ -69,7 +69,7 @@ def profiles(public, lane):
     if lane == "ek00":
         return [("ek01-public-base", "public")]
     check(lane == "candidate", "Unexpected procedure test lane")
-    return [("ek00-live", "gameplay"), ("ek01-public", "public")]
+    return [("ek00-live", "gameplay"), ("ek01-public", "public"), ("ek01-blind", "blind")]
 
 
 def freeze_runtime():
@@ -97,31 +97,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--candidate", required=True, type=Path)
-    parser.add_argument("--public-ek01", action="store_true",
-                        help="Compare the public example and repeat W00. Does not qualify a blind case.")
+    parser.add_argument("--ek01", action="store_true", help="Run the public pair, W00 and independent W01 review.")
     args = parser.parse_args()
     head = command("git","rev-parse","HEAD")
     check(head == os.environ.get("GITHUB_SHA",head) and not command("git","status","--porcelain"),
           "Qualification requires a clean pinned source")
-    base = lineage.EK00 if args.public_ek01 else BASE
+    base = lineage.EK00 if args.ek01 else BASE
     command("git","merge-base","--is-ancestor",base,head)
     changed = command("git","diff","--name-only",BASE,head).splitlines()
-    if args.public_ek01:
+    if args.ek01:
         lineage.event()
     else:
         check(all(p.startswith("e2e/") or p == ".github/workflows/ci.yml" for p in changed),
               "EK00 allows only shared harness and verification changes")
     OUT.mkdir(parents=True)
-    jars = inputs(args.archive, args.candidate, args.public_ek01)
-    if not args.public_ek01:
+    jars = inputs(args.archive, args.candidate, args.ek01)
+    if not args.ek01:
         atomic(OUT/"source-audit.json",audit())
     lock = {"source":head,"tree":command("git","rev-parse","HEAD^{tree}"),"predecessor":base,
             "predecessorTree":command("git","rev-parse",base+"^{tree}"),"archiveSha256":digest(args.archive),
-            "scope":"public comparison and W00" if args.public_ek01 else "W00",
+            "scope":"public comparison, W00 and blind W01" if args.ek01 else "W00",
             "harness":{p:digest(ROOT/p) for p in changed}, "runs":{}}
     atomic(OUT/"freeze.json",lock)
     tests = sorted(p.stem for p in (ROOT/"e2e").glob("test_*.py"))
     subprocess.run([sys.executable,"-m","unittest",*tests],cwd=ROOT/"e2e",check=True)
+    if args.ek01:
+        subprocess.run([sys.executable,"-m","unittest","discover","-s","e2e/ek/review"],cwd=ROOT,check=True)
     subprocess.run([sys.executable,"e2e/runtime.py","prepare"],cwd=ROOT,check=True)
     env, lock["images"] = freeze_runtime()
     MOD.parent.mkdir(parents=True,exist_ok=True)
@@ -135,9 +136,15 @@ def main():
             subprocess.run([sys.executable,"e2e/runtime.py","compile"],cwd=ROOT,check=True)
             lock["instruments"] = {name:digest(ROOT/"build/e2e-driver"/name) for name in ("client.jar","observer.jar")}
             atomic(OUT/"freeze.json",lock)
-        for profile, directory in profiles(args.public_ek01, lane):
-            subprocess.run([sys.executable,"e2e/suite.py","--profile",profile,"--topology","compose",
-                            "--root",str(folder/directory)],cwd=ROOT,check=True,env=env)
+        for profile, directory in profiles(args.ek01, lane):
+            try:
+                subprocess.run([sys.executable,"e2e/suite.py","--profile",profile,"--topology","compose",
+                                "--root",str(folder/directory)],cwd=ROOT,check=True,env=env)
+            finally:
+                # The reviewer records all dispositions, including failures after a draw.
+                if profile == "ek01-blind":
+                    subprocess.run([sys.executable,"e2e/ek/review/review.py","verify",str(folder/directory)],
+                                   cwd=ROOT,check=True)
             for ref, image in lock["images"].items():
                 check(command("docker","image","inspect","--format","{{.Id}}",ref) == image,
                       "Image changed during qualification")

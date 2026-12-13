@@ -6,6 +6,9 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import UUID
 import unittest
+from unittest.mock import patch
+
+import ek01
 
 from ek.transport import project, link
 from ek00 import traffic
@@ -51,6 +54,34 @@ class Ingress(unittest.TestCase):
             h.changed = True
             with self.assertRaisesRegex(AssertionError, "changed the world"):
                 public_example(h)
+
+
+class AssignmentContract(unittest.TestCase):
+    def test_only_a_disjoint_rebinding_of_the_same_goals_is_allowed(self):
+        # Synthetic coordinates outside the arena. Do not sample the reviewer's population.
+        sources = [[80, 70, 60], [90, 70, 60]]
+        outputs = [[n, 70, 65] for n in (82, 84, 92, 94)]
+        fake = {"source":sources[0], "left":["stick", outputs[0]], "right":["oak_planks", outputs[1]],
+                "reuse":{"source":sources[1], "right":["stick", outputs[2]], "left":["oak_planks", outputs[3]]}}
+        with patch.multiple(ek01, SOURCES=sources, DESTINATIONS=outputs):
+            first, second = ek01.read_assignment(fake)
+            self.assertEqual(first.product, second.product)
+            self.assertEqual(outputs[2], second.roles[STICK])
+            for override in ({"method":"m0"}, {"right":["m0", outputs[2]]},
+                             {"left":["oak_planks", outputs[0]]}, {"source":sources[0]},
+                             {"source":[90.0, 70, 60]}, {"source":outputs[0]},
+                             {"left":["stick", outputs[2]], "right":["oak_planks", outputs[3]]},
+                             {"right":["crafting_table", outputs[2]]}):
+                with self.subTest(override=override), self.assertRaises(AssertionError):
+                    ek01.read_assignment({**fake, "reuse":{**fake["reuse"], **override}})
+
+    def test_default_single_item_yield_in_native_codec_is_preserved_on_the_original(self):
+        original = {ek01.TABLE:{"result":{"id":ek01.TABLE}}, "pack":{"pack_format":1}}
+        with TemporaryDirectory() as tmp:
+            changed_pack(Path(tmp), original, ek01.TABLE)
+            target = Path(tmp)/"datapacks/ek-compatibility/data/minecraft/recipe/crafting_table.json"
+            self.assertEqual({"id":ek01.TABLE, "count":2}, json.loads(target.read_bytes())["result"])
+            self.assertNotIn("count", original[ek01.TABLE]["result"])
 
 
 class PublicControls(unittest.TestCase):

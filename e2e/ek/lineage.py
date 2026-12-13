@@ -33,9 +33,10 @@ EK01 = {
     *classes("providers", "test", "ProcedureProposalTest"),
     *classes("fabric", "main", "FabricGatewayWorld KernelCommands KernelSession"),
     "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java", "e2e/suite.py", "e2e/compose.yml",
+    "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/oracle.py", "e2e/ek/review/test_review.py",
     "e2e/ek/transport.py", "e2e/ek/lineage.py", "e2e/ek/qualify.py", "e2e/ek00.py", "e2e/ek01.py",
     "e2e/test_ek01.py", "e2e/test_ek_lineage.py", "e2e/joint_cd/ownership.py",
-    "e2e/parallel_i00/identity.py", "e2e/parallel_a/lifecycle_connected.py",
+    "e2e/parallel_i00/identity.py", "e2e/parallel_a/lifecycle_connected.py", "e2e/parallel_a/prepare.py",
     "e2e/parallel_c/ownership.py", "e2e/parallel_d/ownership.py",
     CI, ".github/workflows/joint-cd-qualification.yml", ".github/workflows/shared-owners.yml",
 }

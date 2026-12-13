@@ -927,9 +927,9 @@ jobs:
       - name: Verify original and candidate gameplay with independent evidence
         if: github.ref == 'refs/heads/work/ek00-first-harvest'
         run: python3 e2e/ek/qualify.py --archive build/ek-j06.zip --candidate build/ek-candidate
-      - name: Run the public EK01 comparison and cumulative W00 gameplay
+      - name: Run the EK01 public comparison, cumulative W00 and blind gameplay review
         if: github.ref == 'refs/heads/work/ek01-learn-procedure'
-        run: python3 e2e/ek/qualify.py --archive build/ek-base.zip --candidate build/ek-candidate --public-ek01
+        run: python3 e2e/ek/qualify.py --archive build/ek-base.zip --candidate build/ek-candidate --ek01
       - uses: actions/upload-artifact@v4
         if: always()
         with:
