@@ -1,0 +1,200 @@
+"""Synthetic reviewer tests. Never call the real population or obtain draw entropy."""
+import copy
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import oracle as o
+import review as r
+
+
+class Selection(unittest.TestCase):
+    @staticmethod
+    def toys(excluded=frozenset()):
+        return r.population(["a", "b"], ["c", "d", "e", "f"], "base", ("red", "blue"), excluded)
+
+    def test_complete_enumeration_and_exclusions(self):
+        toys = self.toys()
+        self.assertEqual(len(set(map(o.canonical, toys))), 192)
+        self.assertEqual(len(set(map(r.ask_id, toys))), 48)
+        for selected in toys:
+            self.assertEqual({selected["source"], selected["reuse"]["source"]}, {"a", "b"})
+            self.assertEqual({s[k][1] for s in (selected, selected["reuse"]) for k in ("left", "right")},
+                             {"c", "d", "e", "f"})
+            self.assertEqual(selected["left"][0], selected["reuse"]["right"][0])
+        omitted = r.ask_id(toys[0])
+        self.assertTrue(all(omitted not in (r.ask_id(i), r.ask_id(i["reuse"])) for i in self.toys({omitted})))
+        with self.assertRaises(o.Violation):
+            self.toys(set(map(r.ask_id, toys)))
+
+    def test_uniform_rejection_and_domain_separation(self):
+        with patch.object(r.hmac, "digest", side_effect=[b"\xff"*32, bytes(32)]) as mock:
+            self.assertEqual(r.pick(["x", "y", "z"], bytes(32), b"synthetic"), "x")
+            self.assertEqual(mock.call_count, 2)
+        options = self.toys()
+        synthetic = o.sha(b"test fixture")
+        a, b = r.choose(options, synthetic, bytes(32), bytes(range(32)))
+        self.assertEqual((a, None), r.choose(options, synthetic, bytes(32)))
+        self.assertTrue({r.ask_id(a), r.ask_id(a["reuse"])}.isdisjoint({r.ask_id(b), r.ask_id(b["reuse"])}))
+
+    def test_prerequisite_error_cannot_draw(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(r.secrets, "token_bytes") as entropy:
+            root = Path(tmp)
+            with patch.object(r, "vault", return_value=root / "private"), patch.object(
+                    r, "software", side_effect=o.Violation("unfrozen")):
+                with self.assertRaisesRegex(o.Violation, "unfrozen"):
+                    r.draw(root)
+                entropy.assert_not_called()
+                with self.assertRaises(FileExistsError):
+                    r.draw(root)
+
+    def test_private_opening_and_tamper_detection_on_toy_universe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sink = io.BytesIO()
+            with patch.object(r, "vault", return_value=root / "private"), patch.object(
+                    r, "software", return_value=({}, {})), patch.object(r, "Capture") as capture, patch.object(
+                    r, "pool", return_value=self.toys()), patch.object(r, "immutable_prefix", return_value={}), patch.object(
+                    r.sys, "stdout") as output, patch.object(
+                    r.secrets, "token_bytes", side_effect=[bytes(32), bytes(range(32))]):
+                capture.return_value.prerequisites.return_value = {}
+                output.buffer = sink
+                r.draw(root)
+                report = {}
+                _, selected = r.open_selection(root, report)
+                self.assertEqual(o.decode(sink.getvalue()), selected)
+                self.assertNotIn(bytes(range(32)).hex().encode(), o.canonical(report))
+                self.assertNotIn("opening", o.read(root / "review/commitment.json"))
+                (root / "review/freeze.json").write_bytes(b"{}\n")
+                with self.assertRaises(o.Violation):
+                    r.open_selection(root, {})
+
+
+class Native(unittest.TestCase):
+    def setUp(self):
+        self.people = {"players": {o.A: "p", o.B: "q"}, "entities": {o.A: "x", o.B: "y"}}
+        self.stores = [[10, 3, -8], [11, 3, -8], [12, 3, -8]]
+
+    def samples(self, product):
+        result = []
+        for index, (boxes, actor) in enumerate(o.phases(self.stores, [o.BOARD, product], 1)):
+            result.append({"gameTick": index, "time": index * 50, "drops": [],
+                           "players": {p: {"slots": [], "survival": True} for p in "pq"},
+                           "actors": [{"uuid": uid, "slots": actor if uid == "x" else [], "alive": True,
+                                       "pos": [11, 3, -8]} for uid in "xy"],
+                           "containerSlots": {**boxes, "unrelated": []}})
+        return copy.deepcopy(result)
+
+    def reconcile(self, samples, product=o.STICK):
+        return o.reconcile(samples, self.people, "x", self.stores, o.phases(self.stores, [o.BOARD, product], 1))
+
+    def test_surplus_and_full_consumption(self):
+        for product, leftover in ((o.STICK, 2), (o.TABLE, 0)):
+            changes = self.reconcile(self.samples(product), product)
+            self.assertEqual(len(changes), 7)
+            self.assertEqual(changes[-1]["stores"][o.key(self.stores[1])], o.stack(o.BOARD, leftover))
+
+    def test_missing_tick_substitution_and_hidden_work(self):
+        for fault in ("ticks", "drop", "other", "opaque", "teleport", "same_outcome", "reserve", "mode"):
+            samples = self.samples(o.STICK)
+            if fault == "ticks":
+                samples.pop(3)
+            if fault == "drop":
+                samples[1]["drops"] = [{"item": o.BOARD}]
+            if fault == "other":
+                samples[2]["actors"][1]["slots"] = o.stack(o.BOARD, 1)
+            if fault == "opaque":
+                samples[3]["containerSlots"][o.key(self.stores[1])][0]["patch"] = "{extra}"
+            if fault == "teleport":
+                samples[6]["actors"][0]["pos"][0] = 200
+            if fault == "same_outcome":
+                samples[3]["containerSlots"] = samples[4]["containerSlots"]
+            if fault == "reserve":
+                samples[-1]["containerSlots"]["unrelated"] = o.stack(o.LOG, 1)
+            if fault == "mode":
+                samples[4]["players"]["p"]["survival"] = False
+            with self.assertRaises(o.Violation, msg=fault):
+                self.reconcile(samples)
+
+    def test_empty_stable_and_repeated_batches(self):
+        states = o.phases(self.stores[:2], [o.BOARD], 2, batches=2)
+        self.assertEqual(states[-1][0][o.key(self.stores[1])], o.stack(o.BOARD, 8))
+        self.assertEqual(len(states), 7)
+        samples = self.samples(o.TABLE)
+        samples.insert(2, copy.deepcopy(samples[1]))
+        for i, row in enumerate(samples):
+            row["gameTick"] = i
+        self.assertEqual(len(self.reconcile(samples, o.TABLE)), 7)
+        with self.assertRaises(o.Violation):
+            self.reconcile([])
+
+    def test_packets_need_real_store_and_frame(self):
+        pos = self.stores[0]
+        chest = {o.key(pos): o.stack(o.BOARD, 4)}
+        slots = [{"item": o.BOARD, "count": 4}] + [{"item": "minecraft:air", "count": 0}] * 62
+        events = [{"kind": "action", "data": {"action": "open", "pos": pos}},
+                  {"kind": "menu-content", "time": 1, "data": {"menu": 2, "slots": slots}},
+                  {"kind": "screenshot", "data": {"name": "test"}},
+                  {"kind": "action", "data": {"action": "close-menu"}}]
+        self.assertEqual(o.menus(events, chest)[o.key(pos)]["packet"], 1)
+        for i in range(len(events)):
+            with self.assertRaises(o.Violation):
+                o.menus(events[:i] + events[i+1:], chest)
+        slots[0]["count"] += 1
+        with self.assertRaises(o.Violation):
+            o.menus(events, chest)
+
+
+class Provenance(unittest.TestCase):
+    def test_aliases_depend_on_pins_and_both_material_roles(self):
+        def digest(value):
+            return o.sha(o.canonical(value))
+        leaves = {o.BOARD: {"sha256": "b"*64}, o.TABLE: {"sha256": "a"*64}}
+        offers = [digest({"choice": "m0", "consumes": o.BOARD, "requires": 4, "produces": o.TABLE, "yield": 1}),
+                  digest({"choice": "m1", "consumes": o.LOG, "requires": 1, "produces": o.BOARD, "yield": 4})]
+        goals = digest([{"product": o.BOARD, "units": 4, "store": "destination"},
+                        {"product": o.TABLE, "units": 1, "store": "other"}])
+        calls = [{"choice": "m1", "from": "source", "to": "destination"},
+                 {"choice": "m0", "from": "destination", "to": "other"}]
+        response = {"methods": offers, "goals": goals, "status": 200, "calls": calls}
+        entry = {"pinned": list(leaves.values())}
+        nodes = [{"op": "call", "kind": "skill", "ref": ref, "args": {"actor": {"param": "actor"},
+                  "source": {"param": call["from"]}, "destination": {"param": call["to"]}, "amount": {"int": made}}}
+                 for ref, call, made in zip(leaves.values(), calls, (4, 1), strict=True)]
+        ir = {"dependencies": list(leaves.values()), "body": nodes + [{"op": "result", "value": {"param": "amount"}}]}
+        self.assertEqual(o.graph(response, entry, ir, leaves, o.TABLE), ["b"*64, "a"*64])
+        for fault in ("order", "goals", "substitution", "missing", "amount", "from"):
+            wire, body = copy.deepcopy(response), copy.deepcopy(ir)
+            if fault == "order":
+                wire["calls"].reverse()
+            if fault == "goals":
+                wire["goals"] = "0"*64
+            if fault == "substitution":
+                wire["methods"].reverse()
+            if fault == "missing":
+                body["dependencies"].pop()
+            if fault == "amount":
+                body["body"][1]["args"]["amount"]["int"] = 4
+            if fault == "from":
+                body["body"][1]["args"]["source"]["param"] = "source"
+            with self.assertRaises(o.Violation, msg=fault):
+                o.graph(wire, entry, body, leaves, o.TABLE)
+
+    def test_corrupt_records_and_incomplete_captures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            world = Path(tmp)
+            path = world / "data/cognitivecraft/jobs/v1/state.jsonl"
+            path.parent.mkdir(parents=True)
+            body = b'{"entry":1}\n'
+            header = o.canonical({"schema": 1, "records": 1, "sha256": o.sha(body)}) + b"\n"
+            path.write_bytes(header + body)
+            self.assertEqual(o.records(world, "jobs"), [{"entry": 1}])
+            path.write_bytes(header + body[:-1])
+            with self.assertRaises(o.Violation):
+                o.records(world, "jobs")
+            with self.assertRaises(o.Violation):
+                list(o.rows(path))
+            with self.assertRaises(o.Violation):
+                o.decode(b'{"id":1,"id":2}')
