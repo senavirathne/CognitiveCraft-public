@@ -18,7 +18,11 @@ REPO = Path(__file__).resolve().parents[3]
 EK00 = "eb649bd4c0517c102ba7ac74c5dcedce67d5474a"
 TREE = "bbef46e9e098dc78058901bb0d9001127f426722"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
-EXCLUDED = frozenset()
+# Run 49274878266 exposed both asks of its drawn case.
+EXCLUDED = frozenset({
+    "4392323ee6321dfa91addc1caf9293d899388580c63668dd087aaa3910575733",
+    "b2a1f7350f7b77df5d1bf0517a9d0fde6c008ce79f33499e7898811e176dfaad",
+})
 LABELS = ("foreign", "learn", "incompatible", "replay", "shortage")
 
 
@@ -236,6 +240,12 @@ def open_selection(root, report, audit=False):
     return frozen, chosen
 
 
+def runner_passed(results):
+    """The runner lists every family and marks those outside the selected profile as unexecuted."""
+    ran = [x for x in results if (x["status"], x.get("reason")) != ("NOT_EXECUTED", "Outside selected profile")]
+    return [(x["id"], x["status"]) for x in ran] == [("W01-BLIND", "PASS")]
+
+
 def verify(root, audit=False):
     public = root / "review"
     evidence, report = {}, {}
@@ -252,8 +262,7 @@ def verify(root, audit=False):
         need(frozen["at"] <= report["at"] < capture.spans[1][0] * 1_000_000, "late selection")
         capture.check(lock, frozen, chosen, evidence)
         need(all(k in evidence for k in LABELS), "incomplete witnesses")
-        need(all(r["status"] == "PASS" for r in read(root / "results.json")["results"]),
-             "runner reported a failed case")
+        need(runner_passed(read(root / "results.json")["results"]), "runner reported a failed case")
         ok = True
     except Exception as exc:
         report["error"] = str(exc) if isinstance(exc, Violation) else type(exc).__name__

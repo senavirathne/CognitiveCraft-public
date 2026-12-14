@@ -161,6 +161,18 @@ class Native(unittest.TestCase):
             o.menus(events, chest)
 
 
+class Verdict(unittest.TestCase):
+    def test_only_the_drawn_case_decides(self):
+        drawn = {"id": "W01-BLIND", "status": "PASS"}
+        outside = {"id": "E2E-CONN-001", "status": "NOT_EXECUTED", "reason": "Outside selected profile"}
+        self.assertTrue(r.runner_passed([drawn, outside]))
+        for results in ([], [outside], [{**drawn, "status": "FAIL"}], [drawn, drawn],
+                        [{**drawn, "status": "NOT_EXECUTED", "reason": "Not reached after earlier failure"}],
+                        [drawn, {**outside, "status": "FAIL"}],
+                        [drawn, {**outside, "reason": "Not reached after earlier failure"}]):
+            self.assertFalse(r.runner_passed(results), msg=results)
+
+
 class Provenance(unittest.TestCase):
     def test_aliases_depend_on_pins_and_both_material_roles(self):
         def digest(value):
