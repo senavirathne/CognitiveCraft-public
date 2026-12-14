@@ -38,7 +38,7 @@ EK01 = {
     "e2e/test_ek01.py", "e2e/test_ek_lineage.py", "e2e/joint_cd/ownership.py",
     "e2e/parallel_i00/identity.py", "e2e/parallel_a/lifecycle_connected.py", "e2e/parallel_a/prepare.py",
     "e2e/parallel_c/ownership.py", "e2e/parallel_d/ownership.py",
-    "e2e/parallel_d/client_runner.py", "e2e/parallel_d/test_client_launch.py",
+    "e2e/parallel_d/client_runner.py", "e2e/parallel_d/test_client_launch.py", "e2e/parallel_d/case-registry.json",
     CI, ".github/workflows/joint-cd-qualification.yml", ".github/workflows/shared-owners.yml",
 }
 

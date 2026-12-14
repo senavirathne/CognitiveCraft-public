@@ -1,10 +1,25 @@
 """Branch and artifact regressions independent of the blind gameplay population."""
+import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
 from ek import lineage
 from ek.qualify import profiles
+
+D = Path(__file__).resolve().parent / "parallel_d"
+DISCOVER = """import json, unittest
+def ids(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from ids(test)
+        else:
+            yield test.id()
+print(json.dumps(list(ids(unittest.defaultTestLoader.discover(".", pattern="test_*.py")))))
+"""
 
 
 class Ownership(unittest.TestCase):
@@ -43,6 +58,14 @@ class Ownership(unittest.TestCase):
             with patch.object(lineage, "git", side_effect=["a", lineage.EK00, " M e2e/suite.py"]):
                 with self.assertRaisesRegex(ValueError, "Dirty"):
                     lineage.event()
+
+    def test_every_inherited_d_case_is_registered(self):
+        # The D runner refuses an unregistered case before it records ACL evidence.
+        found = json.loads(subprocess.check_output([sys.executable, "-c", DISCOVER], cwd=D, text=True))
+        registry = json.loads((D / "case-registry.json").read_text())
+        known = {case for spec in registry.values() for case in spec["python_cases"]}
+        self.assertEqual(len(found), len(set(found)))
+        self.assertEqual(set(found) - known, set())
 
     def test_predecessor_runs_the_public_example_first_and_w00_is_cumulative(self):
         self.assertEqual([("ek01-public-base", "public")], profiles(True, "ek00"))
