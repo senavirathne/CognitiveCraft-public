@@ -9,6 +9,20 @@ WORLD='d0500000-0000-4000-8000-000000000001';PLAYERS=('PlayerD_A','PlayerD_B');P
 def lines(path):
     if not path.exists():return []
     data=path.read_text();return [json.loads(s)for s in data.splitlines()if s]if data.endswith('\n')else [json.loads(s)for s in data.rsplit('\n',1)[0].splitlines()if s]
+
+def server_ready(root):
+    """Require an observation from the current dedicated server and a completed startup."""
+    server = root / "server"
+    try:
+        process = read(server / "process.json")
+        snapshot = read(server / "snapshot.json")
+        log = (server / "stdout.log").read_text()
+    except (FileNotFoundError, json.JSONDecodeError):
+        return False
+    return (snapshot["pid"] == process["pid"] and snapshot["time"] >= process["start"] * 1000
+            and "Done (" in log)
+
+
 class DStorageObservationClient:
     def __init__(self,root,env):self.root=root;self.env=env;self.requests=0;self.frames=[];self.screenshots=[];self.deadline=time.monotonic()+registry("D05")["adapter_limits"]["client_total_timeout_seconds"]
     def compose(self,*args,check=True):return subprocess.run(['docker','compose','-f',str(HERE/'compose.yml'),*args],env=self.env,capture_output=True,text=True,check=check,timeout=120)
@@ -117,7 +131,13 @@ def run(root,stage="D05"):
     if stage=='D10':plan.update(scenario_sha256=sha(HERE/'scenarios.json'),case_ids=[r['id']for r in read(HERE/'scenarios.json')['cases']])
     write(root/'identity.json',plan)
     try:
-        result=h.compose('config');(root/'resolved-compose.yml').write_text(result.stdout);h.compose('up','-d','minecraft','client-a','client-b');(root/'containers.jsonl').write_text(h.compose('ps','-a','--format','json').stdout);h.run();plan['phase']='COLLECTED_RAW'
+        result = h.compose('config')
+        (root/'resolved-compose.yml').write_text(result.stdout)
+        h.compose('up', '-d', 'minecraft', 'client-a', 'client-b')
+        (root/'containers.jsonl').write_text(h.compose('ps', '-a', '--format', 'json').stdout)
+        h.wait(lambda: server_ready(root), 'Dedicated server readiness before native client connection', 100)
+        h.run()
+        plan['phase'] = 'COLLECTED_RAW'
     finally:
         result=h.compose('logs','--no-color',check=False);(root/'compose.log').write_text(result.stdout+result.stderr);h.compose('down','--remove-orphans',check=False)
         props=root/'server/game/server.properties'

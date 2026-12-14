@@ -476,10 +476,10 @@ public final class SurvivalGateway implements GatewayPort {
     @Override public ActionHandle start(ValidatedRequest request, RunCorrelation correlation,
                                         PrimitiveRequirement primitive, Map<String, Value> arguments,
                                         Budgets.Ledger usage) {
-        return start(request, correlation, primitive, arguments, usage, null);
+        return startWithHandoff(request, correlation, primitive, arguments, usage, null);
     }
-    ActionHandle start(ValidatedRequest request, RunCorrelation correlation, PrimitiveRequirement primitive,
-                       Map<String, Value> arguments, Budgets.Ledger usage, Procedure.Handoff handoff) {
+    ActionHandle startWithHandoff(ValidatedRequest request, RunCorrelation correlation, PrimitiveRequirement primitive,
+                                  Map<String, Value> arguments, Budgets.Ledger usage, Procedure.Handoff handoff) {
         thread();
         Objects.requireNonNull(request); Objects.requireNonNull(correlation);
         Objects.requireNonNull(arguments); Objects.requireNonNull(usage);

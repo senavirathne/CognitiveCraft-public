@@ -298,8 +298,13 @@ public final class LeasedGateway implements Procedure.Gateway {
                     return fail(action,Reason.RESOURCE_MISSING);
             }
         }
-        if(action.nativeHandle==null)
-            action.nativeHandle=delegate.start(run.request,run.correlation,action.primitive,action.arguments,action.usage,action.handoff);
+        if (action.nativeHandle == null) {
+            // Keep ordinary primitives on the start method observed by the native owner suites.
+            action.nativeHandle = action.handoff == null
+                    ? delegate.start(run.request, run.correlation, action.primitive, action.arguments, action.usage)
+                    : delegate.startWithHandoff(run.request, run.correlation, action.primitive, action.arguments,
+                            action.usage, action.handoff);
+        }
         ActionReceipt answer=delegate.poll(action.nativeHandle);
         action.accounted=ticks.getAsLong();
         action.current=map(answer,handle,answer.terminal(),answer.reason());

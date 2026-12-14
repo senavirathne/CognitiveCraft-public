@@ -2,6 +2,28 @@
 import unittest,tempfile,json,shutil,hashlib
 from pathlib import Path
 from client_launch import prepare_args
+from client_runner import server_ready
+
+
+class ServerReadinessTest(unittest.TestCase):
+    def test_only_current_ready_server_allows_the_clients_to_connect(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            server = root / "server"
+            server.mkdir()
+            self.assertFalse(server_ready(root))
+            (server / "process.json").write_text(json.dumps({"pid": 8, "start": 100}))
+            (server / "snapshot.json").write_text(json.dumps({"pid": 8, "time": 101000}))
+            (server / "stdout.log").write_text("Starting Minecraft server on 127.0.0.1:25661\n")
+            self.assertFalse(server_ready(root))
+            (server / "stdout.log").write_text('Done (1.314s)! For help, type "help"\n')
+            for snapshot in ({"pid": 7, "time": 101000}, {"pid": 8, "time": 95000}):
+                (server / "snapshot.json").write_text(json.dumps(snapshot))
+                self.assertFalse(server_ready(root))
+            (server / "snapshot.json").write_text(json.dumps({"pid": 8, "time": 101000}))
+            self.assertTrue(server_ready(root))
+
+
 class ClientLaunchTest(unittest.TestCase):
     def test_mounted_box_overlay_preserves_mailbox_and_bounded_native_observation(self):
         with tempfile.TemporaryDirectory()as d:
