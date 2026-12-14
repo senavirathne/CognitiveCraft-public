@@ -156,11 +156,21 @@ def saved(world, expected, people):
 
 
 def records(world, name):
-    header, _, body = (world / f"data/cognitivecraft/{name}/v1/state.jsonl").read_bytes().partition(b"\n")
+    header, separator, body = (world / f"data/cognitivecraft/{name}/v1/state.jsonl").read_bytes().partition(b"\n")
     meta = decode(header)
     values = [decode(line) for line in body.splitlines()]
-    need(meta["schema"] == 1 and len(values) == meta["records"] and sha(body) == meta["sha256"],
-         "invalid saved participant log")
+    need(separator and (not body or body.endswith(b"\n")) and type(meta["records"]) is int
+         and len(values) == meta["records"] and sha(body) == meta["sha256"], "invalid saved participant log")
+    # EK00's job journal uses schema 2 for resource work. The independent
+    # knowledge-access log and older jobs have different envelopes.
+    schema = meta["schema"]
+    need(type(schema) is int and schema in {"jobs": (1, 2), "knowledge-access": (1,)}[name],
+         "unexpected participant schema")
+    if name == "jobs":
+        need(all(r.get("kind") == "job" and type(r.get("schema")) is int and 1 <= r["schema"] <= schema
+                 and (r["schema"] == 2 or not any("resourceReceipts" in a for a in r.get("attempts", ())))
+                 for r in values) and max((r["schema"] for r in values), default=1) == schema,
+             "job and journal schema mismatch")
     return values
 
 
@@ -372,6 +382,24 @@ def graph(transmission, entry, ir, leaves, product):
     return [leaves[i]["sha256"] for i in order]
 
 
+# Accepted EK00 inventory-grid production limits. A resolved execution
+# reserves a narrower share of the original root with the same deadline.
+RESEARCH_MAXIMA = {"ATTEMPTED_EFFECTS": 300, "CALLS": 512, "CANDIDATES": 2, "COMMITTED_EFFECTS": 300,
+                   "ELAPSED_TICKS": 2400, "INPUT_BYTES": 40000, "INSTRUCTIONS": 10000, "OBSERVATIONS": 10000,
+                   "OUTPUT_BYTES": 20000, "REPAIRS": 1, "TRAVEL_BLOCKS": 256, "TRIALS": 1}
+EXECUTION_MAXIMA = {"ATTEMPTED_EFFECTS": 64, "CALLS": 256, "COMMITTED_EFFECTS": 64,
+                    "ELAPSED_TICKS": 1800, "INSTRUCTIONS": 4096, "OBSERVATIONS": 4096, "TRAVEL_BLOCKS": 128}
+
+
+def check_allowance(job, attempt, acquired):
+    usage, cap, reserved = job["usage"], job["allowance"], attempt["allowance"]
+    need(cap["maxima"] == RESEARCH_MAXIMA and reserved["deadline"] == cap["deadline"]
+         and reserved["maxima"] == (RESEARCH_MAXIMA if acquired else EXECUTION_MAXIMA)
+         and usage == attempt["usage"] and usage.get("TRIALS", 0) == int(acquired)
+         and all(type(v) is int and k in reserved["maxima"] and 0 <= v <= reserved["maxima"][k] <= cap["maxima"][k]
+                 for k, v in usage.items()), "renewed budget or wrong trial")
+
+
 def job_proof(world, record, person, identities, entry, pins, quantity, acquired):
     """Bind an original player submission to exactly one saved attempt and settlement."""
     run, view = record["run"], record["view"]
@@ -380,7 +408,7 @@ def job_proof(world, record, person, identities, entry, pins, quantity, acquired
     execution = one(attempt["executions"])
     ref = entry["ref"]
     actor, principal = identities["entities"][person], identities["players"][person]
-    need(job["state"] == "SUCCEEDED" and not job["children"] and not job["dependencies"]
+    need(job["schema"] == 2 and job["state"] == "SUCCEEDED" and not job["children"] and not job["dependencies"]
          and job["request"]["principal"] == principal and job["request"] == attempt["request"]
          and attempt["worker"]["entity"] == actor and attempt["worker"]["citizen"] == identities["citizens"][person]
          and job["generation"] == attempt["generation"] and run == attempt["id"]
@@ -388,9 +416,7 @@ def job_proof(world, record, person, identities, entry, pins, quantity, acquired
          and execution["artifact"] == ref and len(execution["pinned"]) == len(pins)
          and all(pin in execution["pinned"] for pin in pins), "missing or repeated root credit")
     usage, cap = job["usage"], job["allowance"]
-    need(attempt["allowance"] == cap and usage == attempt["usage"]
-         and all(0 <= v <= cap["maxima"][k] for k, v in usage.items())
-         and usage.get("TRIALS", 0) == int(acquired), "renewed budget or wrong trial")
+    check_allowance(job, attempt, acquired)
     need(view["routing"]["status"] == ("MISSING_IMPLEMENTATION" if acquired else "RESOLVED")
          and view["marker"]["outcome"] == ("ADMITTED" if acquired else "SUCCEEDED")
          and view["marker"]["artifactSha256"] == ref["sha256"]
@@ -406,7 +432,7 @@ def job_proof(world, record, person, identities, entry, pins, quantity, acquired
              and entry["origins"][0]["owner"]["principal"] == principal
              and 1 <= usage["CANDIDATES"] <= 2 and usage["OUTPUT_BYTES"] > 0, "no original trial or grant")
     return {"job": job["id"], "generation": job["generation"], "submission": run, "run": execution["run"],
-            "credited": quantity, "usage": usage, "allowance": cap}, attempt
+            "credited": quantity, "usage": usage, "allowance": cap, "reserved": attempt["allowance"]}, attempt
 
 
 def gateway(text, proof, attempt, changes, pins, product):

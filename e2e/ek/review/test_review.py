@@ -50,6 +50,20 @@ class Selection(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     r.draw(root)
 
+    def test_invalid_acquired_journal_stops_before_population_or_entropy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(r, "vault", return_value=root / "private"), patch.object(
+                    r, "software", return_value=({}, {})), patch.object(r, "Capture") as capture, patch.object(
+                    r, "pool") as population, patch.object(r.secrets, "token_bytes") as entropy:
+                capture.return_value.prerequisites.side_effect = o.Violation("invalid saved participant log")
+                with self.assertRaisesRegex(o.Violation, "participant log"):
+                    r.draw(root)
+                population.assert_not_called()
+                entropy.assert_not_called()
+                self.assertEqual(list((root / "review").iterdir()), [])
+                self.assertEqual(list((root / "private").iterdir()), [])
+
     def test_private_opening_and_tamper_detection_on_toy_universe(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -187,10 +201,10 @@ class Provenance(unittest.TestCase):
             world = Path(tmp)
             path = world / "data/cognitivecraft/jobs/v1/state.jsonl"
             path.parent.mkdir(parents=True)
-            body = b'{"entry":1}\n'
+            body = b'{"kind":"job","schema":1}\n'
             header = o.canonical({"schema": 1, "records": 1, "sha256": o.sha(body)}) + b"\n"
             path.write_bytes(header + body)
-            self.assertEqual(o.records(world, "jobs"), [{"entry": 1}])
+            self.assertEqual(o.records(world, "jobs"), [{"kind": "job", "schema": 1}])
             path.write_bytes(header + body[:-1])
             with self.assertRaises(o.Violation):
                 o.records(world, "jobs")
@@ -198,3 +212,53 @@ class Provenance(unittest.TestCase):
                 list(o.rows(path))
             with self.assertRaises(o.Violation):
                 o.decode(b'{"id":1,"id":2}')
+
+    def test_resource_journal_and_access_envelopes_are_distinct(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            world = Path(tmp)
+
+            def check(name, version, rows, count=None, checksum=None):
+                path = world / "data/cognitivecraft" / name / "v1/state.jsonl"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                body = b"".join(o.canonical(row) + b"\n" for row in rows)
+                header = {"schema": version, "records": len(rows) if count is None else count,
+                          "sha256": checksum or o.sha(body)}
+                path.write_bytes(o.canonical(header) + b"\n" + body)
+                return o.records(world, name)
+
+            old = {"kind": "job", "schema": 1}
+            resource = {"kind": "job", "schema": 2, "attempts": [{"resourceReceipts": []}]}
+            grant = {"kind": "grant"}
+            for rows in ([resource], [old, resource]):
+                self.assertEqual(check("jobs", 2, rows), rows)
+            self.assertEqual(check("knowledge-access", 1, [grant]), [grant])
+            for case in (("jobs", 1, [resource]), ("jobs", 2, [old]), ("jobs", 2, [grant]),
+                         ("jobs", 1, [dict(resource, schema=1)]), ("jobs", 3, [resource]),
+                         ("jobs", 2, [resource], 2), ("jobs", 2, [resource], 1, "0"*64),
+                         ("knowledge-access", 2, [grant])):
+                with self.assertRaises(o.Violation, msg=case):
+                    check(*case)
+
+    def test_resolved_attempt_inherits_deadline_and_stricter_execution_limits(self):
+        root = {"allowance": {"deadline": 100, "maxima": o.RESEARCH_MAXIMA},
+                "usage": {"ELAPSED_TICKS": 1800, "COMMITTED_EFFECTS": 64}}
+        known = {"allowance": {"deadline": 100, "maxima": o.EXECUTION_MAXIMA}, "usage": root["usage"]}
+        o.check_allowance(root, known, False)
+        acquired = dict(root, usage={"TRIALS": 1, "COMMITTED_EFFECTS": 18})
+        o.check_allowance(acquired, acquired, True)
+        for fault in ("deadline", "widen", "root", "ticks", "effects", "usage", "call", "generation"):
+            job, attempt = copy.deepcopy(root), copy.deepcopy(known)
+            if fault == "deadline":
+                attempt["allowance"]["deadline"] += 1
+            if fault == "widen":
+                attempt["allowance"] = job["allowance"]
+            if fault == "root":
+                job["allowance"]["maxima"]["ELAPSED_TICKS"] += 1
+            if fault == "usage":
+                attempt["usage"]["COMMITTED_EFFECTS"] -= 1
+            if fault in ("ticks", "effects", "call", "generation"):
+                key = {"ticks": "ELAPSED_TICKS", "effects": "COMMITTED_EFFECTS",
+                       "call": "CALLS", "generation": "CANDIDATES"}[fault]
+                job["usage"][key] = attempt["usage"][key] = o.EXECUTION_MAXIMA.get(key, 0) + 1
+            with self.assertRaises(o.Violation, msg=fault):
+                o.check_allowance(job, attempt, False)
