@@ -18,9 +18,11 @@ REPO = Path(__file__).resolve().parents[3]
 EK00 = "eb649bd4c0517c102ba7ac74c5dcedce67d5474a"
 TREE = "bbef46e9e098dc78058901bb0d9001127f426722"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
-# Run 49274878266 exposed both asks of its drawn case.
+# Runs 49274878266 and 49315594390 exposed both asks of their drawn cases.
 EXCLUDED = frozenset({
+    "1b3537a2164100febec812d937594ec2f25b150f204d63cfa058b2c13b04390d",
     "4392323ee6321dfa91addc1caf9293d899388580c63668dd087aaa3910575733",
+    "86ef089710346a10f713f305352f069bf3163f4fde29f0ea74f0ed49dfae2b7b",
     "b2a1f7350f7b77df5d1bf0517a9d0fde6c008ce79f33499e7898811e176dfaad",
 })
 LABELS = ("foreign", "learn", "incompatible", "replay", "shortage")
