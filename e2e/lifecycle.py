@@ -1,6 +1,47 @@
 """GP-E2E-029. Real clients, ordinary chunk lifecycle/death, partial effects and restart."""
 from __future__ import annotations
 
+import json
+
+
+def wait_for_reload(h, player, identifier, before, unloaded):
+    """Require a native unload for every generation crossed during the return trip."""
+    from suite import require
+    generation = before["lifecycle"]["generation"]
+    require(unloaded["lifecycle"]["generation"] == generation, "Unexpected pre-return generation")
+    last_tick = unloaded["lifecycle"]["tick"]
+    # Chunk tracking can cycle again while the two player tickets arrive. Read every
+    # published sample, including those written while the teleport commands ran.
+    with (h.root / "server/observations.jsonl").open("rb") as stream:
+        def observe():
+            nonlocal generation, last_tick
+            while True:
+                offset = stream.tell()
+                line = stream.readline()
+                if not line.endswith(b"\n"):
+                    stream.seek(offset)
+                    return None
+                sample = json.loads(line)
+                if sample["gameTick"] <= last_tick:
+                    continue
+                citizen = sample["knownPlayers"].get(player, {}).get("lifecycle", {}).get(identifier)
+                if not citizen:
+                    continue
+                marker = citizen["lifecycle"]
+                if marker["tick"] <= last_tick:
+                    continue
+                require(all(citizen[key] == before[key] for key in ("actor", "owner", "displayName")),
+                        "Unload/reload changed identity, name or scope")
+                if marker["event"] == "UNLOAD" and marker["source"] == "CHUNK_UNLOAD":
+                    require(marker["generation"] == generation + 1, "Unwitnessed generation before unload")
+                    generation = marker["generation"]
+                    last_tick = marker["tick"]
+                elif marker["event"] == "LOAD" and citizen["availability"] == "LOADED":
+                    require(marker["generation"] == generation + 1, "Reload skipped an unwitnessed generation")
+                    return citizen
+
+        return h.wait(observe, "Same serialized native entity returned", 70)
+
 
 def scenario(h):
     from suite import ARENA, DENIED_PATTERN, require, reconnect_players
@@ -27,16 +68,10 @@ def scenario(h):
     require(unloaded["lifecycle"]["event"] == "UNLOAD", "Chunk absence inferred death")
     for player, pos in (("PlayerA", "2.5 201 5.5"), ("PlayerB", "15.5 201 5.5")):
         h.command(player, "/tp " + pos, "Teleported")
-    reloaded = h.wait(lambda: (c if (c := citizen("PlayerA", a)) and c["availability"] == "LOADED"
-                              and c["lifecycle"]["event"] == "LOAD"
-                              and c["lifecycle"]["generation"] == before["lifecycle"]["generation"] + 1 else None),
-                      "Same serialized native entity returned", 70)
+    reloaded = wait_for_reload(h, "PlayerA", a, before, unloaded)
+    h.event("citizen-reloaded", {"before": before, "unloaded": unloaded, "after": reloaded})
     h.wait(lambda: (c if (c := citizen("PlayerB", b)) and c["availability"] == "LOADED"
                     and c["lifecycle"]["event"] == "LOAD" else None), "Independent citizen verified after reload")
-    require(reloaded["actor"] == before["actor"] and reloaded["owner"] == before["owner"]
-            and reloaded["displayName"] == before["displayName"]
-            and reloaded["lifecycle"]["generation"] == before["lifecycle"]["generation"] + 1,
-            "Unload/reload changed identity, name, scope or generation")
     h.screenshot("PlayerA", "same-citizen-after-chunk-reload", chat=True)
 
     # Independent supplied field for B, prepared before either task under test.
