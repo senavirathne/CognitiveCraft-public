@@ -1,7 +1,7 @@
 # W01 independent review
 
-This plan applies to synthetic two-player survival play on the accepted EK00 baseline
-`eb649bd4c0517c102ba7ac74c5dcedce67d5474a`, tree `bbef46e9e098dc78058901bb0d9001127f426722`.
+This plan applies to synthetic two-player survival play on the accepted EK01 baseline
+`338775a230385e73016d4682a35843dfcb44b79f`, tree `57f9e10300e90a3e71b39e5d5922eff36b6267b5`.
 The reviewer owns the plan, draw, and read-only evidence checks. The runner owns player
 input, process control, and capture. It may neither supply entropy nor nominate a case.
 
@@ -78,3 +78,24 @@ The oracle result is only the W01 evidence gate. Other inherited suites remain r
 Run `python3 -m unittest discover -s e2e/ek/review` for synthetic checks. The grouped
 runner invokes `review.py draw ROOT` once after acquisition and `review.py verify ROOT`
 after play. The read-only `audit` operation rechecks an opened selection and its evidence.
+
+## W02 · Named use after reconnect
+
+Only the W01 reviewer's verified stopped admission qualifies. Before drawing, freeze
+the source, instrument and release manifest, the W01 result, the occupied source,
+two unused destinations and the exact method and child hashes. Reject a world
+without the acquiring citizen's private procedure and an independently shared
+plank method. For the two available destinations either assignment is feasible
+under W01's reach and empty-slot checks. Sample uniformly from their permutations,
+two forms of the generic request and similar alphabetic name pairs drawn from the
+committed population. The visible method identifier derives from the selected W01
+products and admitted digest. Seal a distinct reserve. Never replace failures.
+
+Compare independent fresh server and two-client boots of the same unspent save.
+Use chat, renamed typed completion, and shared execution followed by revocation.
+Require ordinary survival accounts, private suggestion transactions and feedback,
+the expected submission, unchanged prior grants, exact saved principal, actor,
+job, method, and per-tick slot transfers with before/after menu screenshots.
+The two procedures also require six native writer records each. Check both
+foreign identifiers, a near namesake and stale names. Any hidden suggestion,
+extra attempt, new grant or outbound inference attempt fails review.

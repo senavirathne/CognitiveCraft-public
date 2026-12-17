@@ -526,14 +526,15 @@ def traffic(directory, lane, count):
 
 
 class Capture:
-    def __init__(self, root):
+    def __init__(self, root, *, admission=None):
+        admission = root if admission is None else admission
         self.root = root
-        self.directory = root / CASES
-        self.identity = read(root / "review-input.json")
+        self.directory = admission / CASES
+        self.identity = read(admission / "review-input.json")
         self.log = list(rows(root / "supervisor.jsonl"))
         self.clients = {p: list(rows(root / f"clients/{p}/events.jsonl")) for p in (A, B)}
         self.wire = list(rows(self.directory / "calls.jsonl"))
-        self.eligible = root / "stopped/eligible"
+        self.eligible = admission / "stopped/eligible"
         self.catalog = catalog(self.eligible)
         self.leaves = {item: self.catalog[r[3]][0]["ref"] for item, r in RECIPES.items()}
         self.spans = []

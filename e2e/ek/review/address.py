@@ -1,0 +1,187 @@
+"""Post-admission selection and independent two-client W02 reconciliation."""
+from pathlib import Path
+import itertools
+import secrets
+import sys
+import time
+
+from oracle import (A, B, BOARD, RECIPES, Capture, action, after, canonical, catalog, eligible_stock,
+                    gateway, job_proof, key, menus, need, one, phases, read, reconcile, records,
+                    resolve, saved, sha, traffic)
+from review import digest, pick, retain, seal, software, vault
+
+LANES = ("chat", "typed", "shared")
+CASES = "cases/W02-ADDRESS"
+
+
+def population(ends):
+    return [dict(neighbor=other, rename=name, wording=verb, relay=pos)
+            for (other, name), verb, pos in itertools.product(
+                (("Adah", "Adan"), ("Ava", "Avi"), ("Aida", "Alda"), ("Adea", "Adia")),
+                ("use", "please use"), ends)]
+
+
+def freeze(folder, audit=False):
+    blind = folder/"blind"
+    w01 = read(blind/"review/result.json")
+    need(w01["pass"] is True, "unverified admission")
+    if not audit:
+        _, sw = software(blind)
+        need(sw == read(blind/"review/freeze.json")["software"], "W01 installation changed")
+    request = w01["selected"]
+    world = blind/"stopped/blind"
+    methods = catalog(world)
+    parent, = [entry["ref"] for cap,(entry, _) in methods.items() if cap.startswith("cognitivecraft:procedure/")]
+    plank = methods[RECIPES[BOARD][3]][0]["ref"]
+    access = records(world, "knowledge-access")
+    legacy = {r["value"]["sha256"] for r in access if r["kind"] == "legacy-method"}
+    grant = one(r["value"] for r in access if r["kind"] == "grant" and r["value"]["method"]["sha256"] == parent["sha256"])
+    people = read(blind/"review-input.json")
+    need(grant["learner"]["actor"]["entityId"] == people["entities"][A] and parent["sha256"] not in legacy
+         and plank["sha256"] in legacy, "wrong sharing policy")
+    initial = after(eligible_stock(), request)
+    saved(world, initial, people["entities"])
+    product, (source, *ends) = resolve(request["reuse"])
+    need(initial[key(source)] == eligible_stock()[key(source)] and all(not initial[key(p)] for p in ends),
+         "ineligible bindings")
+    pool = population(ends)
+    return {"manifest":digest(folder.parent/"freeze.json"), "w01":digest(blind/"review/result.json"),
+            "parent":parent, "plank":plank, "product":product, "stock":initial, "source":source,
+            "ends":ends, "pool":sha(canonical(pool)), "access":sha(canonical(access))}, pool
+
+
+def draw(folder):
+    frozen, pool = freeze(folder)
+    retain(folder/"address-freeze.json", {"at":time.time_ns(), "inputs":frozen})
+    stamp = digest(folder/"address-freeze.json")
+    secret, spare = secrets.token_bytes(32), secrets.token_bytes(32)
+    case = pick(pool, secret, b"W02"+bytes.fromhex(stamp))
+    reserve = pick([r for r in pool if r != case], spare, b"reserve"+bytes.fromhex(stamp))
+    private = vault(folder/"address")
+    private.mkdir(mode=0o700)
+    retain(private/"reserve.json", {"case":reserve, "opening":spare.hex()})
+    retain(folder/"address-selection.json", {"freeze":stamp, "at":time.time_ns(), "selected":case,
+           "opening":secret.hex(), "id":sha(canonical([frozen,case])), "reserve":seal(reserve,spare,stamp)})
+
+
+def wire(events, name):
+    text = f"aivillage kernel learned {name} "
+    transactions = [e["data"]["transaction"] for e in events if e["kind"] == "suggestion-request"
+                    and e["data"]["text"].lstrip("/") == text]
+    need(transactions and len(transactions) == len(set(transactions)), "missing or repeated completion")
+    return [one(e["data"]["values"] for e in events if e["kind"] == "suggestion-response"
+                and e["data"]["transaction"] == tx) for tx in transactions]
+
+
+def feedback(events):
+    return [e["data"]["text"] for e in events if e["kind"] == "feedback"]
+
+
+def check(folder, report, audit):
+    frozen, pool = freeze(folder, audit)
+    selected = read(folder/"address-selection.json")
+    stamp = digest(folder/"address-freeze.json")
+    prior = read(folder/"address-freeze.json")
+    case = pick(pool, bytes.fromhex(selected["opening"]), b"W02"+bytes.fromhex(stamp))
+    need(frozen == prior["inputs"] and stamp == selected["freeze"] and prior["at"] <= selected["at"]
+         and case == selected["selected"] and selected["id"] == sha(canonical([frozen,case])), "selection changed")
+    root, blind = folder/"address", folder/"blind"
+    if not audit:
+        spare = read(vault(root)/"reserve.json")
+        need(spare["case"] in pool and spare["case"] != case and
+             seal(spare["case"], bytes.fromhex(spare["opening"]), stamp) == selected["reserve"], "reserve changed")
+    capture = Capture(root, admission=blind)
+    lock = read(folder.parent/"freeze.json")
+    capture.check_runtime(lock, 3)
+    need(selected["at"] < capture.spans[0][0]*1000000 and read(root/"metadata.json")["sourceCommit"] == lock["source"],
+         "wrong source or late draw")
+    people = capture.identity
+    source, relay, product = frozen["source"], case["relay"], frozen["product"]
+    target = one(p for p in frozen["ends"] if p != relay)
+    parent, plank = frozen["parent"], frozen["plank"]
+    methods = catalog(blind/"stopped/blind")
+    private = "oak_planks-"+product.split(":")[1]+"-"+parent["sha256"][:12]
+    shared = "oak_planks-"+plank["sha256"][:12]
+    initial = records(blind/"stopped/blind", "knowledge-access")
+    neighbor = case["neighbor"]
+    writer = (root/"server/stdout.log").read_text(errors="replace")
+    need(writer.count("PROCEDURE_EFFECT run=") == 12, "extra or missing effects")
+    for index, lane in enumerate(LANES):
+        who = B if lane == "shared" else A
+        world = root/"stopped"/lane
+        owner, stranger = capture.client(index, A), capture.client(index, B)
+        name = case["rename"] if lane == "typed" else "Ada"
+        values = wire(owner, name)
+        need(all(private in v and shared in v for v in values)
+             and any(private in t and shared in t for t in feedback(owner) if "Learned work" in t), "owner discovery")
+        seen = wire(stranger, neighbor)
+        replies = [t for t in feedback(stranger) if "Learned work" in t]
+        need(shared in seen[0] and shared in replies[0] and all(private not in v for v in seen)
+             and not any(parent["sha256"][:12] in t for t in feedback(stranger)), "foreign disclosure")
+        if lane == "typed":
+            need(wire(owner, "Ada")[0] and not wire(owner, "Ada")[-1] and
+                 any("Citizen unavailable" in t for t in feedback(owner)), "old name still usable")
+        if lane == "shared":
+            need(shared not in seen[-1] and shared not in replies[-1] and
+                 any("personal-learning=APPLIED" in t for t in feedback(stranger)), "revocation failed")
+        for foreign in (name, people["citizens"][A]):
+            need(not any(wire(stranger, foreign)), "foreign completion")
+        need(sum("Choose one available citizen" in t for t in feedback(stranger)) >= 2 and
+             sum("Citizen unavailable" in t for t in feedback(stranger)) >= 2 and
+             sum("Choose an available method" in t for t in feedback(stranger)) >= (4 if who == B else 2),
+             "missing private or revoked denials")
+        ref = parent if who == A else plank
+        entry = methods[ref["capability"]][0]
+        products = [BOARD, product] if who == A else [BOARD]
+        stores = [source, relay, target] if who == A else [source, relay]
+        record = read(root/CASES/(lane+".json"))
+        proof, attempt = job_proof(world, record, who, people, entry, [ref,*entry["pinned"]],
+                                   2 if who == A else 4, False)
+        client = capture.client(index, who)
+        command = {"chat":f"chat {name} {case['wording']} {private}", "typed":f"learned {name} {private}",
+                   "shared":f"learned {neighbor} {shared}"}[lane]
+        text = " ".join(map(str, ["/aivillage kernel",command,"from",*source,"to",*relay,
+                                  *(["and",*target] if who == A else [])]))
+        requests = [e for e in client if action(e, "command") and e["data"]["text"] == text]
+        need(len(requests) == (2 if who == B else 1) and text == record["text"]
+             and any("run="+record["run"] in t and "accepted=true" in t for t in feedback(client))
+             and not any(record["run"] in str(e) for e in capture.client(index, A if who == B else B)), "wrong request")
+        start = requests[0]["time"]
+        states = phases(stores, products, 1)
+        changes = reconcile(capture.native[index], people, people["entities"][who], stores, states)
+        need(start <= changes[1]["time"] <= changes[-1]["time"] <= proof["allowance"]["deadline"], "wrong effect window")
+        before = menus([e for e in client if e["time"] < start], states[0][0])
+        final = menus([e for e in client if e["time"] > changes[-1]["time"]], states[-1][0])
+        for m in [*before.values(), *final.values()]:
+            frame = root/"clients"/who/"screenshots"/(m["frame"]+".png")
+            need(frame.read_bytes().startswith(b"\x89PNG\r\n\x1a\n") and frame.stat().st_size > 1024, "missing frame")
+            m["sha256"] = digest(frame)
+        rights = records(world, "knowledge-access")
+        need([v for v in rights if v["kind"] != "personal-citizen"] == initial and
+             len(rights) == len(initial) + int(who == B) and catalog(world) == methods, "new grant or method")
+        need(len(records(world, "jobs")) == len(records(blind/"stopped/blind", "jobs"))+1, "unexpected jobs")
+        effects = gateway(writer,proof,attempt,changes,[capture.leaves[p]["sha256"] for p in products],product) if who == A else []
+        report[lane] = {**proof, "actor":people["entities"][who], "method":ref, "changes":changes,
+                        "before":before, "after":final, "writer":effects, "owner":values, "other":seen,
+                        "traffic":traffic(root/CASES, lane, 0),
+                        "saved":saved(world, {**frozen["stock"], **states[-1][0]}, people["entities"])}
+    need(len({report[k]["submission"] for k in LANES}) == 3, "repeated submission")
+    need(any(r["id"]=="W02-ADDRESS" and r["status"]=="PASS" for r in read(root/"results.json")["results"]),
+         "runner did not pass")
+
+
+if __name__ == "__main__":
+    operation, path = sys.argv[1:]
+    folder = Path(path).resolve(strict=True)
+    if operation == "draw":
+        draw(folder)
+    else:
+        report = {}
+        passed = False
+        try:
+            check(folder, report, operation == "audit")
+            passed = True
+        finally:
+            if operation == "verify":
+                retain(folder/"address-review.json", {"evidence":report, "passed":passed,
+                      "dispositions":{k:"demonstrated positive" if k in report else "inconclusive" for k in LANES}})

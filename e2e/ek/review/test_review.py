@@ -274,3 +274,17 @@ class Provenance(unittest.TestCase):
                 job["usage"][key] = attempt["usage"][key] = o.EXECUTION_MAXIMA.get(key, 0) + 1
             with self.assertRaises(o.Violation, msg=fault):
                 o.check_allowance(job, attempt, False)
+
+
+class Address(unittest.TestCase):
+    def test_transaction_and_address_must_match(self):
+        from address import wire
+        query = {"kind":"suggestion-request","data":{"transaction":1,"text":"/aivillage kernel learned Test "}}
+        reply = {"kind":"suggestion-response","data":{"transaction":1,"values":["public"]}}
+        stale = {"kind":"suggestion-response","data":{"transaction":0,"values":["secret"]}}
+        self.assertEqual(wire([query,stale,reply], "Test"), [["public"]])
+        for events in ([query,stale], [query,reply,reply], [query,query,reply]):
+            with self.assertRaises(ValueError):
+                wire(events, "Test")
+        with self.assertRaises(o.Violation):
+            wire([query,reply], "Other")
