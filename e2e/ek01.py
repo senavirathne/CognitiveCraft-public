@@ -304,6 +304,10 @@ def draw(h, monitor, world, before, refs):
 
 
 def procedure_scenario(h):
+    from ek02 import public_probe
+    public_pair = h.profile in {"ek02-public-base", "ek01-public"}
+    if public_pair:
+        h.env["EK_CONVERSATION"] = "true"
     previous, blind = h.profile == "ek01-public-base", h.profile == "ek01-blind"
     require(h.seed is None and not (h.root/"server/game").exists(), "Fresh installation required")
     require(h.topology == "compose", "W01 uses the grouped Docker installation")
@@ -355,6 +359,8 @@ def procedure_scenario(h):
             run = run_id(h, text)
             atomic(directory/"request.json", {"request":text, "run":run, "catalog":catalog})
         else:
+            if public_pair:
+                public_probe(h)
             run = public_example(h)
         parent = check_result(h, run, case, leaves)
         recipes = h.snapshot()["installedRecipes"]
@@ -386,6 +392,8 @@ def procedure_scenario(h):
         restart(h, acquired, "reuse", True)
         require(h.snapshot()["installedRecipes"] == recipes, "Original runtime was not restored")
         menus(h, replay, 1, 0, 0)
+        if public_pair:
+            public_probe(h, parent)
         reuse = run_id(h, replay.text(h.citizens[A]))
         check_result(h, reuse, replay, leaves, parent)
         before_shortage = h.snapshot()

@@ -58,7 +58,8 @@ PROFILES["ek01-ingress"] = ["W01-INGRESS"]
 PROFILES["ek01-public-base"] = ["W01-PUBLIC"]
 PROFILES["ek01-public"] = ["W01-PUBLIC"]
 PROFILES["ek01-blind"] = ["W01-BLIND"]
-EK_COMPOSE = {"ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
+PROFILES["ek02-public-base"] = ["W01-PUBLIC"]
+EK_COMPOSE = {"ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
