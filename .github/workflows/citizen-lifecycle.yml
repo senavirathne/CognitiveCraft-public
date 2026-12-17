@@ -2,9 +2,9 @@ name: Citizen lifecycle reconciliation acceptance
 on:
   push:
     branches: [main, work/imp-029]
-    paths: ['core/**', 'fabric/**', 'scripts/**', '.github/workflows/citizen-lifecycle.yml']
+    paths: ['e2e/lifecycle.py', 'e2e/test_lifecycle.py', 'core/**', 'fabric/**', 'scripts/**', '.github/workflows/citizen-lifecycle.yml']
   pull_request:
-    paths: ['core/**', 'fabric/**', 'scripts/**', '.github/workflows/citizen-lifecycle.yml']
+    paths: ['e2e/lifecycle.py', 'e2e/test_lifecycle.py', 'core/**', 'fabric/**', 'scripts/**', '.github/workflows/citizen-lifecycle.yml']
   workflow_dispatch:
 permissions:
   contents: read

@@ -9,7 +9,7 @@ import urllib.request
 
 MAX_ARTIFACTS = 100
 MAX_RESPONSE_BYTES = 2_000_000
-PROFILES = ("acquire", "deterministic", "nlu", "resilience")
+PROFILES = ("acquire", "deterministic", "nlu", "resilience", "lifecycle")
 
 
 def positive(value):

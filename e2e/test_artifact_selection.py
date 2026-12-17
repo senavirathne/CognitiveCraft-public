@@ -19,6 +19,18 @@ class ArtifactSelectionTest(unittest.TestCase):
         rows = [self.artifact(name, 100 + i) for i, name in enumerate(self.names())]
         return {"total_count": len(rows), "artifacts": rows}
 
+    def test_selected_profiles_cover_every_required_family(self):
+        from suite import FAMILIES, PROFILES as scenarios
+        self.assertCountEqual(FAMILIES, [case for profile in PROFILES for case in scenarios[profile]])
+
+    def test_missing_lifecycle_refuses_qualification_even_when_other_profiles_pass(self):
+        document = self.inventory()
+        name = f"real-gameplay-lifecycle-{self.workflow_run}"
+        document["artifacts"] = [row for row in document["artifacts"] if row["name"] != name]
+        document["total_count"] = len(document["artifacts"])
+        with self.assertRaisesRegex(ValueError, "Missing required profile"):
+            select(document, self.names(), self.workflow_run, self.head)
+
     def test_rerun_acquisition_uses_new_archive_without_old_report_collision(self):
         document = self.inventory()
         document["artifacts"][0]["id"] = 11811959224  # Actual failed attempt-1 archive.
@@ -26,10 +38,10 @@ class ArtifactSelectionTest(unittest.TestCase):
         document["artifacts"].insert(0, replacement)
         document["total_count"] += 1
         selected = select(document, self.names(), self.workflow_run, self.head)
-        self.assertEqual([11812656291, 101, 102, 103], [row["id"] for row in selected])
+        self.assertEqual([11812656291, 101, 102, 103, 104], [row["id"] for row in selected])
         document["artifacts"].reverse()
         self.assertEqual(selected, select(document, self.names(), self.workflow_run, self.head))
-        self.assertEqual(5, len(document["artifacts"]), "Earlier failure evidence must remain preserved")
+        self.assertEqual(len(PROFILES) + 1, len(document["artifacts"]), "Earlier failure evidence must remain preserved")
 
     def test_newest_failure_is_selected_instead_of_promoting_an_older_success(self):
         document = self.inventory()
@@ -79,7 +91,7 @@ class ArtifactSelectionTest(unittest.TestCase):
         document["artifacts"] += [self.artifact("unrelated", 1000 + i)
                                   for i in range(MAX_ARTIFACTS - len(document["artifacts"]))]
         document["total_count"] = MAX_ARTIFACTS
-        self.assertEqual(4, len(select(document, self.names(), self.workflow_run, self.head)))
+        self.assertEqual(len(PROFILES), len(select(document, self.names(), self.workflow_run, self.head)))
         document["artifacts"].append(self.artifact("unrelated", 2000))
         document["total_count"] += 1
         with self.assertRaises(ValueError):
