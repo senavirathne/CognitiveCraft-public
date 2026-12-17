@@ -454,6 +454,12 @@ def incompatible(h, source, original, admitted, case):
     require("file/ek-compatibility" in observed["selected"] and observed[PLANK] == original[PLANK]
             and observed[case.product]["result"]["count"] == (3 if case.product == STICK else 2),
             "Native recipe change was not actually loaded")
+    if h.profile == "ek01-public":
+        from ek02 import discover
+        row = discover(h, A, "Ada")
+        require(not any(label.startswith("oak_planks-stick-") for label in row["suggestions"])
+                and "oak_planks-stick-" not in row["reply"], "Incompatible procedure offered")
+        atomic(h.root/"cases/W02-PUBLIC/incompatible.json", row)
     menus(h, case, 1, 0, 0)
     run = run_id(h, case.text(h.citizens[A]))
     view = h.terminal(A, run)
