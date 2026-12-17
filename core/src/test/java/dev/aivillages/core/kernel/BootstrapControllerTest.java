@@ -18,6 +18,21 @@ import static org.junit.jupiter.api.Assertions.*;
 final class BootstrapControllerTest {
     private static final ArtifactRef REF = new ArtifactRef(CropDelivery.ID, "a".repeat(64));
 
+    @Test void selectedWorkCannotBecomeResearchOrSwitchArtifactsDuringPersistence() {
+        for (boolean known : List.of(false, true)) {
+            var s = new Scene();
+            s.enroll();
+            s.controller.inference(true);
+            s.known = known;
+            var stale = new ArtifactRef(REF.capability(), "b".repeat(64));
+            var submission = s.controller.submit(s.request(1), s.owner, stale);
+            var view = s.complete(submission.id());
+            assertEquals("BLOCKED", view.marker().outcome());
+            assertEquals(0, s.modelStarts[0]);
+            assertEquals(0, s.executionStarts[0]);
+        }
+    }
+
     @Test void dependentPublicationMustAcknowledgeBeforeSuccessfulCompletionBecomesPublic() {
         var s=new Scene();s.enroll();s.known=true;
         var acknowledgement=new CompletableFuture<Boolean>();var calls=new int[1];

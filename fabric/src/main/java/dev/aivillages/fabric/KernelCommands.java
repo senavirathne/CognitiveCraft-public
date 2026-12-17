@@ -111,6 +111,16 @@ final class KernelCommands {
     private void attachCommands(LiteralArgumentBuilder<CommandSourceStack> root) {
         var kernel = literal("kernel");
         kernel.then(procedure());
+        kernel.then(literal("learned").then(argument("worker", StringArgumentType.string())
+                .suggests(this::suggestCitizenIds)
+                .then(argument("work", StringArgumentType.greedyString())
+                        .suggests(this::suggestLearned)
+                        .executes(c -> safe(c, (ctx, session) -> {
+                            var player = ctx.getSource().getPlayerOrException();
+                            var actor = session.conversationActor(player, StringArgumentType.getString(ctx, "worker"));
+                            tell(ctx, session.learned(player, actor, StringArgumentType.getString(ctx, "work")));
+                            return 1;
+                        })))));
         kernel.then(literal("personal-learning").then(argument("actor-id", StringArgumentType.word())
                 .suggests(this::suggestCitizenIds)
                 .executes(ctx -> {
@@ -609,6 +619,21 @@ final class KernelCommands {
         try{return UuidSuggestions.suggest(builder,session.queuedJobIds(context.getSource().getPlayerOrException(),cancellable));}
         catch(CommandSyntaxException|IllegalStateException|SecurityException unavailable){return builder.buildFuture();}
     }
+    private CompletableFuture<Suggestions> suggestLearned(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        var session = sessions.get();
+        if (session == null) return builder.buildFuture();
+        try {
+            var player = context.getSource().getPlayerOrException();
+            var actor = session.conversationActor(player, StringArgumentType.getString(context, "worker"));
+            session.learnedChoices(player, actor).keySet().stream()
+                    .filter(id -> id.startsWith(builder.getRemaining())).limit(32).forEach(builder::suggest);
+        } catch (CommandSyntaxException | IllegalArgumentException | IllegalStateException | SecurityException unavailable) {
+            // An absent, ambiguous or foreign citizen has no completions.
+        }
+        return builder.buildFuture();
+    }
+
     private CompletableFuture<Suggestions> suggestCitizenIds(
             CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
         var session = sessions.get();

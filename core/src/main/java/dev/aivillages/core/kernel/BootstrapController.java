@@ -235,6 +235,11 @@ public final class BootstrapController {
     }
 
     public Submission submit(CapabilityRequest request, TrustedContext caller) {
+        return submit(request, caller, null);
+    }
+
+    /** A player selecting a known method never authorizes a substitute or research. */
+    public Submission submit(CapabilityRequest request, TrustedContext caller, ArtifactRef selected) {
         thread(); UUID id = UUID.randomUUID();
         if (!ready() || active != null) return new Submission(id, false, Reason.BUDGET_EXHAUSTED);
         var enrolled = identities == null ? persisted.enrollment()
@@ -256,6 +261,7 @@ public final class BootstrapController {
         if (validation instanceof RequestValidator.Rejected rejected)
             return new Submission(id, false, rejected.reason());
         Run run = new Run(id, caller, request, ((RequestValidator.Accepted)validation).value());
+        run.selected = selected;
         run.premise = RetentionEvidenceStore.premise(request, snapshot);
         if (jobs != null) {
             try {
@@ -298,9 +304,14 @@ public final class BootstrapController {
             CapabilityResolver.Decision decision = resolver.resolve(run.bound, snapshot);
             run.routing = decision.routing();
             switch (decision.routing().status()) {
-                case RESOLVED -> startExecution(run, decision.routing().artifact());
+                case RESOLVED -> {
+                    if (run.selected != null && !run.selected.equals(decision.routing().artifact()))
+                        terminate(run, "BLOCKED", Reason.KNOWLEDGE_REQUIRED);
+                    else startExecution(run, decision.routing().artifact());
+                }
                 case MISSING_IMPLEMENTATION -> {
-                    if (!inferenceEnabled) terminate(run, "BLOCKED", Reason.MODEL_UNAVAILABLE);
+                    if (run.selected != null) terminate(run, "BLOCKED", Reason.KNOWLEDGE_REQUIRED);
+                    else if (!inferenceEnabled) terminate(run, "BLOCKED", Reason.MODEL_UNAVAILABLE);
                     else {
                         Runnable begin = () -> {
                             if (run.actorLost) { terminate(run, "INTERRUPTED", Reason.INTERRUPTED); return; }
@@ -699,7 +710,7 @@ public final class BootstrapController {
         Outcomes.Research researchOutcome;
         Research.Handle research;
         Execution.Handle execution;
-        ArtifactRef artifact;
+        ArtifactRef artifact, selected;
         String premise;
         Budgets.ResearchLimits researchLimits;
         Budgets.ExecutionLimits executionLimits;

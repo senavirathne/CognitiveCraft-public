@@ -95,6 +95,8 @@ final class FabricRecipeTransactions {
     private static Item inputItem(RecipeProduction.Definition d) {return FabricResourceItems.item(d.input());}
     private static Item outputItem(RecipeProduction.Definition d) {return FabricResourceItems.item(d.output());}
 
+    boolean installed(String key) { return capture(key) != null; }
+
     private RecipeView capture(String key) {
         var d=RecipeProduction.recipe(key);if(d.axe())return captureAxe(key,d);boolean stick=d.inputPerBatch()==2,table=d.table();
         var additional = RecipeProduction.additionalPlank(d.spec().id())

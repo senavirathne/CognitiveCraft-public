@@ -116,6 +116,8 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
     @Override public dev.aivillages.core.kernel.PlacementTransaction.Preflight placementPreflight(ValidatedRequest request){return tablePlacement.preflight(request);}
     @Override public dev.aivillages.core.kernel.PlacementTransaction.Mutation withdrawTableItem(ActorRef actor,dev.aivillages.core.kernel.PlacementTransaction.Preflight captured,String custody,String source){return tablePlacement.withdraw(actor,captured,custody,source);}
     @Override public dev.aivillages.core.kernel.PlacementTransaction.Mutation placeTable(ActorRef actor,dev.aivillages.core.kernel.PlacementTransaction.Preflight captured,String custody,String source){return tablePlacement.place(actor,captured,custody,source);}
+    boolean installedRecipe(String key) { return recipeTransactions.installed(key); }
+
     Villager recipeActor(ActorRef actor) {
         Villager v=villager(actor);return v!=null && loaded(v.blockPosition()) ? v : null;
     }

@@ -128,6 +128,11 @@ final class FabricConversation {
     }
 
     private String chat(Ingress in, String text, ConversationContext.View prior) {
+        var ask = text.strip().toLowerCase(Locale.ROOT);
+        if (ask.equals("what have you learned?") || ask.equals("what have you learned"))
+            return session.learned(in.player(), in.actor(), "");
+        if (ask.startsWith("please ")) ask = ask.substring(7);
+        if (ask.startsWith("use ")) return session.learned(in.player(), in.actor(), ask.substring(4));
         var production = LanguageRequests.storageProduction(text);
         if (production.isPresent()) {
             var request = production.get();

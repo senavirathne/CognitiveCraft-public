@@ -1355,6 +1355,35 @@ public final class KernelSession implements AutoCloseable {
         return villager(actor);
     }
 
+    Map<String, LearnedWork.Choice> learnedChoices(ServerPlayer player, ActorRef actor) {
+        ready();
+        conversationVillager(player, actor);
+        var owner = caller(player);
+        var access = loaded.access();
+        var installed = new HashMap<String,Boolean>();
+        return LearnedWork.choices(access.knownMethods(owner), ref -> access.mayUse(actor, ref, owner),
+                key -> installed.computeIfAbsent(key, gatewayWorld()::installedRecipe));
+    }
+
+    String learned(ServerPlayer player, ActorRef actor, String selection) {
+        var choices = learnedChoices(player, actor);
+        if (selection.isBlank())
+            return "Learned work " + choices.keySet().stream().limit(8).toList()
+                    + ". Use <method> from x y z to x y z [and x y z].";
+        String[] parts = selection.strip().split(" +", 2);
+        var choice = choices.get(parts[0]);
+        if (choice == null) return "Choose an available method for this citizen.";
+        CapabilityRequest request;
+        try { request = choice.bind(actor, parts.length == 2 ? parts[1] : ""); }
+        catch (IllegalArgumentException invalid) {
+            return "Use " + choice.label() + " from x y z to x y z"
+                    + (choice.outputs().size() == 2 ? " and x y z" : "") + ". Use distinct stores.";
+        }
+        var result = submitRequest(request, caller(player), player, false, choice.method());
+        return "run=" + result.id() + " accepted=" + result.accepted()
+                + (result.reason() == null ? "" : " reason=" + result.reason());
+    }
+
     ActorRef conversationActor(ServerPlayer player, String name) {
         var found = conversationAddresses(name, caller(player));
         if (found.status() != CitizenRegistry.AddressStatus.FOUND) throw new SecurityException("Choose one available citizen.");
@@ -1983,6 +2012,10 @@ public final class KernelSession implements AutoCloseable {
     private BootstrapController.Submission submitRequest(CapabilityRequest request, TrustedContext owner,
                                                         ServerPlayer player) {return submitRequest(request,owner,player,false);}
     private BootstrapController.Submission submitRequest(CapabilityRequest request,TrustedContext owner,ServerPlayer player,boolean composition) {
+        return submitRequest(request, owner, player, composition, null);
+    }
+    private BootstrapController.Submission submitRequest(CapabilityRequest request, TrustedContext owner,
+            ServerPlayer player, boolean composition, ArtifactRef selected) {
         var actor = ((ActorValue)request.arguments().get("actor")).value();
         if (player == null || !player.getUUID().equals(owner.principal().id()) || !controls(actor, owner))
             return new BootstrapController.Submission(UUID.randomUUID(), false, Reason.AUTHORITY_DENIED);
@@ -2046,7 +2079,7 @@ public final class KernelSession implements AutoCloseable {
         // Commands precede the end-of-tick dispatcher. Acknowledge completed owner
         // publication before admission so the next background write cannot starve it.
         jobs.tick();
-        return controller.submit(request, owner);
+        return controller.submit(request, owner, selected);
     }
     public long languageCalls() { return needle == null ? 0 : needle.calls(); }
     long generationCalls() { ready();return controller.modelCalls(); }

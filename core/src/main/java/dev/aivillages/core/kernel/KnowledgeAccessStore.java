@@ -262,9 +262,9 @@ public final class KnowledgeAccessStore implements AttemptEligibilityPolicy,Auto
             var execution=a.executions().stream().filter(e->source.learned(job,e.artifact(),a.worker(),work)).findFirst().orElse(null);
             if(execution==null)return result(Code.PENDING,null,jobId,work.count,0);
             var old=snapshot();
-            // A fresh world has no methods at startup. Preserve its initial shared policy for
-            // the first verified method of an outcome name, without inheriting later revisions.
-            boolean firstShared=old.legacyMethods().stream().noneMatch(r->r.capability().name().equals(execution.artifact().capability().name()));
+            // Keep first-use sharing for legacy outcomes only. New procedures belong to their learner.
+            boolean firstShared=!Procedure.is(execution.artifact().capability())
+                    && old.legacyMethods().stream().noneMatch(r->r.capability().name().equals(execution.artifact().capability().name()));
             if(mayUse(a.worker(),execution.artifact(),job.origin())&&!firstShared)return result(Code.DUPLICATE,null,jobId,work.count,0);
             if(!catalog.usable(execution.artifact()).allowed())return result(Code.INVALID,Reason.ARTIFACT_INCOMPATIBLE,jobId,work.count,0);
             var grants=new ArrayList<>(old.grants());
