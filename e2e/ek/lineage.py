@@ -10,6 +10,10 @@ EK00 = "eb649bd4c0517c102ba7ac74c5dcedce67d5474a"
 FIRST = "1cc8d2375bdf52ba5a575814ba016eafd089c174"
 BRANCH = "work/ek01-learn-procedure"
 REF = "refs/heads/" + BRANCH
+PREVIOUS = "338775a230385e73016d4682a35843dfcb44b79f"
+PREVIOUS_TREE = "57f9e10300e90a3e71b39e5d5922eff36b6267b5"
+ADDRESS_REF = "refs/heads/work/ek02-address-learned-work"
+ADDRESS_TEST = "fe84dfeb236cd987a27dfef0f2beded6a237da52"
 CI = ".github/workflows/ci.yml"
 INTEGRATION = "refs/remotes/origin/integration/ek-executable-knowledge"
 HISTORY = {
@@ -43,6 +47,18 @@ EK01 = {
 }
 
 
+ADDRESS_PATHS = {
+    *classes("core", "main", "BootstrapController KnowledgeAccessStore LearnedWork"),
+    *classes("core", "test", "BootstrapControllerTest LearnedWorkTest"),
+    *classes("fabric", "main", "FabricConversation FabricGatewayWorld FabricRecipeTransactions KernelCommands KernelSession"),
+    "e2e/compose.yml", "e2e/suite.py", "e2e/ek01.py", "e2e/ek02.py", "e2e/test_ek02.py",
+    "e2e/ek/review/PLAN.md", "e2e/ek/review/address.py",
+    "e2e/ek/review/review.py", "e2e/ek/review/test_review.py", "e2e/ek/review/oracle.py",
+    "e2e/ek/lineage.py", "e2e/ek/qualify.py", "e2e/test_ek_lineage.py",
+    "e2e/parallel_a/lifecycle_connected.py", CI,
+}
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
@@ -52,15 +68,15 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def inspect_change(raw):
+def inspect_change(raw, allowed=EK01):
     """Inspect every commit, including protected changes reverted before the final tree."""
     paths = set()
     for row in raw.splitlines():
         metadata, path = row.split("\t")
         old, new, _, _, operation = metadata.split()
-        require(path in EK01 and (old, new, operation) in {
+        require(path in allowed and (old, new, operation) in {
             (":000000", "100644", "A"), (":100644", "100644", "M")
-        }, "Unowned EK01 path, deletion or mode change: " + path)
+        }, "Unowned EK path, deletion or mode change: " + path)
         paths.add(path)
     return paths
 
@@ -85,23 +101,43 @@ def ancestry(head):
     return paths
 
 
-def marker(before, after, parent):
-    needle = "# EK01 source: pending\n"
-    require(before.count(needle) == 1 and after == before.replace(needle, "# EK01 source: " + parent + "\n"),
+def address_ancestry(head):
+    ancestry(PREVIOUS)
+    require(git("rev-parse", PREVIOUS + "^") == "a8ff8a8d24d4d5702f4fdd9db99da2b96993a621" and
+            all(git("rev-parse", PREVIOUS + suffix) == PREVIOUS_TREE for suffix in ("^{tree}", "^^{tree}")),
+            "EK01 differs from the tested tree")
+    previous, paths = PREVIOUS, set()
+    for index, row in enumerate(git("rev-list", "--reverse", "--parents", PREVIOUS + ".." + head).splitlines()):
+        current, *parents = row.split()
+        require(parents == [previous], "Nonlinear EK02 history")
+        delta = inspect_change(git("diff", "--raw", "--no-renames", previous, current), ADDRESS_PATHS)
+        if not index:
+            require(current == ADDRESS_TEST and delta == {"e2e/compose.yml", "e2e/ek01.py", "e2e/ek02.py",
+                    "e2e/suite.py", "e2e/test_ek02.py"}, "Named discovery regression must come first")
+        paths.update(delta)
+        previous = current
+    require(previous == head and paths, "Empty EK02 history")
+    return paths
+
+
+def marker(before, after, parent, stage="EK01"):
+    needle = f"# {stage} source: pending\n"
+    require(before.count(needle) == 1 and after == before.replace(needle, f"# {stage} source: " + parent + "\n"),
             "Only the exact source pin may change at launch")
 
 
 def event():
     """Called from the inherited gates. No environment variable can opt an arbitrary tree into joint mode."""
     head = git("rev-parse", "HEAD")
-    require(os.environ.get("GITHUB_REF") == REF and os.environ.get("GITHUB_SHA") == head,
+    address = os.environ.get("GITHUB_REF") == ADDRESS_REF
+    require((address or os.environ.get("GITHUB_REF") == REF) and os.environ.get("GITHUB_SHA") == head,
             "Wrong EK qualification event or checkout")
-    require(git("rev-parse", INTEGRATION) == EK00, "EK00 is no longer the accepted predecessor")
+    require(git("rev-parse", INTEGRATION) == (PREVIOUS if address else EK00), "Wrong accepted predecessor")
     require(not git("status", "--porcelain", "--untracked-files=no"), "Dirty EK checkout")
     parent = git("rev-parse", "HEAD^")
     require(git("diff", "--name-only", parent, head) == CI, "Expected only the launch marker")
-    marker(git("show", parent + ":" + CI), git("show", head + ":" + CI), parent)
-    ancestry(head)
+    marker(git("show", parent + ":" + CI), git("show", head + ":" + CI), parent, "EK02" if address else "EK01")
+    (address_ancestry if address else ancestry)(head)
     return J06
 
 
@@ -109,6 +145,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true", help="inspect local history without accepting an event")
     if parser.parse_args().preflight:
-        print("EK01 staging paths checked:", len(ancestry(git("rev-parse", "HEAD"))))
+        print("EK02 staging paths checked:", len(address_ancestry(git("rev-parse", "HEAD"))))
     else:
         print(event())

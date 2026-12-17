@@ -855,6 +855,7 @@ jobs:
   # END A-OWNED READ-ONLY ARTIFACT INSPECTION
 
   # EK01 source: 2a504e961bc6ff909d89f813fd12904584feeabf
+  # EK02 source: pending
   ek-source:
     name: Check EK ancestry and select the grouped run
     if: >-
@@ -863,7 +864,9 @@ jobs:
         (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK00 ')))) ||
       (github.ref == 'refs/heads/work/ek01-learn-procedure' &&
        (github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK01 '))))
+        (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK01 ')))) ||
+      (github.ref == 'refs/heads/work/ek02-address-learned-work' &&
+       github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK02 '))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -871,8 +874,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Require the exact EK01 event and accepted predecessor
-        if: github.ref == 'refs/heads/work/ek01-learn-procedure'
+      - name: Require the exact EK event and accepted predecessor
+        if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work'
         run: python3 e2e/ek/lineage.py
       - name: Require the exact EK00 predecessor
         if: github.ref == 'refs/heads/work/ek00-first-harvest'
@@ -905,7 +908,7 @@ jobs:
           name: cognitivecraft-imp008-${{ github.sha }}-${{ github.run_id }}
           path: build/ek-candidate
       - name: Fetch the accepted EK00 release for the public comparison
-        if: github.ref == 'refs/heads/work/ek01-learn-procedure'
+        if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -930,6 +933,14 @@ jobs:
       - name: Run the EK01 public comparison, cumulative W00 and blind gameplay review
         if: github.ref == 'refs/heads/work/ek01-learn-procedure'
         run: python3 e2e/ek/qualify.py --archive build/ek-base.zip --candidate build/ek-candidate --ek01
+      - name: Check the EK01 installation and run W00 through W02
+        if: github.ref == 'refs/heads/work/ek02-address-learned-work'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17004548289/zip" > build/ek01-gameplay.zip
+          unset GH_TOKEN
+          python3 e2e/ek/qualify.py --archive build/ek-base.zip --candidate build/ek-candidate --ek02 build/ek01-gameplay.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -945,7 +956,7 @@ jobs:
 
   ek-owners:
     needs: [ek-source, verify]
-    if: github.ref == 'refs/heads/work/ek01-learn-procedure'
+    if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work'
     permissions:
       contents: read
       actions: read

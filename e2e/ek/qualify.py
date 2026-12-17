@@ -63,7 +63,24 @@ def inputs(archive, candidate, public=False):
     return {base:original, "candidate":release}
 
 
-def profiles(public, lane):
+def address_predecessor(archive):
+    check(digest(archive) == "7cb6d52f734724ad19f99713f24d52b3dd188a33467743b934dfdba5937d0813",
+          "Unrecognized EK01 gameplay evidence")
+    with ZipFile(archive) as source:
+        data = source.read("e2e/ek/candidate/blind/server/game/mods/" + MOD.name)
+    check(sha(data) == "5774666d967dedc0371aff52970bbc5e7c3133de679890c986c1f920427bc8ad",
+          "Wrong installed EK01 binary")
+    original = OUT/"ek01"/MOD.name
+    original.parent.mkdir()
+    original.write_bytes(data)
+    return original
+
+
+def profiles(public, lane, address=False):
+    if address:
+        if lane == "ek01":
+            return [("ek02-public-base", "public")]
+        return profiles(True, lane) + ([("ek02-address", "address")] if lane == "candidate" else [])
     if not public:
         return [("ek00-live", "gameplay")]
     if lane == "ek00":
@@ -98,11 +115,14 @@ def main():
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--ek01", action="store_true", help="Run the public pair, W00 and independent W01 review.")
+    parser.add_argument("--ek02", type=Path, help="Accepted EK01 archive for the cumulative W02 run.")
     args = parser.parse_args()
+    if args.ek02:
+        args.ek01 = True
     head = command("git","rev-parse","HEAD")
     check(head == os.environ.get("GITHUB_SHA",head) and not command("git","status","--porcelain"),
           "Qualification requires a clean pinned source")
-    base = lineage.EK00 if args.ek01 else BASE
+    base = lineage.PREVIOUS if args.ek02 else lineage.EK00 if args.ek01 else BASE
     command("git","merge-base","--is-ancestor",base,head)
     changed = command("git","diff","--name-only",BASE,head).splitlines()
     if args.ek01:
@@ -118,6 +138,9 @@ def main():
             "predecessorTree":command("git","rev-parse",base+"^{tree}"),"archiveSha256":digest(args.archive),
             "scope":"public comparison, W00 and blind W01" if args.ek01 else "W00",
             "harness":{p:digest(ROOT/p) for p in changed}, "runs":{}}
+    if args.ek02:
+        jars = {"ek01": address_predecessor(args.ek02), **jars}
+        lock.update(scope="public comparisons, W00, W01 and W02", ek01Archive=digest(args.ek02))
     atomic(OUT/"freeze.json",lock)
     tests = sorted(p.stem for p in (ROOT/"e2e").glob("test_*.py"))
     subprocess.run([sys.executable,"-m","unittest",*tests],cwd=ROOT/"e2e",check=True)
@@ -132,16 +155,21 @@ def main():
         lock["runs"][lane] = identify(jar,folder)
         atomic(OUT/"freeze.json",lock)
         shutil.copyfile(jar,MOD)
-        if lane != "candidate":
+        if "instruments" not in lock:
             subprocess.run([sys.executable,"e2e/runtime.py","compile"],cwd=ROOT,check=True)
             lock["instruments"] = {name:digest(ROOT/"build/e2e-driver"/name) for name in ("client.jar","observer.jar")}
             atomic(OUT/"freeze.json",lock)
-        for profile, directory in profiles(args.ek01, lane):
+        for profile, directory in profiles(args.ek01, lane, bool(args.ek02)):
+            reviewer = [sys.executable, "e2e/ek/review/address.py"]
+            if profile == "ek02-address":
+                subprocess.run([*reviewer, "draw", str(folder)], cwd=ROOT, check=True)
             try:
                 subprocess.run([sys.executable,"e2e/suite.py","--profile",profile,"--topology","compose",
                                 "--root",str(folder/directory)],cwd=ROOT,check=True,env=env)
             finally:
                 # The reviewer records all dispositions, including failures after a draw.
+                if profile == "ek02-address":
+                    subprocess.run([*reviewer, "verify", str(folder)], cwd=ROOT, check=True)
                 if profile == "ek01-blind":
                     subprocess.run([sys.executable,"e2e/ek/review/review.py","verify",str(folder/directory)],
                                    cwd=ROOT,check=True)

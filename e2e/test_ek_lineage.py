@@ -75,3 +75,16 @@ class Ownership(unittest.TestCase):
             self.assertEqual([("ek00-live", "gameplay")], profiles(False, lane))
         with self.assertRaises(ValueError):
             profiles(True, "j06")
+
+    def test_address_run_requires_ek01_and_adds_to_inherited_profiles(self):
+        self.assertEqual(profiles(True, "ek01", True), [("ek02-public-base", "public")])
+        self.assertEqual(profiles(True, "ek00", True), profiles(True, "ek00"))
+        self.assertEqual(profiles(True, "candidate", True),
+                         profiles(True, "candidate") + [("ek02-address", "address")])
+        parent = "d"*40
+        before = "# EK02 source: pending\n"
+        lineage.marker(before, before.replace("pending", parent), parent, "EK02")
+        with self.assertRaises(ValueError):
+            lineage.marker(before, before.replace("pending", parent), parent)
+        with self.assertRaises(ValueError):
+            lineage.inspect_change(":100644 100644 a b M\te2e/ek00.py", lineage.ADDRESS_PATHS)

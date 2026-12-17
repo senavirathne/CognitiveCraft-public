@@ -11,7 +11,7 @@ from suite import ROOT,atomic,read,require,reconnect_players,DENIED_PATTERN
 from generalization_support import LOG,BIRCH,AXE,PLANK,STICK,coord,Inconclusive
 # The I00 integration and the joint candidate that descends from it run the integrated assertions.
 INTEGRATION_BRANCHES=('integration/activity-runtime-production','integration/qualified-ab-conversation-logistics',
-                      'work/ek01-learn-procedure')
+                      'work/ek01-learn-procedure','work/ek02-address-learned-work')
 from generalization import receipts
 from baseline import native_process
 from deposits import manifest
