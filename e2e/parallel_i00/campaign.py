@@ -72,6 +72,20 @@ class OriginalCampaign(NativeGameplay):
 
     def prepare(self, case, expected=None):
         state = super().prepare(case, expected)
+        if case.get("worldLogs") and case.get("dynamic") != "competing-actors":
+            from .walkthrough import idle_enclosure
+            # A prior legacy worker can still wander into the break path. Separate
+            # only nonparticipants at the arena edge before the player request.
+            require(not self.actions_active, "Cannot move bystanders during gathering")
+            worker = self.entities["PlayerA"]
+            idle = [entity for _, entity in self.subjects if entity != worker]
+            require(len(idle) == 1 and self.subjects[case["actor"]][1] == worker, "Wrong gathering worker")
+            setup = idle_enclosure(idle[0], 83, 64)
+            if self.legacy_entity:
+                require(self.legacy_entity not in (worker, idle[0]), "Legacy worker overlaps the gathering pair")
+                setup += idle_enclosure(self.legacy_entity, 83, 68)
+            self.console(setup)
+            state = self.snapshot()
         if case["mode"] != "recovery" or case["interruption"] != "restart":
             return state
         earlier = {actor["uuid"] for actor in state["actors"]}

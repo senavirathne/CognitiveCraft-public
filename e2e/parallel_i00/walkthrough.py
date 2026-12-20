@@ -95,6 +95,15 @@ def completed_admission_deposit(root, job):
     return None
 
 
+def idle_enclosure(entity, x, z):
+    """Two-block walls around one idle villager. The next arena reset removes them."""
+    return [f"fill {x-1} 208 {z-1} {x+1} 209 {z-1} minecraft:glass",
+            f"fill {x-1} 208 {z+1} {x+1} 209 {z+1} minecraft:glass",
+            f"fill {x-1} 208 {z} {x-1} 209 {z} minecraft:glass",
+            f"fill {x+1} 208 {z} {x+1} 209 {z} minecraft:glass",
+            f"tp {entity} {x+.5} 208 {z+.5}"]
+
+
 class AdmissionHarness(NativeGameplay):
     """Keep the second subject in its own starting cell during single-worker setup trials."""
 
@@ -105,11 +114,7 @@ class AdmissionHarness(NativeGameplay):
         require(worker == self.entities["PlayerA"] and bystander != worker, "Wrong admission actor")
         # The normal reset clears the arena for each trial. Rebuild only the idle subject's
         # enclosure before generation so it cannot walk onto the target during a break.
-        self.console(["fill 79 208 66 81 209 66 minecraft:glass",
-                      "fill 79 208 68 81 209 68 minecraft:glass",
-                      "fill 79 208 67 79 209 67 minecraft:glass",
-                      "fill 81 208 67 81 209 67 minecraft:glass",
-                      f"tp {bystander} 80.5 208 67.5"])
+        self.console(idle_enclosure(bystander, 80, 67))
         return self.snapshot()
 
     def release_bystander(self):
