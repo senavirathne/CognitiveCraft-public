@@ -445,6 +445,39 @@ class KnowledgeAccessStoreTest {
         return new Jobs.Job(original.id(),original.submissionId(),original.revision(),bound,null,List.of(),List.of(),
                 original.state(),original.reason(),original.cancellationOutcome(),original.allowance(),original.usage(),original.generation(),List.of(attempt),original.events());
     }
+    @Test void sharedResourceReuseCannotBecomeAPersonalGrantWhenReconciledAfterOptOut() throws Exception {
+        var f = new AccomplishmentLedgerTest.Fixture();
+        var worker = f.scene.actor;
+        var owner = f.scene.owner;
+        var method = new ArtifactRef(OakLogDelivery.ID, "c".repeat(64));
+        var methods = new Methods();
+        methods.available.put(method, null);
+        f.registry(); // Migrate the shared catalog before the new citizen enrolls.
+        var source = new KnowledgeAccessSource(f.override::get, f.citizens::get, () -> null);
+        try (var access = KnowledgeAccessStore.open(temp, f.scene.world, source, methods, f.scene.clock, f.roots);
+             var service = new KnowledgeAccessService(access)) {
+            f.registry(worker);
+            assertTrue(access.mayUse(worker, method, owner));
+            var job = resourceJob(f.successful(2), method, true);
+            var jobs = new Jobs.Snapshot(f.scene.world, 10, List.of(job), List.of());
+            f.override.set(jobs);
+            assertEquals(Code.DUPLICATE, access.recordAcquisition(job.id(), () -> false).code());
+            assertEquals(Code.APPLIED, access.requirePersonalLearning(worker, owner, () -> false).code());
+            var revoked = access.snapshot();
+            assertFalse(access.mayUse(worker, method, owner));
+            service.maintain(jobs, Runnable::run);
+            service.maintain(jobs, Runnable::run);
+            assertEquals(Code.DUPLICATE, service.last());
+            assertEquals(revoked, access.snapshot());
+            assertFalse(access.mayUse(worker, method, owner));
+            assertFalse(access.knownMethods(owner).contains(method));
+        }
+        try (var restored = KnowledgeAccessStore.open(temp, f.scene.world, source, methods, f.scene.clock, f.roots)) {
+            assertEquals(Code.DUPLICATE, restored.recordAcquisition(f.override.get().jobs().getFirst().id(), () -> false).code());
+            assertFalse(restored.mayUse(worker, method, owner));
+        }
+    }
+
     @Test void resourceAcquisitionUsesAcknowledgedReceiptFamilyAndRetainsPersonalAndRevisionBoundaries()throws Exception{
         try(var f=new Fixture(temp)){
             f.methods.available.clear();var method=new ArtifactRef(OakLogDelivery.ID,"c".repeat(64));

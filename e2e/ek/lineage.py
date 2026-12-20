@@ -49,7 +49,7 @@ EK01 = {
 
 ADDRESS_PATHS = {
     *classes("core", "main", "BootstrapController KnowledgeAccessStore LearnedWork"),
-    *classes("core", "test", "BootstrapControllerTest LearnedWorkTest"),
+    *classes("core", "test", "BootstrapControllerTest KnowledgeAccessStoreTest LearnedWorkTest"),
     *classes("fabric", "main", "FabricConversation FabricGatewayWorld FabricRecipeTransactions KernelCommands KernelSession"),
     "e2e/compose.yml", "e2e/suite.py", "e2e/ek01.py", "e2e/ek02.py", "e2e/test_ek02.py",
     "e2e/ek/review/PLAN.md", "e2e/ek/review/address.py",
