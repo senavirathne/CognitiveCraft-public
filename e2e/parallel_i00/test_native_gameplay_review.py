@@ -24,6 +24,42 @@ class NativeGameplayReviewTests(unittest.TestCase):
         path.write_text(json.dumps({**self.identity, **fields, "profile": profile,
           "status": "PASS_INDEPENDENT_NATIVE_REVIEW", "requiredCases": len(rows), "cases": rows}))
 
+    def test_gathering_keeps_prior_legacy_and_idle_citizens_out_of_the_break_path(self):
+        from e2e.parallel_i00.campaign import OriginalCampaign
+        from unittest.mock import patch
+
+        h = object.__new__(OriginalCampaign)
+        h.subjects = [("first", "a"), ("second", "b")]
+        h.legacy_entity = "bread"
+        h.actions_active = False
+        h.snapshot = lambda: {"actors": []}
+        commands = []
+        h.console = commands.extend
+        with patch("e2e.parallel_i00.campaign.NativeGameplay.prepare", return_value={}):
+            for index, worker, idle in ((0, "a", "b"), (1, "b", "a")):
+                commands.clear()
+                h.entities = {"PlayerA": worker}
+                h.prepare({"mode": "compose", "worldLogs": 4, "actor": index})
+                moves = [cmd.split() for cmd in commands if cmd.startswith("tp ")]
+                self.assertEqual({idle, "bread"}, {cmd[1] for cmd in moves})
+                self.assertEqual(2, len({tuple(cmd[2:]) for cmd in moves}))
+                self.assertTrue(all(cmd.startswith(("tp ", "fill ")) for cmd in commands))
+                for cmd in commands:
+                    if cmd.startswith("fill "):
+                        _, x, y, z, u, v, w, block = cmd.split()
+                        self.assertEqual("minecraft:glass", block)
+                        self.assertTrue(82 <= int(x) <= int(u) <= 84)
+                        self.assertTrue(63 <= int(z) <= int(w) <= 70)
+                        self.assertEqual((208,209), (int(y),int(v)))
+            commands.clear()
+            h.prepare({"mode": "compose", "worldLogs": 0, "actor": 1})
+            h.prepare({"mode": "recipe", "dynamic": "competing-actors", "worldLogs": 4, "actor": 1})
+            self.assertEqual([], commands)
+            h.actions_active = True
+            with self.assertRaises(AssertionError):
+                h.prepare({"mode": "compose", "worldLogs": 4, "actor": 1})
+            self.assertEqual([], commands)
+
     def test_admission_keeps_only_the_idle_villager_out_of_the_work_area(self):
         from e2e.parallel_i00.walkthrough import AdmissionHarness
         from unittest.mock import patch
