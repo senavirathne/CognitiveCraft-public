@@ -855,7 +855,7 @@ jobs:
   # END A-OWNED READ-ONLY ARTIFACT INSPECTION
 
   # EK01 source: 2a504e961bc6ff909d89f813fd12904584feeabf
-  # EK02 source: pending
+  # EK02 source: 5397abf1dde682cfc41bf24b47d971d0bea5283e
   ek-source:
     name: Check EK ancestry and select the grouped run
     if: >-
