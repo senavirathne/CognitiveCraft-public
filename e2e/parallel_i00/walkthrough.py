@@ -95,8 +95,30 @@ def completed_admission_deposit(root, job):
     return None
 
 
+class AdmissionHarness(NativeGameplay):
+    """Keep the second subject in its own starting cell during single-worker setup trials."""
+
+    def prepare(self, case, expected=None):
+        require(not self.actions_active and case["actor"] == 0, "Expected single-worker admission setup")
+        super().prepare(case, expected)
+        (_, worker), (_, bystander) = self.subjects
+        require(worker == self.entities["PlayerA"] and bystander != worker, "Wrong admission actor")
+        # The normal reset clears the arena for each trial. Rebuild only the idle subject's
+        # enclosure before generation so it cannot walk onto the target during a break.
+        self.console(["fill 79 208 66 81 209 66 minecraft:glass",
+                      "fill 79 208 68 81 209 68 minecraft:glass",
+                      "fill 79 208 67 79 209 67 minecraft:glass",
+                      "fill 81 208 67 81 209 67 minecraft:glass",
+                      f"tp {bystander} 80.5 208 67.5"])
+        return self.snapshot()
+
+    def release_bystander(self):
+        require(not self.actions_active, "Cannot remove the enclosure during work")
+        self.console(["fill 79 208 66 81 209 68 minecraft:air replace minecraft:glass"])
+
+
 def launch_seed(root, required=METHODS):
-    seed = NativeGameplay(root, profile=PROFILE)
+    seed = AdmissionHarness(root, profile=PROFILE)
     try:
         needle = ROOT / "build/needle"
         if (needle / "manifest.json").is_file():
@@ -106,6 +128,8 @@ def launch_seed(root, required=METHODS):
         require(required <= seed.artifacts.keys(), "Real method admission is incomplete")
         seed.wait(lambda: clean_owners(seed.snapshot().get("knownPlayers", {}).get("PlayerA", {})),
                   "Genuine prelude owners closed and certain", 35)
+        seed.actions_active = False
+        seed.release_bystander()
         save = seed.save_checkpoint()
         seed.stop("server")
         world = seed.world_hashes()

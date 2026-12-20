@@ -59,6 +59,7 @@ ADDRESS_PATHS = {
     "e2e/ek/lineage.py", "e2e/ek/qualify.py", "e2e/test_ek_lineage.py",
     "core/src/test/java/dev/aivillages/core/kernel/runtime/evidence/NativeJoinedDepositTest.java",
     "e2e/joint_cd/full_conversation_client.py", "e2e/joint_cd/test_storage_approach.py",
+    "e2e/parallel_i00/walkthrough.py", "e2e/parallel_i00/test_native_gameplay_review.py",
     "e2e/parallel_a/lifecycle_connected.py", CI,
 }
 
