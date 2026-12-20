@@ -1259,16 +1259,25 @@ public final class KernelSession implements AutoCloseable {
         return nativeLogistics().status(jobs.query(root, caller(player)));
     }
 
-    private long occupiedRevision=-1;private java.util.Set<UUID> occupiedEntities=java.util.Set.of();
-    /** Recomputed only when the job store publishes a new revision; read on every villager brain tick. */
+    private long occupiedRevision = -1, depositRevision = -1;
+    private Set<UUID> occupiedEntities = Set.of();
+    private Map<UUID, Long> depositDeadlines = Map.of();
+
+    /** Cache the two acknowledged inputs. Wall time can expire a hold even without a new revision. */
     boolean occupied(UUID entity) {
         if (jobs == null) return false;
         var snapshot = jobs.snapshot();
-        if (snapshot.revision() != occupiedRevision) {
-            occupiedEntities = dev.aivillages.core.kernel.CitizenOccupation.entities(snapshot.jobs());
+        var deposits = depositProtocol == null ? null : depositProtocol.evidence().snapshot();
+        long revision = deposits == null ? -1 : deposits.revision();
+        if (snapshot.revision() != occupiedRevision || revision != depositRevision) {
+            occupiedEntities = CitizenOccupation.entities(snapshot.jobs());
+            depositDeadlines = deposits == null ? Map.of()
+                    : CitizenOccupation.pendingDeposits(snapshot.jobs(), deposits.entries());
             occupiedRevision = snapshot.revision();
+            depositRevision = revision;
         }
-        return occupiedEntities.contains(entity);
+        Long deadline = depositDeadlines.get(entity);
+        return occupiedEntities.contains(entity) || deadline != null && clock.millis() <= deadline;
     }
 
     boolean citizen(UUID entity) {
