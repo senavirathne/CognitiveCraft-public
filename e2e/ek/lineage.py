@@ -51,6 +51,8 @@ ADDRESS_PATHS = {
     *classes("core", "main", "BootstrapController CitizenOccupation KnowledgeAccessStore LearnedWork"),
     *classes("core", "test", "BootstrapControllerTest KnowledgeAccessStoreTest LearnedWorkTest"),
     *classes("fabric", "main", "FabricConversation FabricGatewayWorld FabricRecipeTransactions KernelCommands KernelSession"),
+    *classes("fabric", "main", "logistics/MinecraftTransferAdapter"),
+    *classes("fabric", "test", "logistics/MinecraftTransferAdapterTest"),
     "e2e/compose.yml", "e2e/suite.py", "e2e/ek01.py", "e2e/ek02.py", "e2e/test_ek02.py",
     "e2e/ek/review/PLAN.md", "e2e/ek/review/address.py",
     "e2e/ek/review/review.py", "e2e/ek/review/test_review.py", "e2e/ek/review/oracle.py",
