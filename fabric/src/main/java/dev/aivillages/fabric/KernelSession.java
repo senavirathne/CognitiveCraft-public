@@ -1262,24 +1262,27 @@ public final class KernelSession implements AutoCloseable {
         return runtime.status(jobs.query(root, caller));
     }
 
-    private long occupiedRevision = -1, depositRevision = -1;
+    private long occupiedRevision = -1, depositRevision = -1, pickupRevision = -1;
     private Set<UUID> occupiedEntities = Set.of();
-    private Map<UUID, Long> depositDeadlines = Map.of();
+    private Map<UUID, Long> settlementDeadlines = Map.of();
 
-    /** Cache the two acknowledged inputs. Wall time can expire a hold even without a new revision. */
+    /** Cache acknowledged job and evidence revisions. Wall time can expire a hold even without a new revision. */
     boolean occupied(UUID entity) {
         if (jobs == null) return false;
         var snapshot = jobs.snapshot();
         var deposits = depositProtocol == null ? null : depositProtocol.evidence().snapshot();
-        long revision = deposits == null ? -1 : deposits.revision();
-        if (snapshot.revision() != occupiedRevision || revision != depositRevision) {
+        var pickups = pickupProtocol == null ? null : pickupProtocol.evidence().snapshot();
+        long d = deposits == null ? -1 : deposits.revision();
+        long p = pickups == null ? -1 : pickups.revision();
+        if (snapshot.revision() != occupiedRevision || d != depositRevision || p != pickupRevision) {
             occupiedEntities = CitizenOccupation.entities(snapshot.jobs());
-            depositDeadlines = deposits == null ? Map.of()
-                    : CitizenOccupation.pendingDeposits(snapshot.jobs(), deposits.entries());
+            settlementDeadlines = CitizenOccupation.pendingSettlements(snapshot.jobs(),
+                    pickups == null ? List.of() : pickups.entries(), deposits == null ? List.of() : deposits.entries());
             occupiedRevision = snapshot.revision();
-            depositRevision = revision;
+            depositRevision = d;
+            pickupRevision = p;
         }
-        Long deadline = depositDeadlines.get(entity);
+        Long deadline = settlementDeadlines.get(entity);
         return occupiedEntities.contains(entity) || deadline != null && clock.millis() <= deadline;
     }
 
