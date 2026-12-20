@@ -32,6 +32,42 @@ final class NativeJoinedDepositTest {
         var usage=new EnumMap<Budgets.Kind,Long>(Budgets.Kind.class);usage.putAll(p.result().usage());usage.put(Budgets.Kind.ATTEMPTED_EFFECTS,3L);usage.put(Budgets.Kind.COMMITTED_EFFECTS,3L);
         return new Entry(intent,NativeDeposit.observed(intent,afterActor,afterChest,"",receipt,usage));
     }
+    @Test void interruptedDepositKeepsOnlyItsOwnUncertainWorkerUntilVerificationOrDeadline() {
+        var e = entry();
+        var intent = e.intent();
+        var key = intent.key();
+        var actor = e.result().receipt().actor();
+        var request = new Contracts.ValidatedRequest(new Contracts.CapabilityRequest(OakLogDelivery.ID,
+                Map.of("actor", new Contracts.ActorValue(actor))), intent.origin(),
+                new Contracts.ObservationRef(UUID.randomUUID(), 1, actor.dimension()));
+        long deadline = intent.conditions().deadlineEpochMillis();
+        var limits = new Budgets.Limits(Map.of(Budgets.Kind.CALLS, 1L), deadline);
+        var method = new Contracts.ArtifactRef(OakLogDelivery.ID, "a".repeat(64));
+        var ref = new Jobs.ExecutionReference(intent.run(), method, List.of(method));
+        class Cohort {
+            Jobs.Job interrupted(UUID id, long generation, boolean uncertain) {
+                var attempt = new Jobs.Attempt(id, generation, actor, request, limits, List.of(ref),
+                        Map.of(), List.of(), 0, 0, null, uncertain, 0);
+                return new Jobs.Job(key.step(), UUID.randomUUID(), 3, request, null, List.of(), List.of(),
+                        Jobs.State.INTERRUPTED, Outcomes.Reason.INTERRUPTED, null, limits, Map.of(), generation,
+                        List.of(attempt), List.of());
+            }
+        }
+        var cohort = new Cohort();
+        var job = cohort.interrupted(key.attempt(), key.generation(), true);
+        assertTrue(CitizenOccupation.entities(List.of(job)).isEmpty());
+        var holds = CitizenOccupation.pendingDeposits(List.of(job), List.of(e));
+        assertEquals(Map.of(actor.entityId(), deadline), holds);
+        var verified = new Entry(intent, e.result(), new Verification(Reconciliation.SAVED_COMPLETE,
+                e.result().actor(), e.result().chest(), marker(e), marker(e), UUID.randomUUID(), 100, saved(e)));
+        assertTrue(CitizenOccupation.pendingDeposits(List.of(job), List.of(verified)).isEmpty());
+        assertTrue(CitizenOccupation.pendingDeposits(List.of(job), List.of()).isEmpty());
+        for (var unrelated : List.of(cohort.interrupted(UUID.randomUUID(), key.generation(), true),
+                cohort.interrupted(key.attempt(), key.generation() + 1, true),
+                cohort.interrupted(key.attempt(), key.generation(), false)))
+            assertTrue(CitizenOccupation.pendingDeposits(List.of(unrelated), List.of(e)).isEmpty());
+    }
+
     static Marker marker(Entry e){return new Marker(e.token(),e.intent().digest(),MarkerPhase.RESULT,e.result().digest());}
     static NativePickup.Observation saved(Entry e) {
         var prefix=e.intent().pickupPrefix();var p=prefix.pickup();var marker=marker(e);var rows=new ArrayList<NativePickup.MembershipWitness>();
