@@ -20,6 +20,9 @@ TREE = "57f9e10300e90a3e71b39e5d5922eff36b6267b5"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
 # Runs 49274878266 and 49315594390 exposed both asks of their drawn cases.
 EXCLUDED = frozenset({
+    # Run 50646333603 passed gameplay before the cumulative owner decision.
+    "4137c3685daf090b9a6b760be422568ec298c4e5b3bb9cc9fb0436fb1b1149c9",
+    "5aba5457c0c89dcab01e7df31e97153ae1d7e53046a980af6869ba3f051e2f7b",
     # EK02 run 50000321669 completed both W01 requests before W02 failed.
     "97f5e06396c03cc22d4c46334619c2c05bfae6eb0ea855594be6f13d5c9ec6a5",
     "3254233bc950be2ea78cd7521afcab735287a2df55fb5e75bb51974203cd8ce6",
