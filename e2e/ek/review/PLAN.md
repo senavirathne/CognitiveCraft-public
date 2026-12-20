@@ -99,3 +99,11 @@ job, method, and per-tick slot transfers with before/after menu screenshots.
 The two procedures also require six native writer records each. Check both
 foreign identifiers, a near namesake and stale names. Any hidden suggestion,
 extra attempt, new grant or outbound inference attempt fails review.
+
+Run 50000321669 exposed both W01 requests and one W02 assignment. Exclude the
+two request IDs and the canonical W02 assignment digest on subsequent draws.
+Keep the failed archive as the revocation regression. Match each suggestion
+response to its outstanding request within that client's boot. Reuse of a
+transaction number requires completion of the previous request. Check both
+denials and fresh visibility after the opt-out acknowledgement, then verify
+the saved enrollment against the second client's citizen, entity and principal.

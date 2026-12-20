@@ -12,6 +12,10 @@ from review import digest, pick, retain, seal, software, vault
 
 LANES = ("chat", "typed", "shared")
 CASES = "cases/W02-ADDRESS"
+# Exclude the exposed wording, name pair and relay independent of the software freeze.
+EXPOSED = frozenset({
+    "fb2946ea777df4878cb12c66f519dd0c2b73ec32e1c692f753636ac1fc66d7fa",  # 50000321669
+})
 
 
 def population(ends):
@@ -44,7 +48,8 @@ def freeze(folder, audit=False):
     product, (source, *ends) = resolve(request["reuse"])
     need(initial[key(source)] == eligible_stock()[key(source)] and all(not initial[key(p)] for p in ends),
          "ineligible bindings")
-    pool = population(ends)
+    pool = [case for case in population(ends) if sha(canonical(case)) not in EXPOSED]
+    need(len(pool) >= 2, "no fresh W02 selection and reserve")
     return {"manifest":digest(folder.parent/"freeze.json"), "w01":digest(blind/"review/result.json"),
             "parent":parent, "plank":plank, "product":product, "stock":initial, "source":source,
             "ends":ends, "pool":sha(canonical(pool)), "access":sha(canonical(access))}, pool
@@ -66,11 +71,33 @@ def draw(folder):
 
 def wire(events, name):
     text = f"aivillage kernel learned {name} "
-    transactions = [e["data"]["transaction"] for e in events if e["kind"] == "suggestion-request"
-                    and e["data"]["text"].lstrip("/") == text]
-    need(transactions and len(transactions) == len(set(transactions)), "missing or repeated completion")
-    return [one(e["data"]["values"] for e in events if e["kind"] == "suggestion-response"
-                and e["data"]["transaction"] == tx) for tx in transactions]
+    # The client can recycle a transaction ID immediately after its reply.
+    # Bind each response to the outstanding request, preserving request order.
+    ids = {e["data"]["transaction"] for e in events if e["kind"] == "suggestion-request"
+           and e["data"]["text"].lstrip("/") == text}
+    need(ids, "missing completion request")
+    pending, results = {}, []
+    for event in events:
+        data = event["data"]
+        if event["kind"] not in ("suggestion-request", "suggestion-response"):
+            continue
+        tx = data["transaction"]
+        if tx not in ids:
+            continue
+        if event["kind"] == "suggestion-request":
+            need(tx not in pending, "overlapping suggestion requests")
+            if data["text"].lstrip("/") == text:
+                pending[tx] = len(results)
+                results.append(None)
+            else:
+                pending[tx] = None
+        else:
+            need(tx in pending, "unmatched suggestion response")
+            index = pending.pop(tx)
+            if index is not None:
+                results[index] = data["values"]
+    need(not pending, "missing suggestion response")
+    return results
 
 
 def feedback(events):
@@ -122,8 +149,15 @@ def check(folder, report, audit):
             need(wire(owner, "Ada")[0] and not wire(owner, "Ada")[-1] and
                  any("Citizen unavailable" in t for t in feedback(owner)), "old name still usable")
         if lane == "shared":
-            need(shared not in seen[-1] and shared not in replies[-1] and
-                 any("personal-learning=APPLIED" in t for t in feedback(stranger)), "revocation failed")
+            applied = one(i for i, e in enumerate(stranger) if e["kind"] == "feedback"
+                          and "personal-learning=APPLIED" in e["data"]["text"])
+            revoked = stranger[applied + 1:]
+            after_replies = feedback(revoked)
+            need(not any(shared in v for v in wire(revoked, neighbor))
+                 and any("Learned work" in t for t in after_replies)
+                 and not any(shared in t for t in after_replies)
+                 and sum("Choose an available method" in t for t in after_replies) >= 2,
+                 "revocation failed")
         for foreign in (name, people["citizens"][A]):
             need(not any(wire(stranger, foreign)), "foreign completion")
         need(sum("Choose one available citizen" in t for t in feedback(stranger)) >= 2 and
@@ -159,6 +193,11 @@ def check(folder, report, audit):
         rights = records(world, "knowledge-access")
         need([v for v in rights if v["kind"] != "personal-citizen"] == initial and
              len(rights) == len(initial) + int(who == B) and catalog(world) == methods, "new grant or method")
+        if who == B:
+            opted = one(v["value"] for v in rights if v["kind"] == "personal-citizen")
+            need(opted["actor"]["citizenId"] == people["citizens"][B]
+                 and opted["actor"]["entityId"] == people["entities"][B]
+                 and opted["owner"]["principal"]["id"] == people["players"][B], "wrong personal enrollment")
         need(len(records(world, "jobs")) == len(records(blind/"stopped/blind", "jobs"))+1, "unexpected jobs")
         effects = gateway(writer,proof,attempt,changes,[capture.leaves[p]["sha256"] for p in products],product) if who == A else []
         report[lane] = {**proof, "actor":people["entities"][who], "method":ref, "changes":changes,

@@ -288,3 +288,23 @@ class Address(unittest.TestCase):
                 wire(events, "Test")
         with self.assertRaises(o.Violation):
             wire([query,reply], "Other")
+
+    def test_recycled_transaction_is_scoped_to_each_request(self):
+        from address import wire
+
+        def ask(name):
+            return {"kind": "suggestion-request",
+                    "data": {"transaction": 0, "text": "aivillage kernel learned " + name + " "}}
+
+        def answer(values):
+            return {"kind": "suggestion-response", "data": {"transaction": 0, "values": values}}
+
+        query, reply = ask("Neighbor"), answer(["shared"])
+        foreign, empty = ask("Other"), answer([])
+        stream = [query, reply, foreign, empty, query, empty]
+        self.assertEqual(wire(stream, "Neighbor"), [["shared"], []])
+        self.assertEqual(wire(stream, "Other"), [[]])
+        for malformed in ([query, foreign, empty], [query, reply, empty, query, empty],
+                          [query, reply, query], [reply, query, empty]):
+            with self.assertRaises(ValueError):
+                wire(malformed, "Neighbor")
