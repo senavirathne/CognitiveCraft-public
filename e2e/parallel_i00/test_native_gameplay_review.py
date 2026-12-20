@@ -24,6 +24,38 @@ class NativeGameplayReviewTests(unittest.TestCase):
         path.write_text(json.dumps({**self.identity, **fields, "profile": profile,
           "status": "PASS_INDEPENDENT_NATIVE_REVIEW", "requiredCases": len(rows), "cases": rows}))
 
+    def test_admission_keeps_only_the_idle_villager_out_of_the_work_area(self):
+        from e2e.parallel_i00.walkthrough import AdmissionHarness
+        from unittest.mock import patch
+
+        harness = object.__new__(AdmissionHarness)
+        harness.subjects = [("ada", "worker"), ("mira", "bystander")]
+        harness.entities = {"PlayerA": "worker"}
+        harness.actions_active = False
+        commands = []
+        harness.console = commands.extend
+        harness.snapshot = lambda: {}
+        with patch("e2e.parallel_i00.walkthrough.NativeGameplay.prepare"):
+            harness.prepare({"actor": 0})
+            self.assertEqual(["tp bystander 80.5 208 67.5"], [c for c in commands if c.startswith("tp ")])
+            self.assertFalse(any("worker" in c or "NoAI" in c for c in commands))
+            walls = set()
+            for cmd in commands:
+                if cmd.startswith("fill "):
+                    _, x1, y1, z1, x2, y2, z2, block = cmd.split()
+                    self.assertEqual("minecraft:glass", block)
+                    walls.update((x,y,z) for x in range(int(x1),int(x2)+1)
+                                 for y in range(int(y1),int(y2)+1) for z in range(int(z1),int(z2)+1))
+            self.assertEqual({(x,y,z) for x in range(79,82) for y in (208,209) for z in range(66,69)
+                              if (x,z) != (80,67)}, walls)
+            harness.release_bystander()
+            self.assertEqual("fill 79 208 66 81 209 68 minecraft:air replace minecraft:glass", commands[-1])
+            harness.actions_active = True
+            with self.assertRaises(AssertionError):
+                harness.prepare({"actor": 0})
+            with self.assertRaises(AssertionError):
+                harness.release_bystander()
+
     def test_missing_generation_counter_does_not_hide_failed_native_kernel(self):
         self.assertFalse(ready_kernel({"needleCalls": 0, "kernelLoading": True}))
         self.assertTrue(ready_kernel({"needleCalls": 0, "generationCalls": 0}))
