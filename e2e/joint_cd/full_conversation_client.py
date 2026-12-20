@@ -541,7 +541,11 @@ def handoff(h):
     h.fixture("handoff")
     second_citizen(h)
     h.console([
-        *CLEAR_ARENA,
+        # Keep PlayerB's original closed pen (x=14..16, z=1..4). Removing
+        # Bob's AI does not stop a roaming bystander from pushing him.
+        CLEAR_ARENA[0],
+        "fill -1 201 -1 13 203 15 minecraft:air",
+        "fill 14 201 5 21 203 15 minecraft:air",
         "tp PlayerA 2.5 201 10.5 180 0",
         f'data modify entity {h.entities[A]} Inventory set value [{{id:"{LOGS}",count:9}}]',
         f'data modify entity {h.entities["Bob"]} Inventory set value [{{id:"{LOGS}",count:1}}]',
