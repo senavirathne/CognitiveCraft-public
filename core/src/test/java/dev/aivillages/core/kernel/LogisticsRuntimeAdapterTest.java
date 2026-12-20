@@ -47,6 +47,53 @@ class LogisticsRuntimeAdapterTest {
         }
     }
 
+    @Test void onlyTheSubmittingPrincipalCanSeeAnUnacknowledgedAdmission() {
+        var f = new Owner();
+        var proposal = UUID.randomUUID();
+        var submitted = f.runtime.submit(proposal, f.request, f.origin, f.seen, ONE_EFFECT);
+        assertEquals(Code.PENDING, submitted.code());
+        var id = submitted.job().id();
+        assertTrue(f.jobs.logisticsAdmissionPending(id, f.origin));
+        assertFalse(f.jobs.logisticsAdmissionPending(proposal, f.origin));
+        assertFalse(f.jobs.logisticsAdmissionPending(id, JobLifecycleStoreTest.owner(f.origin.scope().worldId())));
+        assertFalse(f.jobs.logisticsAdmissionPending(id, JobLifecycleStoreTest.owner(UUID.randomUUID())));
+        assertThrows(SecurityException.class, () -> f.jobs.query(id, f.origin));
+        assertFalse(f.jobs.mayControl(id, 0, f.origin));
+        assertTrue(f.jobs.bySubmission(proposal, f.origin).isEmpty());
+        f.jobs.tick();
+        assertFalse(f.jobs.logisticsAdmissionPending(id, f.origin));
+        var ready = f.jobs.query(id, f.origin);
+        assertEquals(State.READY, ready.state());
+        assertTrue(f.runtime.assign(ready).accepted());
+        assertFalse(f.jobs.logisticsAdmissionPending(id, f.origin));
+        assertEquals(ready, f.jobs.query(id, f.origin));
+    }
+
+    @Test void aFailedPublicationAndOtherJobTypesAreNotPendingLogistics() {
+        var f = new Owner();
+        var memory = new JobLifecycleStoreTest.Memory(f.origin.scope().worldId());
+        memory.hold = true;
+        var jobs = new JobLifecycleStore(memory.state, memory,
+                JobLifecycleStore.privateJobs((actor, caller) -> f.origin.equals(caller)), stop -> {},
+                LogisticsInvocation.catalog(PlanningGoals.catalog()), JobLifecycleStoreTest.environment(), CLOCK,
+                Settings.defaults(), false);
+        var runtime = new LogisticsRuntimeAdapter(jobs, CLOCK);
+        var id = runtime.submit(UUID.randomUUID(), f.request, f.origin, f.seen, ONE_EFFECT).job().id();
+        jobs.tick();
+        assertTrue(jobs.logisticsAdmissionPending(id, f.origin));
+        memory.held.completeExceptionally(new IllegalStateException("failed publication"));
+        jobs.tick();
+        assertFalse(jobs.logisticsAdmissionPending(id, f.origin));
+        assertThrows(SecurityException.class, () -> jobs.query(id, f.origin));
+
+        var other = new JobLifecycleStoreTest.Scene();
+        other.memory.hold = true;
+        var crop = other.store.create(id, id, JobLifecycleStoreTest.request(other.actor, 1), other.owner,
+                f.seen, JobLifecycleStoreTest.limits(11_000), List.of());
+        assertEquals(Code.PENDING, crop.code());
+        assertFalse(other.store.logisticsAdmissionPending(id, other.owner));
+    }
+
     @Test void savedSettlementCreditsTheOriginalJobAfterAcknowledgementOnce() {
         var f = new Owner();
         var request = new LogisticsInvocation(LogisticsInvocation.Mode.TRANSFER_EXISTING, 1, 90, null,
