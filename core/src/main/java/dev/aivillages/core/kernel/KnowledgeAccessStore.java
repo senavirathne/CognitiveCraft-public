@@ -262,6 +262,12 @@ public final class KnowledgeAccessStore implements AttemptEligibilityPolicy,Auto
             var execution=a.executions().stream().filter(e->source.learned(job,e.artifact(),a.worker(),work)).findFirst().orElse(null);
             if(execution==null)return result(Code.PENDING,null,jobId,work.count,0);
             var old=snapshot();
+            // Opting out rescans completed jobs. A shared resource execution without a
+            // research trial is still reuse, even when the worker can no longer use it.
+            if (ResourceDelivery.resource(execution.artifact().capability())
+                    && old.legacyMethods().contains(execution.artifact())
+                    && a.usage().getOrDefault(Budgets.Kind.TRIALS, 0L) == 0)
+                return result(Code.DUPLICATE, null, jobId, work.count, 0);
             // Keep first-use sharing for legacy outcomes only. New procedures belong to their learner.
             boolean firstShared=!Procedure.is(execution.artifact().capability())
                     && old.legacyMethods().stream().noneMatch(r->r.capability().name().equals(execution.artifact().capability().name()));
