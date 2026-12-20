@@ -1,5 +1,6 @@
 import re
 import unittest
+from unittest.mock import Mock
 
 import full_conversation_client as client  # puts e2e/ on sys.path
 import fixtures
@@ -7,10 +8,10 @@ import fixtures
 EYE = 1.62
 
 
-def solids():
+def solids(setup=()):
     """Non-air blocks the shared arena commands place at player height."""
     blocks = set()
-    for command in fixtures.commands(two=True):
+    for command in [*fixtures.commands(two=True), *setup]:
         match = re.match(r"(fill|setblock) (-?\d+) (-?\d+) (-?\d+)(?: (-?\d+) (-?\d+) (-?\d+))? minecraft:(\w+)", command)
         if not match:
             continue
@@ -33,6 +34,21 @@ def blocked(position, target, steps=400):
         if cell in walls:
             return cell
     return None
+
+
+class HandoffArenaTest(unittest.TestCase):
+    def test_setup_keeps_the_bystander_enclosed_and_the_route_to_bob_open(self):
+        # Run 50646333603: the second player's Ada walked into Bob before delivery.
+        h = Mock(entities={client.A: "sender", client.B: "bystander"}, citizens={client.A: "ada"})
+        h.enroll.side_effect = lambda *_: h.entities.update({client.A: "recipient"})
+        h.gameplay.side_effect = StopIteration
+        with self.assertRaises(StopIteration):
+            client.handoff(h)
+        setup = [command for call in h.console.call_args_list for command in call.args[0]]
+        cells = {(x, z) for x, y, z in solids(setup) if y == 201 and -2 < x < 22 and -2 < z < 16}
+        pen = {(x, z) for x in range(14, 17) for z in range(1, 5)
+               if x in (14, 16) or z in (1, 4)}
+        self.assertEqual(pen, cells)
 
 
 class DonationApproachTest(unittest.TestCase):
