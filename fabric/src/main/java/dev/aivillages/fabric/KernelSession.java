@@ -1256,7 +1256,10 @@ public final class KernelSession implements AutoCloseable {
     }
 
     String logisticsStatus(ServerPlayer player, UUID root) {
-        return nativeLogistics().status(jobs.query(root, caller(player)));
+        var runtime = nativeLogistics();
+        var caller = caller(player);
+        if (jobs.logisticsAdmissionPending(root, caller)) return "Logistics job=" + root + " state=PENDING_PUBLICATION";
+        return runtime.status(jobs.query(root, caller));
     }
 
     private long occupiedRevision = -1, depositRevision = -1;

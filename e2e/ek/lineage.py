@@ -48,8 +48,8 @@ EK01 = {
 
 
 ADDRESS_PATHS = {
-    *classes("core", "main", "BootstrapController CitizenOccupation KnowledgeAccessStore LearnedWork"),
-    *classes("core", "test", "BootstrapControllerTest KnowledgeAccessStoreTest LearnedWorkTest"),
+    *classes("core", "main", "BootstrapController CitizenOccupation JobLifecycleStore KnowledgeAccessStore LearnedWork"),
+    *classes("core", "test", "BootstrapControllerTest KnowledgeAccessStoreTest LearnedWorkTest LogisticsRuntimeAdapterTest"),
     *classes("fabric", "main", "FabricConversation FabricGatewayWorld FabricRecipeTransactions KernelCommands KernelSession"),
     *classes("fabric", "main", "logistics/MinecraftTransferAdapter"),
     *classes("fabric", "test", "logistics/MinecraftTransferAdapterTest"),

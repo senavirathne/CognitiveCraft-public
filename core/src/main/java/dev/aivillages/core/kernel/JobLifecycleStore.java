@@ -296,6 +296,20 @@ public final class JobLifecycleStore {
         return invocation != null && invocation.recipient() != null && invocation.recipient().entityId().equals(entity);
     }
 
+    /** A private admission acknowledgement only. No pending job may be queried or used for control. */
+    public boolean logisticsAdmissionPending(UUID id, TrustedContext caller) {
+        thread();
+        if (pending == null || readOnly || fenced || !sameWorld(caller) || clock.millis() >= deadline
+                || find(id) != null) return false;
+        for (var job : pending.jobs()) {
+            if (job.id().equals(id)) {
+                return job.revision() == 1 && job.origin().equals(caller) && policy.mayRead(caller, job)
+                        && LogisticsInvocation.of(job.request().request()) != null;
+            }
+        }
+        return false;
+    }
+
     public Job query(UUID id, TrustedContext caller) {
         thread(); Job job = historicalFind(id);
         if (job == null || !sameWorld(caller) || !policy.mayRead(caller, job))
