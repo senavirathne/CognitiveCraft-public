@@ -80,12 +80,20 @@ class OriginalCampaign(NativeGameplay):
             worker = self.entities["PlayerA"]
             idle = [entity for _, entity in self.subjects if entity != worker]
             require(len(idle) == 1 and self.subjects[case["actor"]][1] == worker, "Wrong gathering worker")
-            setup = idle_enclosure(idle[0], 83, 64)
+            pens = {idle[0]: 64}
             if self.legacy_entity:
                 require(self.legacy_entity not in (worker, idle[0]), "Legacy worker overlaps the gathering pair")
-                setup += idle_enclosure(self.legacy_entity, 83, 68)
-            self.console(setup)
-            state = self.snapshot()
+                pens[self.legacy_entity] = 68
+            self.console([cmd for entity, z in pens.items() for cmd in idle_enclosure(entity, 83, z)])
+
+            def separated():
+                frame = self.snapshot()
+                actors = {a["uuid"]: a["pos"] for a in frame["actors"]}
+                if worker in actors and all(entity in actors and 83 <= actors[entity][0] < 84
+                                            and z <= actors[entity][2] < z + 1 for entity, z in pens.items()):
+                    return frame
+
+            state = self.wait(separated, "Idle villagers outside the gathering path before submission", 10)
         if case["mode"] != "recovery" or case["interruption"] != "restart":
             return state
         earlier = {actor["uuid"] for actor in state["actors"]}

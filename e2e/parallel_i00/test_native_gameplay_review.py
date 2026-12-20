@@ -32,14 +32,25 @@ class NativeGameplayReviewTests(unittest.TestCase):
         h.subjects = [("first", "a"), ("second", "b")]
         h.legacy_entity = "bread"
         h.actions_active = False
-        h.snapshot = lambda: {"actors": []}
+        stale = {"actors": [{"uuid": "bread", "pos": [69.7, 209, 65.9]}]}
+
+        def observe(probe, *args):
+            self.assertFalse(probe())
+            h.snapshot = lambda: current
+            return probe()
+
+        h.wait = observe
         commands = []
         h.console = commands.extend
         with patch("e2e.parallel_i00.campaign.NativeGameplay.prepare", return_value={}):
             for index, worker, idle in ((0, "a", "b"), (1, "b", "a")):
                 commands.clear()
                 h.entities = {"PlayerA": worker}
-                h.prepare({"mode": "compose", "worldLogs": 4, "actor": index})
+                h.snapshot = lambda: stale
+                current = {"actors": [{"uuid": worker, "pos": [66.5, 208, 67.5]},
+                                      {"uuid": idle, "pos": [83.5, 208, 64.5]},
+                                      {"uuid": "bread", "pos": [83.5, 208, 68.5]}]}
+                self.assertIs(current, h.prepare({"mode": "compose", "worldLogs": 4, "actor": index}))
                 moves = [cmd.split() for cmd in commands if cmd.startswith("tp ")]
                 self.assertEqual({idle, "bread"}, {cmd[1] for cmd in moves})
                 self.assertEqual(2, len({tuple(cmd[2:]) for cmd in moves}))
