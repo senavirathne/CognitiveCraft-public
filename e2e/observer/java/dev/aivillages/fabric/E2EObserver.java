@@ -24,6 +24,11 @@ import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -388,6 +393,42 @@ public final class E2EObserver implements ModInitializer {
         return out;
     }
 
+    // A forced exit can interrupt even a single large write. Only the immutable frame
+    // staged before that append may supply its missing suffix. Keep it for review.
+    private static void finishInterruptedFrame(Path log, Path staged) throws IOException {
+        if (!Files.exists(log)) return;
+        try (var input = new RandomAccessFile(log.toFile(), "r")) {
+            long end = input.length();
+            if (end == 0) return;
+            input.seek(end - 1);
+            if (input.read() == '\n') return;
+            byte[] frame = Files.readAllBytes(staged);
+            int size = (int) Math.min(end, (long) frame.length + 1);
+            byte[] tail = new byte[size];
+            input.seek(end - size);
+            input.readFully(tail);
+            int start = size;
+            while (start > 0 && tail[start - 1] != '\n') start--;
+            int written = size - start;
+            if (written > frame.length || !Arrays.equals(tail, start, size, frame, 0, written)
+                    || frame[frame.length - 1] != '}')
+                throw new IOException("Unmatched interrupted observation at " + end);
+            byte[] suffix = Arrays.copyOfRange(frame, written, frame.length + 1);
+            suffix[suffix.length - 1] = '\n';
+            append(log, suffix);
+            Files.move(staged, log.resolveSibling("interrupted-" + end + ".json"));
+        }
+    }
+
+    private static void append(Path log, byte[] frame) throws IOException {
+        try (var channel = FileChannel.open(log, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+            if (channel.write(ByteBuffer.wrap(frame)) != frame.length)
+                throw new IOException("Short observer frame append");
+        }
+    }
+
+    private boolean logOpened;
+
     // The writer thread and the server-stop hook both flush; one append at a time keeps each line whole.
     private synchronized void flush() {
         var data = pending.getAndSet(null);
@@ -402,11 +443,15 @@ public final class E2EObserver implements ModInitializer {
             }
             if (data == null) return;
             var temp = root.resolve("server/snapshot.tmp");
+            var log = root.resolve("server/observations.jsonl");
+            if (!logOpened) {
+                finishInterruptedFrame(log, temp);
+                logOpened = true;
+            }
             Files.writeString(temp, data);
+            append(log, (data + "\n").getBytes(StandardCharsets.UTF_8));
             Files.move(temp, root.resolve("server/snapshot.json"), StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE);
-            Files.writeString(root.resolve("server/observations.jsonl"), data + "\n",
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (Exception failure) { throw new IllegalStateException("Read-only E2E evidence", failure); }
     }
 }
