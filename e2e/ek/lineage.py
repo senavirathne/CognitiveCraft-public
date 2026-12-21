@@ -76,6 +76,8 @@ MOVEMENT_PUBLIC = {
 }
 MOVEMENT_PATHS = {
     *MOVEMENT_PUBLIC,
+    *classes("fabric", "gameTest", "FollowRouteGameTests"),
+    *classes("fabric", "main", "logistics/FollowObservationAdapter"),
     "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
     *classes("core", "main", "JobLifecycleStore"),
     *classes("core", "test", "LogisticsRuntimeAdapterTest"),
