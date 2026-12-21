@@ -14,6 +14,10 @@ PREVIOUS = "338775a230385e73016d4682a35843dfcb44b79f"
 PREVIOUS_TREE = "57f9e10300e90a3e71b39e5d5922eff36b6267b5"
 ADDRESS_REF = "refs/heads/work/ek02-address-learned-work"
 ADDRESS_TEST = "fe84dfeb236cd987a27dfef0f2beded6a237da52"
+EK02 = "5ae6fda571aec5b98e2496d5ce6a105cc70144b9"
+EK02_TREE = "f9c521a2b78177b9053a09ed362cb1ff9d5b4d23"
+MOVEMENT_REF = "refs/heads/work/ek03-movement-owner"
+MOVEMENT_TEST = "5e2fd27ae6660d2335c7f58eab944a2b70d4da07"
 CI = ".github/workflows/ci.yml"
 INTEGRATION = "refs/remotes/origin/integration/ek-executable-knowledge"
 HISTORY = {
@@ -60,6 +64,27 @@ ADDRESS_PATHS = {
     "core/src/test/java/dev/aivillages/core/kernel/runtime/evidence/NativeJoinedDepositTest.java",
     "e2e/joint_cd/full_conversation_client.py", "e2e/joint_cd/test_storage_approach.py",
     "e2e/parallel_i00/campaign.py", "e2e/parallel_i00/walkthrough.py", "e2e/parallel_i00/test_native_gameplay_review.py",
+    "e2e/parallel_a/lifecycle_connected.py", CI,
+}
+
+
+MOVEMENT_PUBLIC = {
+    "e2e/compose.yml", "e2e/ek03.py", "e2e/runtime.py", "e2e/suite.py",
+    "e2e/ek/movement/ek-movement.mixins.json",
+    "e2e/ek/movement/java/dev/aivillages/e2e/motion/NavigationMixin.java",
+    "e2e/ek/movement/java/dev/aivillages/fabric/MovementWitness.java",
+}
+MOVEMENT_PATHS = {
+    *MOVEMENT_PUBLIC,
+    *classes("core", "main", "SurvivalGateway"),
+    *classes("core", "test", """AxeTestSupport GatewayChecks GatewayJUnitTest OakLogTestSupport
+                                OakPlankTestSupport PlacementTestSupport StickTestSupport TableTestSupport"""),
+    *classes("fabric", "main", "FabricGatewayWorld FabricLogisticsRuntime FarmPort GatewayControl"),
+    *classes("fabric", "test", "GatewayControlTest"),
+    *classes("fabric", "gameTest", "RecipeLandingGameTests"),
+    "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/address.py",
+    "e2e/ek/review/movement.py", "e2e/ek/review/test_movement.py",
+    "e2e/ek/lineage.py", "e2e/ek/qualify.py", "e2e/test_ek_lineage.py",
     "e2e/parallel_a/lifecycle_connected.py", CI,
 }
 
@@ -125,6 +150,24 @@ def address_ancestry(head):
     return paths
 
 
+def movement_ancestry(head):
+    address_ancestry(EK02)
+    require(git("rev-parse", EK02 + "^") == "669e9e3fcb5b9834ef88ef46f4316f0cdf2cee09" and
+            all(git("rev-parse", EK02 + suffix) == EK02_TREE for suffix in ("^{tree}", "^^{tree}")),
+            "EK02 differs from the tested tree")
+    previous, paths = EK02, set()
+    for index, row in enumerate(git("rev-list", "--reverse", "--parents", EK02 + ".." + head).splitlines()):
+        current, *parents = row.split()
+        require(parents == [previous], "Nonlinear EK03 history")
+        delta = inspect_change(git("diff", "--raw", "--no-renames", previous, current), MOVEMENT_PATHS)
+        if not index:
+            require(current == MOVEMENT_TEST and delta == MOVEMENT_PUBLIC, "Movement regression must come first")
+        paths.update(delta)
+        previous = current
+    require(previous == head and paths, "Empty EK03 history")
+    return paths
+
+
 def marker(before, after, parent, stage="EK01"):
     needle = f"# {stage} source: pending\n"
     require(before.count(needle) == 1 and after == before.replace(needle, f"# {stage} source: " + parent + "\n"),
@@ -134,15 +177,17 @@ def marker(before, after, parent, stage="EK01"):
 def event():
     """Called from the inherited gates. No environment variable can opt an arbitrary tree into joint mode."""
     head = git("rev-parse", "HEAD")
-    address = os.environ.get("GITHUB_REF") == ADDRESS_REF
-    require((address or os.environ.get("GITHUB_REF") == REF) and os.environ.get("GITHUB_SHA") == head,
-            "Wrong EK qualification event or checkout")
-    require(git("rev-parse", INTEGRATION) == (PREVIOUS if address else EK00), "Wrong accepted predecessor")
+    stages = {REF: ("EK01", EK00, ancestry), ADDRESS_REF: ("EK02", PREVIOUS, address_ancestry),
+              MOVEMENT_REF: ("EK03", EK02, movement_ancestry)}
+    ref = os.environ.get("GITHUB_REF")
+    require(ref in stages and os.environ.get("GITHUB_SHA") == head, "Wrong EK qualification event or checkout")
+    stage, predecessor, verify = stages[ref]
+    require(git("rev-parse", INTEGRATION) == predecessor, "Wrong accepted predecessor")
     require(not git("status", "--porcelain", "--untracked-files=no"), "Dirty EK checkout")
     parent = git("rev-parse", "HEAD^")
     require(git("diff", "--name-only", parent, head) == CI, "Expected only the launch marker")
-    marker(git("show", parent + ":" + CI), git("show", head + ":" + CI), parent, "EK02" if address else "EK01")
-    (address_ancestry if address else ancestry)(head)
+    marker(git("show", parent + ":" + CI), git("show", head + ":" + CI), parent, stage)
+    verify(head)
     return J06
 
 
@@ -150,6 +195,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true", help="inspect local history without accepting an event")
     if parser.parse_args().preflight:
-        print("EK02 staging paths checked:", len(address_ancestry(git("rev-parse", "HEAD"))))
+        print("EK03 staging paths checked:", len(movement_ancestry(git("rev-parse", "HEAD"))))
     else:
         print(event())

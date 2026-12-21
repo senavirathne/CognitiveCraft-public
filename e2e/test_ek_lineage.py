@@ -88,3 +88,16 @@ class Ownership(unittest.TestCase):
             lineage.marker(before, before.replace("pending", parent), parent)
         with self.assertRaises(ValueError):
             lineage.inspect_change(":100644 100644 a b M\te2e/ek00.py", lineage.ADDRESS_PATHS)
+
+    def test_movement_run_adds_public_pair_and_separate_world_copies(self):
+        self.assertEqual(profiles(True, "ek02", True, True), [("ek03-public", "movement")])
+        for lane in ("ek01", "ek00"):
+            self.assertEqual(profiles(True, lane, True, True), profiles(True, lane, True))
+        self.assertEqual(profiles(True, "candidate", True, True), profiles(True, "candidate", True)
+                         + [("ek03-public", "movement"), ("ek03-trials", "trials")])
+        with self.assertRaises(ValueError):
+            profiles(True, "candidate", False, True)
+        with self.assertRaises(ValueError):
+            lineage.inspect_change(":100644 100644 a b M\te2e/ek02.py", lineage.MOVEMENT_PATHS)
+        with self.assertRaises(ValueError):
+            lineage.inspect_change(":100644 100644 a b M\te2e/ek_evidence.py", lineage.MOVEMENT_PATHS)
