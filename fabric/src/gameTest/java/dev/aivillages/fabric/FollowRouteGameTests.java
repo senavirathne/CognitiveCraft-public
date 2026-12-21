@@ -37,4 +37,37 @@ public final class FollowRouteGameTests {
             h.succeed();
         });
     }
+
+    @GameTest(maxTicks=45, padding=8)
+    public void followAcquiredDuringAJumpStartsItsFirstPathOnLanding(GameTestHelper h) {
+        for (int x=0; x<12; x++) for (int z=0; z<8; z++) h.setBlock(x,0,z,Blocks.STONE);
+        var level = h.getLevel();
+        var carrier = h.spawnWithNoFreeWill(EntityTypes.VILLAGER,7,1,3);
+        var player = h.makeMockServerPlayerInLevel();
+        var floor = h.absolutePos(new net.minecraft.core.BlockPos(2,1,3));
+        player.setPos(floor.getX()+.5, floor.getY(), floor.getZ()+.5);
+        var actor = new Actor(UUID.randomUUID(),player.getUUID(),UUID.randomUUID(),carrier.getUUID(),1,0,
+                level.dimension().identifier().toString());
+        h.runAfterDelay(5, carrier::jumpFromGround);
+        h.runAfterDelay(10, () -> {
+            h.assertTrue(!carrier.onGround() && carrier.getY() > floor.getY()+1, "handover must occur in the air");
+            long deadline = level.getGameTime()+600;
+            var route = new FollowObservationAdapter(level,carrier,
+                    (key,tick) -> new FollowObservationAdapter.Control(actor,true,false,deadline,64),
+                    id -> id.equals(player.getUUID()) ? player : null).start(UUID.randomUUID(),actor,player);
+            h.onEachTick(() -> {
+                var step = route.step();
+                h.assertFalse(step.terminal(), "jump mistaken for a blocked path: "+step.reason());
+                h.assertTrue(step.deadline()==deadline, "follow deadline changed");
+                if (!carrier.onGround()) {
+                    h.assertTrue(step.repaths()==0 && carrier.getNavigation().isDone(), "no path in mid-air");
+                    return;
+                }
+                h.assertTrue(step.traveled()>1 && step.tick()>step.acceptedTick(), "landing must cost time and travel");
+                h.assertTrue(step.repaths()==1 && !carrier.getNavigation().isDone(), "navigate immediately on landing");
+                route.cancel();
+                h.succeed();
+            });
+        });
+    }
 }
