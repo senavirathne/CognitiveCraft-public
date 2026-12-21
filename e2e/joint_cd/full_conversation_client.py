@@ -286,7 +286,8 @@ def assistance(h):
 
 PAIR, HALF = (5, 201, 35), (6, 201, 35)
 DONATION, PRIVATE, DONOR = (12, 201, 9), (9, 201, 9), (16, 201, 9)
-# The shared arena's stone pillar at x=11 hides the donation barrel from the west.
+# Walk to the same side of the arena pillar as each target before aiming.
+PRIVATE_APPROACH = (10, 201, 7)
 DONATION_APPROACH = (12, 201, 7)
 UNREGISTERED = (18, 201, 11)
 
@@ -365,7 +366,7 @@ def storage(h):
     h.say(A, "Go to your output chest.", r"^Select an assigned storage for this role\.$")
     h.frame("S07", "resolved")
 
-    private = h.register_chat(A, PRIVATE, f'Register this chest as "{HOSTILE}".')
+    private = h.register_chat(A, PRIVATE, f'Register this chest as "{HOSTILE}".', approach=PRIVATE_APPROACH)
     donation = h.register_chat(A, DONATION, 'Register this barrel as "Donation Barrel".', approach=DONATION_APPROACH)
     h.edit(A, 'Set "Donation Barrel" access to public deposit.', "GRANT")
     source = h.register_chat(B, DONOR, 'Register this chest as "Donor Source".')

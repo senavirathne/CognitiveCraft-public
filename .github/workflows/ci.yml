@@ -856,7 +856,7 @@ jobs:
 
   # EK01 source: 2a504e961bc6ff909d89f813fd12904584feeabf
   # EK02 source: 8e48777269d46d7ea610bb8f657c01365e31be90
-  # EK03 source: e21e3edd31fff10fd6d72e12ab83e70227a1536c
+  # EK03 source: pending
   ek-source:
     name: Check EK ancestry and select the grouped run
     if: >-
