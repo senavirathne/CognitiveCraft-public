@@ -76,6 +76,9 @@ MOVEMENT_PUBLIC = {
 }
 MOVEMENT_PATHS = {
     *MOVEMENT_PUBLIC,
+    *classes("core", "main", "JobLifecycleStore"),
+    *classes("core", "test", "LogisticsRuntimeAdapterTest"),
+    *classes("fabric", "main", "KernelSession"),
     *classes("core", "main", "logistics/FollowPolicy"),
     *classes("core", "test", "logistics/FollowPolicyTest"),
     *classes("core", "main", "runtime/evidence/HarvestEvidenceStore runtime/evidence/PickupEvidenceStore"),
