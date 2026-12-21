@@ -455,6 +455,18 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         double dx=x-(target.getX()+.5),dz=z-(target.getZ()+.5);
         return dx*dx+dz*dz<=OAK_APPROACH_DISTANCE_SQUARED;
     }
+    @Override public boolean requiresAnotherBlock(ActorRef actor, Cell target) {
+        Villager v = villager(actor);
+        if (v == null) return false;
+        // Horizontal block centres, including the log's vertical ray samples.
+        // Ignore Y, obstructions and approach refinements for this lower bound.
+        BlockPos feet = v.blockPosition();
+        double dx = Math.max(0, Math.abs((long) target.x() - feet.getX()) - .5);
+        double dz = Math.max(0, Math.abs((long) target.z() - feet.getZ()) - .5);
+        double distance = dx * dx + dz * dz, reach = INTERACTION_REACH * INTERACTION_REACH;
+        // A cell includes its lower faces only. A tie at an upper face is outside.
+        return distance > reach || distance == reach && (target.x() > feet.getX() || target.z() > feet.getZ());
+    }
     @Override public Movement move(ActorRef actor, Cell target, int maxNavigationCalls) {
         return navigate(actor,target,maxNavigationCalls,false);
     }

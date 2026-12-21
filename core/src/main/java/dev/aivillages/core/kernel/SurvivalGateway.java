@@ -218,6 +218,8 @@ public final class SurvivalGateway implements GatewayPort {
         StockState inventory(ActorRef actor);
         StockState container(ContainerRef destination);
         Movement move(ActorRef actor, Cell target, int maxNavigationCalls);
+        /** True only if the block interaction cannot finish from anywhere in the current cell. */
+        default boolean requiresAnotherBlock(ActorRef actor, Cell target) { return false; }
         /** Source approach may be closer than interaction reach; it still performs navigation only. */
         default Movement moveToSource(ActorRef actor, Cell target, int maxNavigationCalls) {
             return move(actor,target,maxNavigationCalls);
@@ -989,6 +991,11 @@ public final class SurvivalGateway implements GatewayPort {
         return null;
     }
 
+    private boolean outOfReach(Active action, Cell target) {
+        return (action.travel == limits.maxTravelBlocks() || !action.usage.canDebit(Kind.TRAVEL_BLOCKS, 1))
+                && action.selectedDrop == null && world.requiresAnotherBlock(action.run.actor, target);
+    }
+
     private void move(Active action, Cell target) {
         if (!allows(action, Effect.MOVE, target)) { finish(action, Reason.AUTHORITY_DENIED, null, null); return; }
         // Travel is charged after it is measured, so a worker that has used exactly its allowance
@@ -1005,6 +1012,10 @@ public final class SurvivalGateway implements GatewayPort {
                 var denied=allows(action,Effect.MOVE,additional)?world.permit(action.run.request,Effect.MOVE,additional):Reason.AUTHORITY_DENIED;
                 if(denied!=null) {finish(action,denied,null,null);return;}
             }
+        }
+        if (outOfReach(action, target)) {
+            action.terminalBound = "travel-exhausted-outside-reach";
+            finish(action, Reason.BUDGET_EXHAUSTED, null, null); return;
         }
         action.movementStarted = true;
         Movement movement = additional!=null
@@ -1033,6 +1044,11 @@ public final class SurvivalGateway implements GatewayPort {
         action.travel += movement.travelBlocks();
         if (movement.impossible()) finish(action, Reason.TARGET_UNAVAILABLE, null, null);
         else if (movement.reached()) finish(action, null, new BoolValue(true), null);
+        else if (outOfReach(action, target)) {
+            // Stop the live path before another server tick could cross an unpaid block.
+            action.terminalBound = "travel-exhausted-outside-reach";
+            finish(action, Reason.BUDGET_EXHAUSTED, null, null);
+        }
     }
 
     private void observeSource(Active action) {

@@ -89,6 +89,9 @@ class OakLogGatewayTest {
         short_.budget.debit(Budgets.Kind.TRAVEL_BLOCKS,short_.budget.remaining(Budgets.Kind.TRAVEL_BLOCKS)-2);
         assertEquals(Reason.BUDGET_EXHAUSTED,short_.action(APPROACH_OAK_LOG).reason());
         assertEquals(0,short_.budget.remaining(Budgets.Kind.TRAVEL_BLOCKS));
+        assertEquals(2,short_.world.moves);
+        assertEquals(Reason.BUDGET_EXHAUSTED,short_.action(APPROACH_OAK_LOG).reason());
+        assertEquals(2,short_.world.moves);
     }
     @Test void exhaustedAllowanceIsNotRefilledByFailedActionOrNewHandle() {
         var s=new GatewayScene(1,0,0);

@@ -76,6 +76,9 @@ final class OakLogTestSupport {
         public Harvest harvest(ActorRef actor,Cell target) { throw new AssertionError("Oak may not harvest wheat"); }
         public Pickup pickup(ActorRef actor,UUID id,int expected) { throw new AssertionError("Oak may not pick wheat"); }
         public Transfer transferOne(ActorRef actor,ContainerRef target) { throw new AssertionError("Oak may not transfer wheat"); }
+        public boolean requiresAnotherBlock(ActorRef actor,Cell target) {
+            return actorPosition.x()!=target.x()-1;
+        }
         public Movement move(ActorRef actor,Cell target,int maximum) {
             moves++; if(unreachable) return new Movement(false,true,1,0);
             int desired=target.x()-1;
