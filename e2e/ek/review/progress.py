@@ -168,29 +168,52 @@ def compare_limits(job, attempt, finished, axe):
     return {"original": limits, "execution": actual, "charged": usage, "finishedTick": finished["tick"]}
 
 
+def contacts(samples, frames):
+    by_tick = {row["gameTick"]: actor for row, actor in frames}
+    need(len(by_tick) == len(frames), "ambiguous custody tick")
+    result = []
+    for sample in samples:
+        # The navigation tick precedes native movement. Gateway starts and
+        # stops observe the end of the current tick, as does custody.
+        need(sample["call"] in ("start", "stop", "tick"), "unknown navigation sample")
+        actor = by_tick.get(sample["tick"] - int(sample["call"] == "tick"))
+        need(actor and actor["uuid"] == sample["actor"] and actor["pos"] == sample["feet"]
+             and type(actor.get("grounded")) is bool, "unwitnessed ground contact")
+        result.append(dict(sample, grounded=actor["grounded"]))
+    return result
+
+
 def native_path(samples, worker, used, legacy):
     need(samples and samples[0]["call"] == samples[-1]["call"] == "stop"
          and all(r["actor"] == worker and r["incarnation"] == samples[0]["incarnation"] for r in samples),
          "lost movement ownership")
-    crossing, accepted = [], []
-    previous = None
+    crossing, raw, airborne, accepted = [], [], [], []
+    previous = previous_raw = None
+    ground = math.floor(samples[0]["feet"][1])
     tick = samples[0]["tick"]
     for r in samples:
-        cell = tuple(map(math.floor, r["feet"]))
+        x, y, z = feet = tuple(map(math.floor, r["feet"]))
         need(tick <= r["tick"] <= tick+1, "navigation tick gap")
-        if previous is not None and previous != cell:
-            need(max(abs(a-b) for a,b in zip(previous,cell)) == 1, "impossible movement")
-            crossing.append((r["tick"], cell))
+        if r["grounded"]:
+            ground = y
+        else:
+            airborne.append((r["tick"], feet))
+        cell = x, min(y, ground), z
+        for start, end, changes in ((previous_raw, feet, raw), (previous, cell, crossing)):
+            if start is not None and start != end:
+                need(max(abs(a-b) for a,b in zip(start,end)) == 1, "impossible movement")
+                changes.append((r["tick"], end))
         if r["call"] == "start" and r["accepted"]:
             accepted.append((r["tick"], r["goal"]))
-        previous, tick = cell, r["tick"]
+        previous, previous_raw, tick = cell, feet, r["tick"]
     need(len(crossing) == used or legacy and len(crossing) == used+1, "native and charged travel differ")
-    need(not crossing or accepted, "missing path acceptance")
+    need(not raw or accepted, "missing path acceptance")
     return dict(start=samples[0]["feet"], startTick=samples[0]["tick"], stop=samples[-1]["feet"],
-                stopTick=tick, pathStarts=accepted, crossings=crossing, actual=len(crossing), charged=used)
+                stopTick=tick, pathStarts=accepted, rawCrossings=raw, airborne=airborne,
+                crossings=crossing, actual=len(crossing), charged=used)
 
 
-def journey(root, job, attempt, axe, predecessor):
+def journey(root, job, attempt, axe, predecessor, frames):
     worker, run = attempt["worker"]["entity"], attempt["id"]
     native, moves, quotes, completed, reasons = [], [], [], [], []
     with (root/"server/stdout.log").open() as stream:
@@ -218,7 +241,8 @@ def journey(root, job, attempt, axe, predecessor):
     need(moves and sum(m["travel"] for m in moves) == charged and moves[-1]["reason"] == (blocked or "null")
          and all(0 <= m["ticks"] <= 200 and 0 <= m["millis"] <= 15000 for m in moves)
          and finished["time"] < job["allowance"]["deadline"], "movement charge, clock or stop disagreement")
-    path = native_path(native, worker, charged, predecessor and blocked == "BUDGET_EXHAUSTED")
+    path = native_path(contacts(native, frames), worker, charged,
+                       predecessor and blocked == "BUDGET_EXHAUSTED")
     need(path["stopTick"] - path["startTick"] <= attempt["usage"][TICKS], "uncharged elapsed travel")
     if blocked == "TARGET_UNAVAILABLE":
         need(charged == 0 and not path["pathStarts"] and any(
@@ -429,7 +453,7 @@ def case_proof(root, name, world, predecessor, choice):
     job, attempt = matching(root, world, case, axe)
     worker, effects, delivered = attempt["worker"]["entity"], attempt["effects"], attempt["credited"]
     disposition = expected_outcome(name, attempt, predecessor)
-    evidence = journey(root, job, attempt, axe, predecessor)
+    start = case["begin" if axe else "start"]
     inputs = job["request"]["request"]["arguments"]
     if axe:
         need(inputs["amount"]["value"] == 1 and all(key([inputs[role][k] for k in "xyz"]) == expected
@@ -439,8 +463,6 @@ def case_proof(root, name, world, predecessor, choice):
         before, _ = axe_stock(0)
         after, held = axe_stock(effects)
         expected = ["WITHDRAW", "CRAFT", "DEPOSIT"][:effects]
-        if name == "blocked":
-            evidence["restart"] = check_restart(root, case, job, before)
         need(case["after"] == after and case["job"]["fulfilled"] == delivered, "wrong activity credit")
     else:
         params = expected_wheat(root, name, choice)
@@ -449,14 +471,6 @@ def case_proof(root, name, world, predecessor, choice):
              and [inputs["destination"][k] for k in "xyz"] == params["destination"]
              and job["state"] == ("SUCCEEDED" if delivered == params["quantity"] else "WAITING"),
              "wrong harvest or remaining demand")
-        if choice:
-            path = evidence["navigation"]
-            need(math.floor(path["start"][0]) == 65 and [c[0] for _,c in path["crossings"]] == list(range(66,98))
-                 and all(c[2] == choice["row"] for _,c in path["crossings"]), "wrong boundary geometry")
-        marker = case["view"]["marker"]
-        need(marker["modelCalls"] == 0 and marker["artifactSha256"] == METHOD
-             and marker["id"] == attempt["id"] and marker["outcome"] == attempt["terminal"]["status"]
-             and marker.get("reason") == evidence["reason"], "harvest receipt disagrees")
         before = wheat_stock(params["destination"], 0, not choice)
         after = wheat_stock(params["destination"], delivered, not choice)
         need(case["final"] == after, "wrong delivery")
@@ -465,9 +479,21 @@ def case_proof(root, name, world, predecessor, choice):
     receipts = attempt.get("resourceReceipts", []) + attempt["receipts"]
     need([r["stage"] for r in receipts] == expected and all(r["run"] == attempt["id"] for r in receipts)
          and len({r["id"] for r in receipts}) == effects and case["stock"] == before, "receipt chain or stock mismatch")
-    start = case["begin" if axe else "start"]
     sent, packets = client_proof(root, case, job, before, after, start, case["end"], axe)
     frames = list(inventories(root, worker, case, sent, case["stopped" if name == "blocked" else "end"]))
+    evidence = journey(root, job, attempt, axe, predecessor, frames)
+    if axe:
+        if name == "blocked":
+            evidence["restart"] = check_restart(root, case, job, before)
+    else:
+        if choice:
+            path = evidence["navigation"]
+            need(math.floor(path["start"][0]) == 65 and [c[0] for _,c in path["crossings"]] == list(range(66,98))
+                 and all(c[2] == choice["row"] for _,c in path["crossings"]), "wrong boundary geometry")
+        marker = case["view"]["marker"]
+        need(marker["modelCalls"] == 0 and marker["artifactSha256"] == METHOD
+             and marker["id"] == attempt["id"] and marker["outcome"] == attempt["terminal"]["status"]
+             and marker.get("reason") == evidence["reason"], "harvest receipt disagrees")
     need(frames and not frames[-1][1]["controlled"] and frames[-1][1]["inventory"] == held,
          "worker unavailable after work")
     changes = verify_axe(frames, effects) if axe else verify_wheat(frames, params, effects, not choice)

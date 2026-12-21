@@ -152,6 +152,15 @@ two near. Judge two far from measured travel at the fixed execution cap
 of 32, independently of the 100-block research envelope. Every walled
 wheat control must stop at the obstruction with no effects.
 
+Reconcile each navigation sample with the same actor and exact feet position
+in the corresponding custody frame. Navigation ticks precede movement and
+use the previous end-of-tick frame. Gateway starts and stops use the current
+one. Keep raw cell crossings and airborne samples. Apply the J06 travel
+rule to the independent observations. Count horizontal motion, reversals,
+falls and landed rises, with at most one block per transition. A jump above
+the last ground level adds no vertical travel until landing. Only the
+predecessor at exhaustion may show one extra uncharged crossing.
+
 After the predecessor, W00–W03 and both fixed candidate comparisons, draw
 one crop and aisle using the W01 entropy procedure. Keep a sealed distinct
 reserve and never replace a failed case. Vary the crop along the level
