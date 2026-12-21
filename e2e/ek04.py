@@ -29,7 +29,7 @@ def load_world(h):
     require(h.world_hashes() == seed["worldHashes"], "Saved world changed")
     atomic(h.root/"seed.json", seed)
     atomic(h.root/"observation-area.json", dict(minX=63, footY=208, minZ=62, maxX=85, maxZ=79))
-    for name in ("ek-custody", "ek-trace", "ek-movement"):
+    for name in ("ek-custody", "ek-trace", "ek-movement", "ek-progress"):
         (h.root/name).touch()
     h.env["EK_ACTIVITY"] = "true"
     h.start("server")

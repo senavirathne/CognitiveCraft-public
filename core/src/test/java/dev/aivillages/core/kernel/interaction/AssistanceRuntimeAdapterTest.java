@@ -95,7 +95,7 @@ final class AssistanceRuntimeAdapterTest {
         }
     }
 
-    private static final class Fixture {
+    static final class Fixture {
         final TrustedContext caller=new TrustedContext(new PrincipalRef(UUID.randomUUID()),new ScopeRef(UUID.randomUUID(),UUID.randomUUID()));
         final ActorRef actor=new ActorRef(UUID.randomUUID(),UUID.randomUUID(),"minecraft:overworld");
         final ContainerRef input=new ContainerRef(actor.dimension(),0,64,0), output=new ContainerRef(actor.dimension(),2,64,0);

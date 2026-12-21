@@ -12,7 +12,15 @@ public final class MovementWitness {
     private static final boolean ENABLED = java.nio.file.Files.isRegularFile(
             java.nio.file.Path.of(System.getenv("COGNITIVECRAFT_E2E_DIR"), "ek-movement"));
 
+    private static final boolean PROGRESS = java.nio.file.Files.isRegularFile(
+            java.nio.file.Path.of(System.getenv("COGNITIVECRAFT_E2E_DIR"), "ek-progress"));
+
     private MovementWitness() { }
+
+    public static void progress(String event, java.util.Map<String,?> data) {
+        if (PROGRESS) System.out.println("EK_PROGRESS " + JSON.toJson(java.util.Map.of(
+                "time", System.currentTimeMillis(), "event", event, "data", data)));
+    }
 
     public static void record(Mob mob, String call, boolean accepted) {
         if (!ENABLED || !(mob instanceof Villager actor) || actor.level().isClientSide()) return;

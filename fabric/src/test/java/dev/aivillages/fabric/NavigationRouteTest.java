@@ -43,6 +43,22 @@ final class NavigationRouteTest {
                 new NavigationRoute.Position(distance, 0, 0));
     }
 
+    @Test void pathReplacementCannotBuyAnotherWindowOrCreditTheSameGainTwice() {
+        NavigationRoute route = route(2);
+        Object path = new Object();
+        route.accepted(at(path, 1, 0, 3, 4.2), 0);
+        route.follow(at(path, 1, 0, 3, 4.0), 2);
+        Object replacement = new Object();
+        assertEquals(NavigationRoute.Follow.ABANDON, route.follow(at(replacement, 1, 0, 3, 4.2), 18));
+        route.select(START);
+        route.chargedPathfinding();
+        route.accepted(at(replacement, 1, 0, 3, 4.2), 19);
+        route.follow(at(replacement, 1, 0, 3, 4.0), 20);
+        assertEquals(2, route.lastProgress());
+        assertEquals(NavigationRoute.Follow.ABANDON, route.follow(at(replacement, 1, 0, 3, 4.0), 22));
+        assertEquals("stalled", route.lastReason());
+    }
+
     @Test void oscillationStillChargesTravelButExpiresAtOneWaypoint() {
         NavigationRoute route = route(2);
         Object path = new Object();

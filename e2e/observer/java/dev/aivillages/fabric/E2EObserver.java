@@ -55,6 +55,7 @@ public final class E2EObserver implements ModInitializer {
     });
     // Opt-in lossless native samples for the EK runner. The ordinary dashboard
     // coalesces snapshots and can miss a one-tick change in carrier custody.
+    private final boolean progress = Files.isRegularFile(root.resolve("ek-progress"));
     private final boolean custody = Files.isRegularFile(root.resolve("ek-custody"));
     private final Queue<String> samples = new ArrayBlockingQueue<>(128);
     private long ticks;
@@ -75,7 +76,8 @@ public final class E2EObserver implements ModInitializer {
                         sample.add(key, view.get(key));
                     var crops = new JsonObject();
                     for (var entry : view.getAsJsonObject("blocks").entrySet())
-                        if (entry.getValue().getAsString().contains("minecraft:wheat") || entry.getKey().startsWith("6,201,") || entry.getKey().startsWith("7,201,"))
+                        if (progress && entry.getKey().matches("7[012],208,72") ||
+                            entry.getValue().getAsString().contains("minecraft:wheat") || entry.getKey().startsWith("6,201,") || entry.getKey().startsWith("7,201,"))
                             crops.add(entry.getKey(), entry.getValue());
                     sample.add("crops", crops);
                     var players = new JsonObject();
@@ -205,6 +207,7 @@ public final class E2EObserver implements ModInitializer {
             actor.addProperty("noAI", villager.isNoAi());
             actor.add("pos", JSON.toJsonTree(List.of(villager.getX(), villager.getY(), villager.getZ())));
             actor.add("inventory", inventory); actor.addProperty("controlled", AiVillages.gatewayControls(villager));
+            if (progress) actor.addProperty("grounded", villager.onGround());
             if (custody) actor.add("slots", slots(villager.getInventory()));
             actors.add(actor);
         }

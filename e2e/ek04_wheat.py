@@ -32,7 +32,7 @@ def seed(h):
             (h.root/name).write_bytes(z.read("generalization-world/"+name))
         controls = {c: json.loads(z.read("generalization-world/cases/probe-control-W1-001-"+c+"/parameters.json"))
                     for c in CONTROLS}
-    for flag in ("ek-custody", "ek-trace", "ek-movement"):
+    for flag in ("ek-custody", "ek-trace", "ek-movement", "ek-progress"):
         (h.root/flag).touch()
     atomic(h.root/"original.json", dict(certificate=subject, controls=controls))
     h.start("server")
