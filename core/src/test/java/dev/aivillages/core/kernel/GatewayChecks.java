@@ -401,6 +401,32 @@ public final class GatewayChecks {
                 && lost.world.stopCalls > 0 && lost.world.leases.isEmpty(),
                 "Actor loss did not clean up active movement");
     }
+    static void contestedHandover() {
+        Fixture f = new Fixture();
+        f.world.actorPos = new Cell(f.actor.dimension(), -10, 64, 0);
+        var pending = f.start(Operation.MOVE, f.at(Operation.MOVE, f.world.source));
+        check(!f.gateway.poll(pending).terminal(), "Expected live movement");
+        UUID replacement = UUID.randomUUID();
+        check(!f.world.acquire(f.actor, replacement), "Contender took an occupied actor");
+        f.world.release(f.actor, f.runId);
+        check(f.world.acquire(f.actor, replacement), "Could not hand off the actor");
+        int stops = f.world.stopCalls;
+        f.gateway.cancelRun(f.runId);
+        check(f.gateway.poll(pending).reason() == Reason.CANCELLED && f.world.holds(f.actor, replacement)
+                && f.world.stopCalls == stops, "Stale cancellation stopped the new owner's path");
+    }
+    static void replacedDuringTravel() {
+        Fixture f = new Fixture();
+        f.world.actorPos = new Cell(f.actor.dimension(), -10, 64, 0);
+        var pending = f.start(Operation.MOVE, f.at(Operation.MOVE, f.world.source));
+        check(!f.gateway.poll(pending).terminal(), "Expected live movement");
+        f.world.release(f.actor, f.runId);
+        f.world.tick++;
+        int stops = f.world.stopCalls, moves = f.world.moves;
+        check(f.gateway.poll(pending).reason() == Reason.ACTOR_UNAVAILABLE, "Lost control accepted");
+        f.gateway.releaseRun(f.runId);
+        check(f.world.moves == moves && f.world.stopCalls == stops, "Stale release touched free navigation");
+    }
     private static void trackedDropDriftAndForeignStock() {
         Fixture f = new Fixture();
         f.world.crops.put(f.world.source,true);
