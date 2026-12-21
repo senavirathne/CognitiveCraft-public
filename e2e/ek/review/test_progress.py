@@ -8,7 +8,7 @@ from progress import (AXE, DST, TICKS, TRAVEL, WHEAT, axe_stock, compare_limits,
 
 class ProgressReview(unittest.TestCase):
     def test_charge_backward_crossings_but_never_poll_count(self):
-        samples = [dict(call=kind, tick=t, actor="v", incarnation=7, feet=[x,0,0], accepted=True, goal=[4,0,0])
+        samples = [dict(call=kind, tick=t, actor="v", grounded=True, incarnation=7, feet=[x,0,0], accepted=True, goal=[4,0,0])
                    for t, (kind, x) in enumerate((("stop",0), ("start",0), ("tick",1), ("tick",1),
                                                  ("tick",0), ("stop",1)))]
         self.assertEqual(native_path(samples, "v", 3, False)["actual"], 3)
@@ -19,6 +19,38 @@ class ProgressReview(unittest.TestCase):
         samples[-1]["incarnation"] = 8
         with self.assertRaises(Violation):
             native_path(samples, "v", 3, False)
+
+    def test_airborne_height_needs_a_landing_but_motion_and_falls_always_count(self):
+        samples = [dict(call=kind, tick=t, actor="v", incarnation=7, feet=[x,y,0],
+                        grounded=landed, accepted=True, goal=[4,0,0])
+                   for t, (kind,x,y,landed) in enumerate([
+                       ("stop",0,1,True), ("start",0,1,True), ("tick",0,2.2,False),
+                       ("tick",1,2.1,False), ("tick",1,1.8,False), ("tick",1,1,True),
+                       ("tick",1,2.1,False), ("tick",1,2,True), ("tick",1,1.8,False),
+                       ("stop",1,0,True)])]
+        proof = native_path(samples, "v", 4, False)
+        self.assertEqual(proof["crossings"], [(3,(1,1,0)), (7,(1,2,0)), (8,(1,1,0)), (9,(1,0,0))])
+        self.assertEqual(len(proof["rawCrossings"]), 6)
+        for charge in (3, 5, 6):
+            with self.assertRaises(Violation):
+                native_path(samples, "v", charge, False)
+        samples[2]["feet"][1] = 4
+        with self.assertRaises(Violation):
+            native_path(samples, "v", 4, False)
+
+    def test_contact_requires_the_exact_actor_position_and_sample_tick(self):
+        from progress import contacts
+        actor = dict(uuid="v", pos=[1,1,0], grounded=False)
+        frame = ({"gameTick":7}, actor)
+        stop = dict(call="stop", tick=7, actor="v", feet=actor["pos"])
+        tick = dict(stop, call="tick", tick=8)
+        self.assertEqual([s["grounded"] for s in contacts([stop, tick], [frame])], [False, False])
+        for changed in (dict(uuid="other"), dict(pos=[1.1,1,0]), dict(grounded=1), dict(grounded=None)):
+            with self.assertRaises(Violation):
+                contacts([tick], [(frame[0], {**actor, **changed})])
+        for frames in ([], [frame, frame], [({"gameTick":8}, actor)]):
+            with self.assertRaises(Violation):
+                contacts([tick], frames)
 
     def test_unchanged_deadline_and_charges(self):
         root = {"deadline":10100,"maxima":{TICKS:1800, TRAVEL:128}}
