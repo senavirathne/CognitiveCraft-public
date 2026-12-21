@@ -80,7 +80,7 @@ MOVEMENT_PATHS = {
     *classes("core", "test", "LogisticsRuntimeAdapterTest"),
     *classes("fabric", "main", "KernelSession"),
     *classes("core", "main", "logistics/FollowPolicy"),
-    *classes("core", "test", "logistics/FollowPolicyTest"),
+    *classes("core", "test", "logistics/FollowPolicyTest logistics/FollowArrivalTest"),
     *classes("core", "main", "runtime/evidence/HarvestEvidenceStore runtime/evidence/PickupEvidenceStore"),
     *classes("core", "test", "runtime/evidence/NativeJoinedDepositTest"),
     *classes("fabric", "main", "logistics/MinecraftNavigationAdapter"),

@@ -15,24 +15,6 @@ class FollowPolicyTest {
  @Test void invalidAllowancesAreRefused(){for(double n:new double[]{0,-1,Double.NaN,Double.POSITIVE_INFINITY})assertThrows(IllegalArgumentException.class,()->FollowPolicy.start(UUID.randomUUID(),actor,p(0),p(12),10,20,n));assertThrows(IllegalArgumentException.class,()->FollowPolicy.start(UUID.randomUUID(),actor,p(0),p(12),10,10,1));}
  @Test void moveProposalLookaheadIsAtMostEightBlocks(){var x=session().advance(facts(10,p(0),p(12),true));assertEquals(Action.MOVE_PROPOSAL,x.action());assertEquals(8,x.feet().distance(x.proposal()));}
  @Test void desiredBandWaitsAndStopsAtThreeBlocks(){for(double d:new double[]{1,2,3,4})assertEquals(Action.WAIT,session().advance(facts(10,p(0),p(d),true)).action());var x=session().advance(facts(10,p(0),p(6),true));assertEquals(3,x.proposal().distance(p(6)));}
- @Test void diagonalApproachOutsideTheBandMustLeaveTheCompletedNavigationCell() {
-     for (int sign : new int[]{1, -1}) {
-         var feet = new Point(actor.dimension(), sign * 6.909852866944621, 201, sign * 7.898561674644491);
-         var player = new Point(actor.dimension(), sign * 3.5795203930131385, 201, sign * 5.518442047658427);
-         var follow = FollowPolicy.start(UUID.randomUUID(), actor, feet, player, 10, 610, 128);
-         assertTrue(feet.distance(player) > 4);
-         var move = follow.advance(facts(10, feet, player, true));
-         assertEquals(Action.MOVE_PROPOSAL, move.action());
-         var next = move.proposal();
-         assertTrue(Math.floor(next.x()) != Math.floor(feet.x()) || Math.floor(next.z()) != Math.floor(feet.z()));
-         assertTrue(next.distance(player) >= 2 && next.distance(player) <= 4);
-         assertTrue(feet.distance(next) <= FollowPolicy.LOOKAHEAD);
-         var tight = FollowPolicy.start(UUID.randomUUID(), actor, feet, player, 10, 610, .25);
-         var limited = tight.advance(facts(10, feet, player, true));
-         assertTrue(feet.distance(limited.proposal()) <= .25 + 1e-9);
-         assertEquals(610, tight.goal().deadline());
-     }
- }
  @Test void movingTargetObservationsAndRepathsRespectTenTicks(){var s=session();for(int t=10;t<40;t++)s.advance(facts(t,p(0),p(12+(t-10)*.2),true));assertEquals(3,s.state().observations());assertEquals(3,s.state().repaths());}
  @Test void insignificantPlayerMotionDoesNotRepath(){var s=session();for(int t=10;t<40;t++)s.advance(facts(t,p(0),p(12+(t-10)*.001),true));assertEquals(1,s.state().repaths());}
  @Test void duplicateTickIsInert(){var s=session();var first=s.advance(facts(10,p(0),p(12),true));assertSame(first,s.advance(facts(10,p(50),p(90),true)));assertEquals(0,s.state().traveled());}
