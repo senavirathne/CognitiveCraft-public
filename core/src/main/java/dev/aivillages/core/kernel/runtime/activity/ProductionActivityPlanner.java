@@ -102,10 +102,13 @@ public final class ProductionActivityPlanner {
                         choice.recipe().remainders().stream().mapToLong(r->r.count()).sum());
         var budget=new EnumMap<Budgets.Kind,Long>(Budgets.Kind.class);
         budget.putAll(remaining.maxima());
-        cap(budget,Budgets.Kind.TRAVEL_BLOCKS,proposed.requestedAllowance().get(Counter.TRAVEL));
+        // PlanningCoordinator already checked the quoted route against the root.
+        // A detour may spend more, up to the unspent root and any tighter ancestor
+        // or reservation. Physical effect authority stays local to this segment.
+        cap(budget,Budgets.Kind.TRAVEL_BLOCKS,frame.budget().remaining(Counter.TRAVEL));
+        cap(budget,Budgets.Kind.ELAPSED_TICKS,frame.budget().remaining(Counter.ELAPSED_TICKS));
         cap(budget,Budgets.Kind.ATTEMPTED_EFFECTS,proposed.requestedAllowance().get(Counter.EFFECTS));
         cap(budget,Budgets.Kind.COMMITTED_EFFECTS,proposed.requestedAllowance().get(Counter.EFFECTS));
-        cap(budget,Budgets.Kind.ELAPSED_TICKS,proposed.requestedAllowance().get(Counter.ELAPSED_TICKS));
         var proposalId=UUID.nameUUIDFromBytes(proposed.proposalId().getBytes(StandardCharsets.US_ASCII));
         var token=ActivityPayload.digest(proposed.stepToken());
         return new ActivityRuntime.Proposal(1,proposalId,root.id(),root.guard(),token,invocation,

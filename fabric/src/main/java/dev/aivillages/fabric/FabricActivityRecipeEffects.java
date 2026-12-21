@@ -375,8 +375,9 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
             return;
         }
         try {
-            if(!usage.canDebit(Budgets.Kind.TRAVEL_BLOCKS,1) || !usage.canDebit(Budgets.Kind.OBSERVATIONS,1))
-                throw new Budgets.Exhausted();
+            // Like the gateway, allow a stationary arrival poll at exact travel.
+            // The ledger rejects any further measured block before a second withdrawal.
+            if(!usage.canDebit(Budgets.Kind.OBSERVATIONS,1))throw new Budgets.Exhausted();
             var cell=new SurvivalGateway.Cell(source.dimension(),source.x(),source.y(),source.z());
             var movement=world.moveRecipe(run.actor,cell,1);
             usage.debit(Budgets.Kind.TRAVEL_BLOCKS,movement.travelBlocks());

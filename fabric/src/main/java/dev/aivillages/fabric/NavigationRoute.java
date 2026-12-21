@@ -3,7 +3,9 @@ package dev.aivillages.fabric;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Finite, game-thread-only policy for one physical MOVE action. Minecraft owns the path. */
@@ -48,6 +50,10 @@ final class NavigationRoute {
     private long geometry;
     private int highestNode = -1;
     private double bestDistance = Double.POSITIVE_INFINITY;
+    // One entry per sampled waypoint in this bounded MOVE. Do not credit
+    // backtracking over the same approach when Minecraft replaces a path.
+    private final Map<Position, Double> closest = new HashMap<>();
+    private Position lastProgressAt;
     private long lastProgress;
     private long attemptStart;
     private long lastSampleTick = Long.MIN_VALUE;
@@ -102,10 +108,14 @@ final class NavigationRoute {
         path = sample.identity();
         geometry = sample.geometry();
         highestNode = sample.node();
-        bestDistance = endpoint != null && sample.node() == sample.count()
-                ? sample.actor().distance(endpoint) : sample.distance();
+        Position waypoint = endpoint != null && sample.node() == sample.count() ? endpoint : sample.waypoint();
+        bestDistance = closest.merge(waypoint, sample.actor().distance(waypoint), Math::min);
         lastSample = sample;
-        attemptStart = lastProgress = lastSampleTick = tick;
+        attemptStart = lastSampleTick = tick;
+        if (generation == 1) {
+            lastProgress = tick;
+            lastProgressAt = sample.actor();
+        }
         event("follow generation=" + generation + " node=" + highestNode
                 + "/" + sample.count() + " waypoint=" + sample.waypoint());
     }
@@ -115,7 +125,7 @@ final class NavigationRoute {
     }
     Follow follow(PathSample sample, long tick, Position endpoint) {
         if (stage != Stage.FOLLOW_PATH) throw new IllegalStateException("No active path");
-        if (tick == lastSampleTick) return Follow.CONTINUE;
+        if (tick <= lastSampleTick) return Follow.CONTINUE;
         lastSampleTick = tick;
         if (sample == null) return abandon("lost-path");
         lastSample = sample;
@@ -126,16 +136,25 @@ final class NavigationRoute {
         if (finished && endpoint == null) return abandon("finished-outside-reach");
         if (finished && (sample.node() != sample.count() || !endpoint.equals(approach.feet())
                 || sample.actor().distance(endpoint) > 1.0)) return abandon("invalid-endpoint");
-        double distance = finished ? sample.actor().distance(endpoint) : sample.distance();
-        if (sample.node() > highestNode) {
+        Position waypoint = finished ? endpoint : sample.waypoint();
+        double distance = sample.actor().distance(waypoint);
+        boolean advanced = sample.node() > highestNode;
+        if (advanced) {
             highestNode = sample.node();
-            bestDistance = distance;
-            lastProgress = tick;
             event("node=" + highestNode + " generation=" + generation + (finished ? " refine-endpoint=" + endpoint : ""));
-        } else if (distance < bestDistance - PROGRESS_EPSILON_BLOCKS) {
+        }
+        Double previous = closest.putIfAbsent(waypoint, distance);
+        bestDistance = previous == null ? distance : previous;
+        boolean gain = distance < bestDistance - PROGRESS_EPSILON_BLOCKS;
+        if (gain) {
+            closest.put(waypoint, distance);
             bestDistance = distance;
-            lastProgress = tick;
             event("waypoint-gain node=" + highestNode + " distance=" + bestDistance);
+        }
+        if (gain || advanced && (generation == 1 || previous == null)
+                && !sample.actor().equals(lastProgressAt)) {
+            lastProgress = tick;
+            lastProgressAt = sample.actor();
         }
         return tick - lastProgress >= STALL_TICKS ? abandon("stalled") : Follow.CONTINUE;
     }
