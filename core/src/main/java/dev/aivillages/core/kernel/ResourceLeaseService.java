@@ -97,6 +97,13 @@ public final class ResourceLeaseService {
     }
     public Settings settings() { return settings; }
     public Snapshot snapshot() { checkThread();return state; }
+    /** Trace only. A completed write is still pending until tick verifies the acknowledgement. */
+    String publicationTrace() {
+        checkThread();
+        if(pending==null)return "pendingRevision=none";
+        return "pendingRevision="+pending.next().revision()+" writeDone="+pending.written().isDone()
+                +" waitMillis="+(clock.millis()-pending.started());
+    }
     private boolean storageReady() {
         checkThread();if(history!=null && history.failed()){fenced=true;failure=Reason.STORAGE_UNAVAILABLE;}
         return !fenced && pending==null && (history==null || history.ready());
@@ -519,6 +526,10 @@ public final class ResourceLeaseService {
                     || written.at()<pending.started() || written.at()-pending.started()>settings.acknowledgementMillis()) {
                 fenced=true;failure=Reason.STORAGE_UNAVAILABLE;return;
             }
+            if(written.snapshot().generation()!=state.generation() && Boolean.getBoolean("cognitivecraft.gametest.trace"))
+                System.out.println("CognitiveCraft LEASE_PUBLICATION revision="+written.snapshot().revision()
+                        +" tick="+tick+" writeMillis="+(written.at()-pending.started())
+                        +" ackMillis="+(clock.millis()-pending.started()));
             state=written.snapshot();pending=null;return;
         }
         if(state.leases().isEmpty())return;

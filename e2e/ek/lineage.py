@@ -116,6 +116,8 @@ PROGRESS_PATHS = {
     "e2e/test_setup_snapshot.py",
     *classes("fabric", "main", "storage/MinecraftStorageAdapter"),
     *classes("fabric", "test", "storage/StorageItemDescriptionTest"),
+    *classes("core", "main", "LeasedGateway ResourceLeaseService"),
+    *classes("core", "test", "HarvestLeasePublicationTest"),
     *classes("core", "main", "SurvivalGateway runtime/activity/ProductionActivityPlanner"),
     *classes("core", "test", """OakLogGatewayTest OakLogTestSupport interaction/AssistanceRuntimeAdapterTest
                                 interaction/ProductionBudgetTest"""),
