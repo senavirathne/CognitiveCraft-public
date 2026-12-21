@@ -50,6 +50,49 @@ final class NativeJoinedDepositTest {
                 List.of(attempt), List.of());
     }
 
+    @Test void unchangedSettledHarvestCannotFenceItsWorkersNextHarvestDuringEitherWrite() {
+        var e = entry();
+        var verified = new Entry(e.intent(), e.result(), new Verification(Reconciliation.SAVED_COMPLETE,
+                e.result().actor(), e.result().chest(), marker(e), marker(e), UUID.randomUUID(), 100, saved(e)));
+        var pickup = e.intent().pickupPrefix().pickup();
+        var earlier = pickup.intent().harvest();
+        var prior = earlier.intent();
+        var world = prior.key().world();
+        var job = UUID.randomUUID();
+        var key = new Key(world, job, job, UUID.randomUUID(), 1, 1);
+        var next = new NativeHarvest.Intent(key, prior.origin(), UUID.randomUUID(), UUID.randomUUID(),
+                prior.actor(), prior.area(), prior.destination(), prior.item(), prior.source(), prior.conditions(), prior.actorBefore());
+        var clock = new HarvestEvidenceStoreTest.Time();
+        var port = new HarvestEvidenceStoreTest.Port(next);
+        var harvests = new HarvestEvidenceStore(new HarvestJournal.Snapshot(world, UUID.randomUUID(), 2, List.of(earlier)),
+                (a,b) -> CompletableFuture.completedFuture(b), port, clock, 100, false);
+        var pickups = new PickupEvidenceStore(new PickupJournal.Snapshot(world, UUID.randomUUID(), 2, List.of(pickup)),
+                harvests, (a,b) -> { throw new AssertionError(); }, new PickupEvidenceStoreTest.Port(), clock, 100, false);
+        var deposits = new DepositEvidenceStore(new DepositJournal.Snapshot(world, UUID.randomUUID(), 3, List.of(verified)),
+                (a,b) -> { throw new AssertionError(); }, new DepositEvidenceStoreTest.Port(), clock, 100, false);
+        harvests.attachPickup(pickups);
+        pickups.attachDeposit(deposits);
+        assertTrue(pickups.settledHarvest(earlier));
+        var source = next.source();
+        Runnable checkPending = () -> {
+            assertTrue(harvests.pending());
+            assertTrue(pickups.settledHarvest(earlier));
+            assertFalse(harvests.conflicts(next.actor(), source.dimension(), source.x(), source.y(), source.z(), key.token()));
+            assertTrue(harvests.conflicts(next.actor(), source.dimension(), source.x(), source.y(), source.z(), ""));
+            assertNull(harvests.acknowledged(key));
+        };
+        assertEquals(HarvestEvidenceStore.Code.PENDING, harvests.prepare(next).code());
+        checkPending.run();
+        harvests.tick();
+        var prepared = harvests.prepare(next).prepared();
+        assertEquals(HarvestEvidenceStore.Code.PENDING, harvests.perform(prepared).code());
+        checkPending.run();
+        harvests.tick();
+        assertEquals(HarvestEvidenceStore.Code.RESULT_ACKNOWLEDGED, harvests.perform(prepared).code());
+        assertNotNull(harvests.acknowledged(key));
+        assertEquals(1, port.calls);
+    }
+
     @Test void restoredPickupNeedsMembershipOnlyUntilVerifiedOrSuperseded() {
         var e = entry();
         var p = e.intent().pickupPrefix().pickup();
