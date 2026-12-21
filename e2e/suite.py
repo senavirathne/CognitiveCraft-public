@@ -64,7 +64,8 @@ PROFILES["ek03-public"] = ["W03-PUBLIC"]
 PROFILES["ek03-trials"] = ["W03-TRIALS"]
 PROFILES["ek04-base"] = ["W04-PUBLIC"]
 PROFILES["ek04-progress"] = ["W04-PUBLIC"]
-EK_COMPOSE = {"ek04-base", "ek04-progress", "ek03-public", "ek03-trials", "ek02-address", "ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
+PROFILES["ek04-wheat"] = ["W04-WHEAT"]
+EK_COMPOSE = {"ek04-wheat", "ek04-base", "ek04-progress", "ek03-public", "ek03-trials", "ek02-address", "ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -1761,6 +1762,8 @@ def main():
                 "W00-ENROLLMENT": ek00_enrollment, "W00-HARVEST-INGRESS": ek00_harvest_ingress}
     from ek00 import scenario as first_harvest
     registry["W00-LIVE"] = first_harvest
+    from ek04_wheat import wheat
+    registry["W04-WHEAT"] = wheat
     from ek04 import public as progress_public
     registry["W04-PUBLIC"] = progress_public
     from ek03 import public as movement_public, trials as movement_trials
