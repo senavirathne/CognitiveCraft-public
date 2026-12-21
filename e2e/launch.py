@@ -84,6 +84,8 @@ def main() -> None:
         # The real renderer and reconnect buffers share the existing 2 GiB
         # container with the heap. Preserve room for their native allocations.
         command = [java("java"), "-Xms256M", "-Xmx640M", "-XX:ActiveProcessorCount=2",
+                   # Concurrent renderers can otherwise rewrite a library already mapped by another JVM.
+                   "-Dorg.lwjgl.system.SharedLibraryExtractDirectory=lwjgl-" + uuid.uuid4().hex,
                    "-Djava.library.path=" + str(SDK / "natives"),
                    "-Dorg.lwjgl.librarypath=" + str(SDK / "natives"), "-cp", os.pathsep.join(map(str, classpath)),
                    "net.fabricmc.loader.impl.launch.knot.KnotClient", "--username", args.player,

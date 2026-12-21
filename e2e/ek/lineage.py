@@ -76,6 +76,7 @@ MOVEMENT_PUBLIC = {
 }
 MOVEMENT_PATHS = {
     *MOVEMENT_PUBLIC,
+    "e2e/launch.py",
     *classes("fabric", "gameTest", "FollowRouteGameTests"),
     *classes("fabric", "main", "logistics/FollowObservationAdapter"),
     "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
