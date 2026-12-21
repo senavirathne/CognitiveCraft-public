@@ -113,7 +113,7 @@ def java(name: str) -> str:
     return str(Path(os.environ["JAVA_HOME"]) / "bin" / name) if os.environ.get("JAVA_HOME") else name
 
 
-def compile_drivers() -> None:
+def compile_drivers(*, movement=False) -> None:
     release = ROOT / "fabric/build/libs/ai-villages-0.1.0.jar"
     if not release.exists():
         raise RuntimeError("Build the production release JAR before the E2E drivers")
@@ -126,12 +126,22 @@ def compile_drivers() -> None:
             shutil.rmtree(out)
         out.mkdir(parents=True)
         sources = sorted((ROOT / "e2e" / kind / "java").rglob("*.java"))
+        motion = ROOT / "e2e/ek/movement"
+        if movement and kind == "observer":
+            sources.extend(sorted((motion / "java").rglob("*.java")))
         args = ["--release", "25", "-encoding", "UTF-8", "-proc:none", "-d", str(out),
                 "-cp", os.pathsep.join(map(str, libs)), *map(str, sources)]
         argfile = out.with_suffix(".args")
         argfile.write_text("\n".join('"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"' for s in args))
         subprocess.run([java("javac"), "@" + str(argfile)], check=True)
         shutil.copytree(ROOT / "e2e" / kind / "resources", out, dirs_exist_ok=True)
+        if movement and kind == "observer":
+            manifest = out / "fabric.mod.json"
+            data = json.loads(manifest.read_bytes())
+            mixin = "ek-movement.mixins.json"
+            data.setdefault("mixins", []).append(mixin)
+            manifest.write_text(json.dumps(data))
+            shutil.copyfile(motion / mixin, out / mixin)
         subprocess.run([java("jar"), "--create", "--file", str(out.with_suffix(".jar")), "-C", str(out), "."], check=True)
     # Test instrumentation and seed knowledge must never enter the release.
     with ZipFile(release) as archive:
@@ -142,5 +152,6 @@ def compile_drivers() -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "compile"))
+    parser.add_argument("--movement", action="store_true")
     args = parser.parse_args()
-    prepare() if args.action == "prepare" else compile_drivers()
+    prepare() if args.action == "prepare" else compile_drivers(movement=args.movement)
