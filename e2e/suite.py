@@ -375,10 +375,27 @@ class Harness:
         if self.actions_active and not lifecycle:
             raise AssertionError("Administrative setup forbidden during gameplay under test")
         request = {"id": str(uuid.uuid4()), "commands": lines}
+        deadline = time.monotonic() + 40
         atomic(self.root / "server/control.json", request)
         self.wait(lambda: (r if (r := read(self.root / "server/control-ack.json")) and r["id"] == request["id"] else None),
                   "Console setup delivery")
         self.event("console-lifecycle" if lifecycle else "fixture-setup", request)
+        if (lifecycle and not self.actions_active and (self.root/"ek-custody").is_file()
+                and lines and all(line.startswith("deop ") for line in lines)):
+            # The launcher acknowledges stdin delivery, not game-thread execution.
+            # Before handing off the fixture, require a server view taken after
+            # the permission change. Never wait for particular contents or effects.
+            names = {line.split()[1] for line in lines}
+            def deopped():
+                operators = read(self.root/"server/game/ops.json")
+                return isinstance(operators, list) and all(op["name"] not in names for op in operators)
+
+            self.wait(deopped, "Fixture operators removed", deadline - time.monotonic())
+            after = time.time_ns() // 1_000_000
+            view = self.wait(lambda: (s if (s := self.snapshot()) and s["time"] > after else None),
+                             "Server observation after fixture setup", deadline - time.monotonic())
+            self.event("setup-observation", {"request":request["id"], "after":after,
+                                              "time":view["time"], "gameTick":view["gameTick"]})
 
     def setup(self, two=True, legacy=False, *, operators=True):
         field = (self.root / "ek-custody").is_file()
