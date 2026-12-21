@@ -76,6 +76,8 @@ MOVEMENT_PUBLIC = {
 }
 MOVEMENT_PATHS = {
     *MOVEMENT_PUBLIC,
+    *classes("core", "main", "logistics/FollowPolicy"),
+    *classes("core", "test", "logistics/FollowPolicyTest"),
     *classes("core", "main", "runtime/evidence/HarvestEvidenceStore runtime/evidence/PickupEvidenceStore"),
     *classes("core", "test", "runtime/evidence/NativeJoinedDepositTest"),
     *classes("fabric", "main", "logistics/MinecraftNavigationAdapter"),
