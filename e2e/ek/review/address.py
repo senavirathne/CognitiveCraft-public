@@ -14,6 +14,8 @@ LANES = ("chat", "typed", "shared")
 CASES = "cases/W02-ADDRESS"
 # Exclude the exposed wording, name pair and relay independent of the software freeze.
 EXPOSED = frozenset({
+    # Run 50707040980
+    "d859db50593722b81f5f69d788451459c83dab3401b2b23dc3cb7d9602fbf2f3",
     # Run 50688968100
     "3ad9cfe8462da74f7666d4a836d26231dcd9dd84b6ed4131c042a7af551ddeb3",
     # Run 50674791009
