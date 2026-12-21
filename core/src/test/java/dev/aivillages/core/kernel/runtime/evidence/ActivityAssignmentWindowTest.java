@@ -178,4 +178,115 @@ final class ActivityAssignmentWindowTest {
             }, j -> true, clock, () -> tick, WorkerDispatcher.Settings.production());
         }
     }
+
+    @Test void anotherCitizenLoadingDuringClaimPublicationDoesNotCancelSavedWork() {
+        for (boolean delegated : List.of(false, true)) {
+            var s = new Restart(delegated);
+            s.load(s.other);
+            s.advance();
+            assertEquals(1, s.starts);
+        }
+    }
+
+    @Test void reloadedWorkerAndRestoredNameStillInvalidateTheSavedBinding() {
+        for (boolean delegated : List.of(false, true)) {
+            var changed = new Restart(delegated);
+            changed.load(changed.actor);
+            changed.advance();
+            assertEquals(0, changed.starts);
+            assertTrue(changed.released);
+
+            var renamed = new Restart(delegated);
+            for (String name : List.of("Changed", "Original")) {
+                assertTrue(renamed.registry.rename(renamed.actor.citizenId(), name, renamed.owner).accepted());
+                renamed.registry.tick();
+            }
+            renamed.advance();
+            assertEquals(0, renamed.starts);
+            assertTrue(renamed.released);
+
+            var lost = new Restart(delegated);
+            lost.registry.fenceAvailability(lost.actor.citizenId(), CitizenRegistry.Availability.UNLOADED);
+            lost.advance();
+            assertEquals(0, lost.starts);
+            assertTrue(lost.released);
+        }
+    }
+
+    /** Only the claim acknowledgement and interpreter entry are simulated. */
+    private static final class Restart implements WorkerDispatcher.Claims, WorkerDispatcher.ExecutionPort {
+        final ResumeScene saved = new ResumeScene(1200);
+        final Job job = saved.job;
+        final TrustedContext owner = job.origin();
+        final ActorRef actor = job.current().worker();
+        final ActorRef other = new ActorRef(UUID.randomUUID(), UUID.randomUUID(), actor.dimension());
+        final CitizenRegistry registry;
+        final WorkerDispatcher dispatcher;
+        long tick = 1200;
+        int starts;
+        boolean released;
+
+        Restart(boolean mandates) {
+            var clock = Clock.fixed(Instant.ofEpochMilli(100), ZoneOffset.UTC);
+            var world = owner.scope().worldId();
+            registry = new CitizenRegistry(new CitizenRegistry.Snapshot(world, 12, List.of(
+                    new CitizenRegistry.Citizen(actor, owner, "Original", CitizenRegistry.Availability.UNKNOWN),
+                    new CitizenRegistry.Citizen(other, owner, "Second", CitizenRegistry.Availability.UNKNOWN)), null),
+                    (before, after) -> CompletableFuture.completedFuture(after),
+                    CitizenRegistry.privateAddresses(), clock, false);
+            load(actor);
+            var workers = mandates ? new MandateWorkers(registry, new MandateRegistry(
+                    Mandates.Snapshot.empty(world), (before, after) -> fail("No consent change"),
+                    new MandateRegistry.References() {
+                        public boolean authority(ActorRef a, Effect e, TrustedContext c) { return false; }
+                        public boolean available(TrustedContext c) { return false; }
+                    }, new MandateRegistry.Executions() {
+                        public MandateRegistry.Assignment assignment(ValidatedRequest r, RunCorrelation run) { return null; }
+                        public boolean current(Mandates.Binding b) { return false; }
+                        public void requestStop(Mandates.Binding b) { fail("No mandate"); }
+                    }, clock, Mandates.Limits.defaults(), false)) : WorkerDispatcher.privateWorkers(registry);
+            dispatcher = new WorkerDispatcher(saved.store, workers, (b, a) -> fail("No new observation"),
+                    (r, o) -> fail("No new resolution"), this, this, j -> true, clock, () -> tick,
+                    WorkerDispatcher.Settings.production());
+            assertTrue(dispatcher.continueActivity(job, saved.evidence));
+            saved.store.tick();
+            dispatcher.step(owner);
+            assertFalse(released);
+            assertEquals(0, starts);
+        }
+        void load(ActorRef who) {
+            var id = who.citizenId();
+            long next = registry.query(id, owner).lifecycle().generation() + 1;
+            registry.fenceAvailability(id, CitizenRegistry.Availability.LOADED);
+            assertTrue(registry.reconcileLifecycle(id, new CitizenLifecycle.Marker(next,
+                    CitizenLifecycle.Event.LOAD, CitizenLifecycle.Source.ENTITY_LOAD, tick, 7)).accepted());
+            registry.tick();
+        }
+        void advance() {
+            tick++; dispatcher.step(owner);
+            tick++; dispatcher.step(owner); // A rejected start releases its claims on the next slice.
+        }
+        public List<ArtifactRef> pinned(ArtifactRef a) { return List.of(a); }
+        public WorkerDispatcher.Start start(ValidatedRequest b, ArtifactRef a, UUID id,
+                                            Budgets.ExecutionLimits limits, Budgets.Ledger usage) {
+            return fail("Must not replay the prefix");
+        }
+        public WorkerDispatcher.Start continueActivity(Job active, ValidatedRequest b, ArtifactRef a, UUID run,
+                                                       Budgets.ExecutionLimits limits, Budgets.Ledger usage) {
+            assertEquals(job.current().id(), run);
+            assertEquals(job.generation(), active.generation());
+            assertEquals(job.current().allowance(), limits.total());
+            assertEquals(saved.evidence.observation().report().usage(), usage.snapshot());
+            assertEquals(1234L, active.activity().current().assignmentExpiresTick());
+            starts++;
+            return new WorkerDispatcher.Start(null, Outcomes.Reason.TARGET_UNAVAILABLE);
+        }
+        public ResourceLeases.Result prepare(ValidatedRequest r, RunCorrelation c) {
+            return new ResourceLeases.Result(tick == 1200 ? ResourceLeases.Code.PENDING : ResourceLeases.Code.VALID,
+                    null, null, List.of(), 0, 0);
+        }
+        public ResourceLeases.Result validate(ValidatedRequest r, RunCorrelation c) { return prepare(r, c); }
+        public void release(UUID run) { assertEquals(job.current().id(), run); released = true; }
+        public boolean released(UUID run) { return released; }
+    }
 }
