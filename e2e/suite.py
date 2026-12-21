@@ -61,7 +61,8 @@ PROFILES["ek01-blind"] = ["W01-BLIND"]
 PROFILES["ek02-public-base"] = ["W01-PUBLIC"]
 PROFILES["ek02-address"] = ["W02-ADDRESS"]
 PROFILES["ek03-public"] = ["W03-PUBLIC"]
-EK_COMPOSE = {"ek03-public", "ek02-address", "ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
+PROFILES["ek03-trials"] = ["W03-TRIALS"]
+EK_COMPOSE = {"ek03-public", "ek03-trials", "ek02-address", "ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -1752,7 +1753,8 @@ def main():
                 "W00-ENROLLMENT": ek00_enrollment, "W00-HARVEST-INGRESS": ek00_harvest_ingress}
     from ek00 import scenario as first_harvest
     registry["W00-LIVE"] = first_harvest
-    from ek03 import public as movement_public
+    from ek03 import public as movement_public, trials as movement_trials
+    registry["W03-TRIALS"] = movement_trials
     registry["W03-PUBLIC"] = movement_public
     from ek02 import addresses
     registry["W02-ADDRESS"] = addresses

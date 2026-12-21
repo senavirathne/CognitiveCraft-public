@@ -2,12 +2,13 @@
 import json
 import math
 import re
+import shutil
 import uuid
 
 from ek00 import A, B, check_identity, key, ordinary
 from ek01 import LOG, supply
 from fixtures import ARENA
-from suite import UUID_PATTERN, atomic, require
+from suite import DENIED_PATTERN, UUID_PATTERN, atomic, read, require
 
 
 SOURCE = [16, 201, 11]
@@ -102,31 +103,111 @@ def cancel(h, job):
     return finish(h, job, "CANCELLED")
 
 
-def public(h):
-    directory = h.root/"cases"/h.family
-    stores = setup(h)
-    evidence = {"citizen":h.citizens[A], "actor":h.entities[A], "stores":stores}
-    try:
-        h.release_gate()
-        first = evidence["courier"] = submit(h, stores, "transfer-existing")
-        evidence["during"] = moving(h, first, 9, 13)
-        evidence["stopped"] = cancel(h, first)
-        follow = evidence["follow"] = submit(h, stores, "follow")
-        evidence["replacement"] = moving(h, follow, 3, 13)
-        h.cancel_job(A, first)
+def start_record(h, stores):
+    return {"citizen": h.citizens[A], "actor": h.entities[A], "stores": stores,
+            "players": dict(h.players), "entities": dict(h.entities), "begin": h.snapshot()["time"]}
+
+
+def vanilla(h, since):
+    def walking():
+        path = None
+        for r in observed(h):
+            if r["time"] <= since or r.get("controller") or r["occupied"]:
+                continue
+            if r["call"] == "start" and r["accepted"] and "MoveToTargetSink" in r["caller"][0]:
+                path = r
+            if (path and r["call"] == "tick" and r.get("path") == path.get("path")
+                    and math.dist(r["feet"], path["feet"]) > .5):
+                return [path, r]
+    return h.wait(walking, "Ordinary autonomous navigation after release", 30)
+
+
+def handover(h, evidence, trial, case):
+    stores = evidence["stores"]
+    reverse = trial == "reverse"
+    first_kind, second_kind = ("follow", "transfer-existing") if reverse else ("transfer-existing", "follow")
+    h.release_gate()
+    first = evidence["first"] = submit(h, stores, first_kind)
+    if reverse:
+        h.action(A, "move", yaw=-90, ticks=case["steps"])
+    elif trial != "public":
+        h.walk(A, case["endpoint"], reach=.75)
+    if trial == "foreign":
+        moving(h, first, 2.4, 10)
+        prefix = "/aivillage kernel "
+        h.command(B, prefix+f"logistics come {uuid.uuid4()} {h.citizens[A]}", DENIED_PATTERN)
+        h.command(B, prefix+"job-cancel "+first, DENIED_PATTERN)
+        require(not h.snapshot()["knownPlayers"][B]["jobs"], "Foreign movement job was created")
+    low = 5 if reverse else 9 if trial == "public" else case["cancelAt"]
+    evidence["during"] = moving(h, first, low, 13)
+    evidence["stopped"] = cancel(h, first)
+    second = evidence["second"] = submit(h, stores, second_kind)
+    evidence["replacement"] = moving(h, second, 3, 13)
+    h.cancel_job(A, first)
+    if trial == "reconnect":
+        h.disconnect(A)
+        evidence["away"] = h.snapshot()["time"]
+        h.start(A)
+        evidence["resumed"] = moving(h, second, 2, 13)
+    if reverse:
+        evidence["released"] = finish(h, second, "SUCCEEDED")
+        destination = [x+.5 for x in DESTINATION]
+    else:
         destination = h.client_snapshot(A)["pos"]
-        evidence["target"] = destination
         h.wait(lambda: math.dist(actor(h, h.snapshot())["pos"], destination) <= 4,
                "Follow returned to the requesting player", 30)
         h.quiet(12)
-        seen = next(e for e in h.client_snapshot(B)["entities"] if e["uuid"] == h.entities[A])
-        require(math.dist(seen["pos"], destination) <= 4.3, "Second player did not see arrival")
-        evidence["observer"] = seen
-        h.screenshot(B, "arrival")
-        evidence["released"] = cancel(h, follow)
-        h.quiet(40)
-        require(h.container(SOURCE, LOG) == 1 and not h.container(DESTINATION, LOG)
-                and not actor(h, h.snapshot())["inventory"], "Late transfer after cancellation")
-        return {"old":first, "new":follow, "arrived":True}
+    evidence["target"] = destination
+    seen = next(e for e in h.client_snapshot(B)["entities"] if e["uuid"] == h.entities[A])
+    require(math.dist(seen["pos"], destination) <= 4.3, "Second player did not see arrival")
+    evidence["observer"] = seen
+    h.screenshot(B, trial+"-arrival")
+    if not reverse:
+        evidence["released"] = cancel(h, second)
+    h.quiet(40)
+    require(h.container(SOURCE, LOG) == int(not reverse) and h.container(DESTINATION, LOG) == int(reverse)
+            and not actor(h, h.snapshot())["inventory"], "Unexpected transfer after cancellation")
+    evidence["vanilla"] = vanilla(h, evidence["replacement"]["time"])
+    require(h.menu_count(B, DESTINATION, LOG) == int(reverse), "Destination menu disagreement")
+    require(h.menu_count(A, SOURCE, LOG) == int(not reverse), "Source menu disagreement")
+    require(h.model_calls() == h.model_baseline, "Movement invoked inference")
+    evidence["end"] = h.snapshot()["time"]
+    return {"old":first, "new":second, "arrived":True}
+
+
+def run(h, stores, name, case=None):
+    directory = h.root/"cases"/h.family
+    evidence = start_record(h, stores)
+    try:
+        return handover(h, evidence, name, case)
     finally:
-        atomic(directory/"movement.json", evidence)
+        atomic(directory/(name+".json"), evidence)
+
+
+def public(h):
+    return run(h, setup(h), "public")
+
+
+def trials(h):
+    # One genuine player-prepared stopped world. Each intervention gets its own copy.
+    case = read(h.root.parent/"movement-selection.json")["selected"]
+    stores = setup(h)
+    h.save_checkpoint()
+    game = h.root/"server/game"
+    stopped = h.root/"stopped"
+    stopped.mkdir()
+    results = {}
+    for name, previous in (("reverse", "prepared"), ("reconnect", "reverse"), ("foreign", "reconnect")):
+        h.stop("server")
+        for player in (A, B):
+            h.wait(lambda: not h.action(player, "snapshot")["play"], "World closed")
+        game.rename(stopped/previous)
+        shutil.copytree(stopped/"prepared", game)
+        h.start("server")
+        for player in (A, B):
+            h.start(player)
+        check_identity(h)
+        ordinary(h)
+        results[name] = run(h, stores, name, case)
+        h.save_checkpoint()
+    return results
