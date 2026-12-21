@@ -58,6 +58,18 @@ public final class FollowPolicy {
                         && Math.floor(proposal.y()) == Math.floor(previous.y())) {
                     proposal = towardTarget(Math.min(available, Math.sqrt(2)) / distance);
                 }
+                // Adding an offset to world coordinates can round the endpoint outside the cap.
+                // Only then search the same segment for an in-bounds representable position.
+                if (previous.distance(proposal) > available) {
+                    double low = 0, high = available / distance;
+                    proposal = previous;
+                    for (int i = 0; i < 32; i++) {
+                        double fraction = (low + high) / 2;
+                        Point point = towardTarget(fraction);
+                        if (previous.distance(point) > available) high = fraction;
+                        else { low = fraction; proposal = point; }
+                    }
+                }
                 lastRepath=f.tick();lastRouteTarget=target;repaths++;return state=emit(Action.MOVE_PROPOSAL,Reason.NONE,proposal);
             }
             return state=emit(Action.WAIT,Reason.NONE,null);
