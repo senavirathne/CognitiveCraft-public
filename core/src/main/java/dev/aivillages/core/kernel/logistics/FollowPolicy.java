@@ -45,11 +45,24 @@ public final class FollowPolicy {
             if(f.tick()-lastProgressTick>=100)return stop(Reason.NO_PROGRESS);
             boolean meaningful=lastRouteTarget==null || lastRouteTarget.distance(target)>=1;
             if((lastRepath<0 || f.tick()-lastRepath>=INTERVAL) && (meaningful || f.navigationDone())){
-                double distance=previous.distance(target),step=Math.min(Math.min(LOOKAHEAD,cap-traveled),distance-3);
-                Point proposal=new Point(target.dimension(),previous.x()+(target.x()-previous.x())*step/distance,previous.y()+(target.y()-previous.y())*step/distance,previous.z()+(target.z()-previous.z())*step/distance);
+                double distance = previous.distance(target);
+                double available = Math.min(LOOKAHEAD, remainingTravel());
+                Point proposal = towardTarget(Math.min(available, distance - 3) / distance);
+                // A diagonal approach can end in the current cell while still outside the band.
+                // Cross at least one cell boundary on level ground, without exceeding the allowance.
+                if (Math.floor(proposal.x()) == Math.floor(previous.x())
+                        && Math.floor(proposal.z()) == Math.floor(previous.z())
+                        && Math.floor(proposal.y()) == Math.floor(previous.y())) {
+                    proposal = towardTarget(Math.min(available, Math.sqrt(2)) / distance);
+                }
                 lastRepath=f.tick();lastRouteTarget=target;repaths++;return state=emit(Action.MOVE_PROPOSAL,Reason.NONE,proposal);
             }
             return state=emit(Action.WAIT,Reason.NONE,null);
+        }
+        private Point towardTarget(double fraction) {
+            return new Point(target.dimension(), previous.x() + (target.x() - previous.x()) * fraction,
+                    previous.y() + (target.y() - previous.y()) * fraction,
+                    previous.z() + (target.z() - previous.z()) * fraction);
         }
         public FollowState stop(Reason reason){if(reason==Reason.NONE)throw new IllegalArgumentException("stop reason");if(!state.terminal())state=emit(Action.STOP,reason,null);return state;}
         private FollowState emit(Action action,Reason reason,Point proposal){return new FollowState(goal.session(),action,reason,Math.max(goal.acceptedTick(),lastTick),goal.acceptedTick(),deadline,traveled,paused,observations,repaths,previous,target,proposal);}
