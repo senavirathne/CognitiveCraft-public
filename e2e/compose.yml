@@ -13,7 +13,7 @@ x-runtime: &runtime
   volumes:
     - ..:/repo:ro
     - ${E2E_RUN_DIR:?Set E2E_RUN_DIR}:/evidence:rw
-  environment:
+  environment: &runtime-environment
     COGNITIVECRAFT_OLLAMA_MODEL: ${COGNITIVECRAFT_OLLAMA_MODEL:-}
     COGNITIVECRAFT_CONVERSATION: ${EK_CONVERSATION:-false}
     COGNITIVECRAFT_NATIVE_LOGISTICS: ${EK_LOGISTICS:-false}
@@ -25,6 +25,18 @@ x-runtime: &runtime
 services:
   minecraft:
     <<: *runtime
+    environment:
+      <<: *runtime-environment
+      COGNITIVECRAFT_I00_PRODUCTION: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_ACTIVITY_RUNTIME: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_ACTIVITY_VIEW: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_RUNTIME_HISTORY: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_JOB_HISTORY: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_LEASE_HISTORY: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_DEPOSIT_EVIDENCE: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_RESOURCE_RECEIPT_PREFIX: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_HARVEST_EVIDENCE: ${EK_ACTIVITY:-false}
+      COGNITIVECRAFT_PICKUP_EVIDENCE: ${EK_ACTIVITY:-false}
     command: [server, --root, /evidence, --port, "${E2E_PORT:-25565}"]
     mem_limit: 2g
     stop_grace_period: 40s
