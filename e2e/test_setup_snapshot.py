@@ -10,6 +10,7 @@ from suite import Harness, atomic, read
 def handoff(root, snapshots, *, active=False):
     h = Harness.__new__(Harness)
     h.root = root
+    h.family = "W03-PUBLIC"
     (root/"ek-custody").touch()
     h.actions_active = active
     h.event = Mock()
