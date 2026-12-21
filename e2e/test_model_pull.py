@@ -52,3 +52,23 @@ class ModelPullTest(unittest.TestCase):
         self.assertEqual("native docker pull completed", Harness.pull_generation_model(self.harness))
         self.assertEqual([self.pull] * 2, self.harness.compose.call_args_list)
         self.assertEqual([call(12)], sleep.call_args_list)
+
+    @patch("suite.time.sleep")
+    def test_new_container_without_a_listener_uses_the_same_pull_budget(self, sleep):
+        unavailable = RuntimeError("Native I00 Compose command failed: exec -T ollama: "
+                                   "Error: ollama server not responding - could not connect to ollama server, "
+                                   "run 'ollama serve' to start it\n")
+        self.harness.compose.side_effect = [unavailable, "downloaded"]
+        self.assertEqual("downloaded", Harness.pull_generation_model(self.harness))
+        self.assertEqual([self.pull] * 2, self.harness.compose.call_args_list)
+        sleep.assert_called_once_with(12)
+        self.assertEqual("not-listening", self.harness.event.call_args.args[1]["status"])
+
+        self.harness.compose.reset_mock()
+        sleep.reset_mock()
+        self.harness.compose.side_effect = [unavailable, RuntimeError("Error: 503:"),
+                                            subprocess.TimeoutExpired(["docker"], 400), unavailable]
+        with self.assertRaisesRegex(RuntimeError, "ollama server not responding"):
+            Harness.pull_generation_model(self.harness)
+        self.assertEqual([self.pull] * 4, self.harness.compose.call_args_list)
+        self.assertEqual([call(12), call(30), call(60)], sleep.call_args_list)
