@@ -17,6 +17,10 @@ import net.minecraft.world.level.pathfinder.Path;
 public final class MinecraftNavigationAdapter {
     /** Mirrors vanilla GroundPathNavigation.canUpdatePath: no path can be created mid-air. */
     static boolean pathDeferred(boolean onGround,boolean inLiquid,boolean passenger){return !onGround && !inLiquid && !passenger;}
+    /** Even a straight line must reach the edge of the accepted arrival radius. */
+    static boolean beyondReach(double distance, double remaining, double arrivalRadius) {
+        return distance > remaining + arrivalRadius;
+    }
     public record Control(Actor identity,boolean authorized,Limits remaining,long deadline){public Control{Objects.requireNonNull(identity);Objects.requireNonNull(remaining);}}
     @FunctionalInterface public interface Authority { Control observe(Actor requested,long serverTick); }
     private final ServerLevel level;private final Mob actor;private final Authority authority;
@@ -100,7 +104,10 @@ public final class MinecraftNavigationAdapter {
                 var result=session.advance(new Facts(now,c.identity,feet(),c.authorized,loaded,loaded && clear(feet()) && safe(goal().endpoint()),c.remaining,c.deadline),actor.getNavigation().isDone());
                 if(result.terminal())return stopOwned();
                 if(result.status()!=Status.PROPOSE_ROUTE)return result;
-                int search=(int)Math.ceil(Math.min(session.remainingTravel(),Math.max(16,feet().distance(goal().endpoint())*2+8)));
+                double distance = result.feet().distance(goal().endpoint());
+                if (beyondReach(distance, session.remainingTravel(), goal().limits().arrivalRadius()))
+                    return stop(Blocker.TRAVEL_LIMIT);
+                int search=(int)Math.ceil(Math.min(session.remainingTravel(),Math.max(16,distance*2+8)));
                 boolean completeSearch=regionLoaded(search+8);
                 Path path=actor.getNavigation().createPath(BlockPos.containing(goal().endpoint().x(),goal().endpoint().y(),goal().endpoint().z()),0,search);
                 // Vanilla ground navigation returns no path while airborne; retry after landing, within the same allowance.
