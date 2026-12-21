@@ -135,15 +135,18 @@ def boundary(h, selection):
         check_identity(h)
         dest = [end, 208, z]
         crop = [x, 208, z]
+        # Farmland is 15/16 of a block tall. Match its collision height on
+        # both sides so a level aisle really has 32 horizontal crossings.
         h.console([f"tp PlayerA 66.5 208 {z+2.5}", f"fill 64 207 {z-1} 102 207 {z+1} stone",
                    f"fill 64 208 {z-1} 102 210 {z+1} glass", f"fill 65 208 {z} {end+1} 209 {z} air",
+                   f"fill 65 207 {z} {end-1} 207 {z} dirt_path",
                    f"setblock {end} 208 {z} chest", f"tp PlayerB {end+1.5} 208 {z+.5}",
                    f"setblock {x} 207 {z} farmland[moisture=7]", f"setblock {x} 208 {z} wheat[age=7]",
                    f"fill 66 208 {z} 66 209 {z} glass", f"tp {h.entities[A]} 65.5 208 {z+.5}"])
         h.wait(lambda: key(dest) in h.snapshot()["containers"] and
                "age=7" in h.snapshot()["blocks"].get(key(crop), ""), "Aisle and crop loaded")
         require(h.menu_count(B, dest) == 0, "Unexpected wheat")
-        h.console([f"fill 66 208 {z} 66 209 {z} air"])
+        h.console([f"fill 66 208 {z} 66 209 {z} air", f"setblock 66 207 {z} dirt_path"])
         h.actions_active = True
         prior = name
         results[name] = order(h, name, dict(sourceBounds=crop*2, destination=dest, quantity=1, positions=[crop]))

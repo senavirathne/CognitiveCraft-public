@@ -17,7 +17,8 @@ abstract class UsageMixin {
     @Shadow @Final private RunCorrelation correlation;
     @Shadow private long lastTick;
 
-    @Inject(method="finish", at=@At("RETURN"))
+    // The early return when a finished run is closed again is not a new result.
+    @Inject(method="finish", at=@At("TAIL"))
     private void witnessUsage(ExecutionStatus status, Reason reason, CallbackInfo ci) {
         MovementWitness.progress("finished", Map.of("run", correlation.runId(), "tick", lastTick,
                 "status", status, "reason", String.valueOf(reason), "limits", limits, "usage", usage.snapshot()));
