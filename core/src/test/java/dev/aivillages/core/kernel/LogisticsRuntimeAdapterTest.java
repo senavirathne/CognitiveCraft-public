@@ -126,6 +126,47 @@ class LogisticsRuntimeAdapterTest {
         assertEquals(settled, f.jobs.query(settled.id(), f.origin));
     }
 
+    @Test void statusBetweenSettlementWriteAndNextTickRequiresTheExactAcknowledgement() {
+        var f = new Owner();
+        var request = new LogisticsInvocation(LogisticsInvocation.Mode.TRANSFER_EXISTING, 1, 90, null,
+                new LogisticsInvocation.Endpoint(UUID.randomUUID(), 1),
+                new LogisticsInvocation.Endpoint(UUID.randomUUID(), 1), null, 0, "minecraft:oak_log",
+                "a".repeat(64)).request(f.actor, 4);
+        var attempt = f.assign(request);
+        attempt.begin(attempt.operation(), () -> true).settle(true);
+        assertTrue(attempt.publish(ExecutionStatus.SUCCEEDED, null,
+                LogisticsRuntimeAdapter.awaitingSaves("b".repeat(64))).accepted());
+        f.jobs.tick();
+        var saved = f.jobs.snapshot();
+        var root = attempt.original().id();
+        var stranger = JobLifecycleStoreTest.owner(saved.worldId());
+        for (boolean fail : new boolean[]{true, false}) {
+            var memory = new JobLifecycleStoreTest.Memory(saved.worldId());
+            memory.state = saved;
+            memory.hold = true;
+            var jobs = new JobLifecycleStore(saved, memory,
+                    JobLifecycleStore.privateJobs((actor, caller) -> f.origin.equals(caller)), stop -> {},
+                    LogisticsInvocation.catalog(PlanningGoals.catalog()), JobLifecycleStoreTest.environment(),
+                    CLOCK, Settings.defaults(), false);
+            var runtime = new LogisticsRuntimeAdapter(jobs, CLOCK, ignored -> "c".repeat(64));
+            var live = jobs.query(root, f.origin);
+            assertEquals(Code.PENDING, runtime.settleSaved(live).code());
+            assertEquals(0, jobs.query(root, f.origin).fulfilled());
+            if (fail) memory.held.completeExceptionally(new IllegalStateException("failed settlement"));
+            else memory.release();
+            assertThrows(SecurityException.class, () -> jobs.query(root, stranger));
+            assertSame(saved, jobs.snapshot());
+            var status = jobs.query(root, f.origin);
+            assertEquals(fail ? 0 : 4, status.fulfilled());
+            assertEquals(!fail, LogisticsRuntimeAdapter.savedSettlement(status, status.current()));
+            assertEquals(live.current().id(), status.current().id());
+            assertEquals(live.usage(), status.usage());
+            jobs.tick();
+            assertEquals(status, jobs.query(root, f.origin));
+            assertEquals(1, memory.writes);
+        }
+    }
+
     @Test void duplicateMapsOnceAndOnePermitCanReachNative() {
         var f = new Owner();
         var proposal = UUID.randomUUID();
