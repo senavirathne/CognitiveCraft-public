@@ -33,6 +33,26 @@ final class FollowArrivalTest {
         }
     }
 
+    @Test void proposalsRespectTheActualCoordinateDistanceAtWorldScale() {
+        // D07-GT01 tick 247. Adding an eight-block displacement rounded both coordinates outwards.
+        for (int sign : new int[]{1, -1}) {
+            var feet = new Point(actor.dimension(), sign * 10967752.313732127, 8, sign * 9994277.203824438);
+            var player = new Point(actor.dimension(), sign * 10967757.5, 8, sign * 9994290.5);
+            for (double remaining : new double[]{128, 7.125, 2.5, .25}) {
+                var follow = FollowPolicy.start(UUID.randomUUID(), actor, feet, player, 247, 1217, remaining);
+                var state = follow.advance(new FollowPolicy.Facts(247, actor, feet, actor.principal(), player,
+                        true, true, true, true, false, 1217, remaining, true));
+                assertEquals(Action.MOVE_PROPOSAL, state.action());
+                double length = feet.distance(state.proposal());
+                double allowed = Math.min(FollowPolicy.LOOKAHEAD, remaining);
+                assertTrue(length <= allowed, "Proposal distance " + length + " exceeds " + allowed);
+                assertTrue(length >= allowed - 1e-7);
+                assertTrue(state.proposal().distance(player) < feet.distance(player));
+                assertEquals(remaining, follow.remainingTravel());
+            }
+        }
+    }
+
     @Test void anAirborneHandoverStillObservesTheOwnerAndAllStopConditions() {
         var feet = new Point(actor.dimension(), 6.827298849157572, 202.17675927506423, 9.571415508469878);
         var target = new Point(actor.dimension(), 2.5, 201, 10.5);
