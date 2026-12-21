@@ -4,13 +4,13 @@ import re
 import shutil
 from zipfile import ZipFile
 
-from ek00 import A, B, check_identity, key, ordinary
+from ek00 import A, B, check_identity, ordinary
 from ek03 import TERMINAL, actor
 from runtime import digest
 from suite import UUID_PATTERN, atomic, read, require
 
 ARCHIVE = "96cd126d4a98c24f5bc862716fcb6f1195a4d918cc67339d6f0f9d0343187f10"
-SOURCE, DEST, TABLE = [70, 208, 69], [77, 208, 71], [72, 208, 69]
+SOURCE, DEST, TABLE = [70, 208, 69], [76, 208, 69], [72, 208, 69]
 AXE = "minecraft:wooden_axe"
 
 
@@ -33,6 +33,14 @@ def load_world(h):
         (h.root/name).touch()
     h.env["EK_ACTIVITY"] = "true"
     h.start("server")
+    # Build the divider before the first player loads the citizen. Do not
+    # teleport the worker, change its AI, or keep any fixture ticket in play.
+    h.console(["forceload add 63 62 85 79"])
+    h.wait(lambda: "74,208,74" in h.snapshot()["blocks"], "Load the original arena")
+    h.console(["fill 63 207 62 85 207 79 stone", "fill 63 208 62 85 210 62 glass",
+               "fill 63 208 79 85 210 79 glass", "fill 63 208 63 63 210 78 glass",
+               "fill 85 208 63 85 210 78 glass", "fill 74 208 63 74 210 78 stone",
+               "fill 75 208 65 84 210 65 glass", "fill 75 208 74 84 210 74 glass"])
     h.start(A)
     # Save the original inventory, deposit verification and actor. No actor pose is set here.
     original = seed["acquisitionDeposit"]
@@ -42,13 +50,11 @@ def load_world(h):
                    and (e.get("verification") or {}).get("outcome") == "SAVED_COMPLETE"
                    for e in map(json.loads, path.read_text().splitlines()[1:]))
     h.wait(verified, "Previous oak acquisition is settled")
-    h.console(["fill 63 207 62 85 207 79 stone", "fill 63 208 62 85 210 62 glass",
-               "fill 63 208 79 85 210 79 glass", "fill 63 208 63 63 210 78 glass",
-               "fill 85 208 63 85 210 78 glass", "fill 74 208 63 74 210 78 stone",
+    h.console(["forceload remove 63 62 85 79", "setblock 76 208 69 chest",
                "setblock 72 208 69 crafting_table", "tp PlayerA 68.5 208 69.5"])
     h.start(B)
     h.console(["gamemode survival PlayerA", "gamemode survival PlayerB",
-               "tp PlayerB 77.5 208 73.5", "deop PlayerA", "deop PlayerB"])
+               "tp PlayerB 76.5 208 67.5", "deop PlayerA", "deop PlayerB"])
     ordinary(h)
     check_identity(h)
     h.quiet(20)
@@ -60,15 +66,16 @@ def run(h, name):
     ordinary(h)
     check_identity(h)
     if name == "detour":
-        h.console(["fill 74 208 76 74 210 78 air"])
+        h.console(["fill 74 208 77 74 210 78 air", "fill 75 208 74 76 210 74 air"])
     h.quiet(10)
     h.actions_active = True
     h.menu_count(A, SOURCE, "minecraft:oak_planks")
     h.menu_count(B, DEST, AXE)
     before = h.snapshot()
     worker = actor(h, before)
+    require(worker["pos"][0] >= 75, "Worker must still approach the source from beyond the wall")
     require(worker["alive"] and not worker["noAI"] and not worker["inventory"], "Worker unavailable")
-    text = f"/aivillage kernel production-activity {h.citizens[A]} wooden-axe 1 70 208 69 77 208 71 72 208 69"
+    text = f"/aivillage kernel production-activity {h.citizens[A]} wooden-axe 1 70 208 69 76 208 69 72 208 69"
     reply = h.command(A, text, "activity=|[Uu]navailable|[Dd]enied")
     require("accepted=true" in reply, reply)
     root = re.search("activity=("+UUID_PATTERN+")", reply)[1]
