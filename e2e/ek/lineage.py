@@ -76,6 +76,10 @@ MOVEMENT_PUBLIC = {
 }
 MOVEMENT_PATHS = {
     *MOVEMENT_PUBLIC,
+    *classes("core", "main", "runtime/evidence/HarvestEvidenceStore runtime/evidence/PickupEvidenceStore"),
+    *classes("core", "test", "runtime/evidence/NativeJoinedDepositTest"),
+    *classes("fabric", "main", "logistics/MinecraftNavigationAdapter"),
+    *classes("fabric", "test", "logistics/MinecraftNavigationAdapterTest"),
     *classes("core", "main", "SurvivalGateway"),
     *classes("core", "test", """AxeTestSupport GatewayChecks GatewayJUnitTest OakLogTestSupport
                                 OakPlankTestSupport PlacementTestSupport StickTestSupport TableTestSupport"""),
