@@ -18,6 +18,10 @@ EK02 = "5ae6fda571aec5b98e2496d5ce6a105cc70144b9"
 EK02_TREE = "f9c521a2b78177b9053a09ed362cb1ff9d5b4d23"
 MOVEMENT_REF = "refs/heads/work/ek03-movement-owner"
 MOVEMENT_TEST = "5e2fd27ae6660d2335c7f58eab944a2b70d4da07"
+EK03 = "6f331ab8607403154e2eca112a95c57c67e823d9"
+EK03_TREE = "cf0fadc5c45b1c55a5a88a3306169208be55efd5"
+PROGRESS_REF = "refs/heads/work/ek04-progress-budget"
+PROGRESS_TEST = "4813a26c9e05e8ceb61e8d969f620d74a5e58df9"
 CI = ".github/workflows/ci.yml"
 INTEGRATION = "refs/remotes/origin/integration/ek-executable-knowledge"
 HISTORY = {
@@ -106,6 +110,26 @@ MOVEMENT_PATHS = {
 }
 
 
+PROGRESS_PUBLIC = {"e2e/compose.yml", "e2e/ek04.py", "e2e/suite.py"}
+PROGRESS_PATHS = {
+    *PROGRESS_PUBLIC,
+    *classes("core", "main", "SurvivalGateway runtime/activity/ProductionActivityPlanner"),
+    *classes("core", "test", """OakLogGatewayTest OakLogTestSupport interaction/AssistanceRuntimeAdapterTest
+                                interaction/ProductionBudgetTest"""),
+    *classes("fabric", "main", "FabricGatewayWorld FabricActivityRecipeEffects NavigationRoute"),
+    *classes("fabric", "test", "NavigationRouteTest"),
+    "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
+    "e2e/ek/movement/ek-movement.mixins.json",
+    "e2e/ek/movement/java/dev/aivillages/e2e/motion/QuoteMixin.java",
+    "e2e/ek/movement/java/dev/aivillages/e2e/motion/UsageMixin.java",
+    "e2e/ek/movement/java/dev/aivillages/fabric/MovementWitness.java",
+    "e2e/ek04_wheat.py", "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/address.py",
+    "e2e/ek/review/movement.py", "e2e/ek/review/progress.py", "e2e/ek/review/test_progress.py",
+    "e2e/ek/lineage.py", "e2e/ek/qualify.py", "e2e/test_ek_lineage.py",
+    "e2e/parallel_a/lifecycle_connected.py", CI,
+}
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
@@ -185,6 +209,24 @@ def movement_ancestry(head):
     return paths
 
 
+def progress_ancestry(head):
+    movement_ancestry(EK03)
+    require(git("rev-parse", EK03 + "^") == "0d925b365b8659eb94f61b1d15bcafa4b72a70d7" and
+            all(git("rev-parse", EK03 + suffix) == EK03_TREE for suffix in ("^{tree}", "^^{tree}")),
+            "EK03 differs from the tested tree")
+    previous, paths = EK03, set()
+    for index, row in enumerate(git("rev-list", "--reverse", "--parents", EK03 + ".." + head).splitlines()):
+        current, *parents = row.split()
+        require(parents == [previous], "Nonlinear EK04 history")
+        delta = inspect_change(git("diff", "--raw", "--no-renames", previous, current), PROGRESS_PATHS)
+        if not index:
+            require(current == PROGRESS_TEST and delta == PROGRESS_PUBLIC, "Saved axe regression must come first")
+        paths.update(delta)
+        previous = current
+    require(previous == head and paths, "Empty EK04 history")
+    return paths
+
+
 def marker(before, after, parent, stage="EK01"):
     needle = f"# {stage} source: pending\n"
     require(before.count(needle) == 1 and after == before.replace(needle, f"# {stage} source: " + parent + "\n"),
@@ -195,7 +237,7 @@ def event():
     """Called from the inherited gates. No environment variable can opt an arbitrary tree into joint mode."""
     head = git("rev-parse", "HEAD")
     stages = {REF: ("EK01", EK00, ancestry), ADDRESS_REF: ("EK02", PREVIOUS, address_ancestry),
-              MOVEMENT_REF: ("EK03", EK02, movement_ancestry)}
+              MOVEMENT_REF: ("EK03", EK02, movement_ancestry), PROGRESS_REF: ("EK04", EK03, progress_ancestry)}
     ref = os.environ.get("GITHUB_REF")
     require(ref in stages and os.environ.get("GITHUB_SHA") == head, "Wrong EK qualification event or checkout")
     stage, predecessor, verify = stages[ref]
@@ -212,6 +254,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true", help="inspect local history without accepting an event")
     if parser.parse_args().preflight:
-        print("EK03 staging paths checked:", len(movement_ancestry(git("rev-parse", "HEAD"))))
+        print("EK04 staging paths checked:", len(progress_ancestry(git("rev-parse", "HEAD"))))
     else:
         print(event())

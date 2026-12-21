@@ -101,3 +101,16 @@ class Ownership(unittest.TestCase):
             lineage.inspect_change(":100644 100644 a b M\te2e/ek02.py", lineage.MOVEMENT_PATHS)
         with self.assertRaises(ValueError):
             lineage.inspect_change(":100644 100644 a b M\te2e/ek_evidence.py", lineage.MOVEMENT_PATHS)
+
+    def test_progress_run_preserves_the_controls_and_all_previous_lanes(self):
+        self.assertEqual(profiles(True, "ek03", True, True, True),
+                         [("ek04-base", "progress"), ("ek04-wheat", "wheat")])
+        for lane in ("ek02", "ek01", "ek00"):
+            self.assertEqual(profiles(True, lane, True, True, True), profiles(True, lane, True, True))
+        self.assertEqual(profiles(True, "candidate", True, True, True), profiles(True, "candidate", True, True)
+                         + [("ek04-progress", "progress"), ("ek04-wheat", "wheat"), ("ek04-boundary", "boundary")])
+        with self.assertRaises(ValueError):
+            profiles(True, "candidate", True, False, True)
+        for path in ("e2e/ek03.py", "e2e/ek_evidence.py", "e2e/ek/review/oracle.py"):
+            with self.assertRaises(ValueError):
+                lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.PROGRESS_PATHS)
