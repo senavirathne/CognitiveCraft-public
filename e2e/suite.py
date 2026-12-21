@@ -191,12 +191,18 @@ class Harness:
             try:
                 return self.compose("exec", "-T", "ollama", "ollama", "pull", model)
             except (RuntimeError, subprocess.TimeoutExpired) as failure:
-                # A pull that outlives the compose timeout resumes its partial download on retry.
-                timeout = isinstance(failure, subprocess.TimeoutExpired)
-                if delay is None or not (timeout or re.search(r"Error: (?:pull model manifest: )?503\b", str(failure))):
+                if delay is None:
+                    raise
+                if isinstance(failure, subprocess.TimeoutExpired):
+                    status = "timeout"  # A later pull resumes the partial download.
+                elif "Error: ollama server not responding - could not connect to ollama server" in str(failure):
+                    status = "not-listening"  # Compose can report Started before the listener opens.
+                elif re.search(r"Error: (?:pull model manifest: )?503\b", str(failure)):
+                    status = 503
+                else:
                     raise
                 self.event("generation-model-pull-retry", {"model": model, "attempt": attempt,
-                           "status": "timeout" if timeout else 503, "nextAttemptSeconds": delay})
+                           "status": status, "nextAttemptSeconds": delay})
                 time.sleep(delay)
 
     def start(self, component: str):
