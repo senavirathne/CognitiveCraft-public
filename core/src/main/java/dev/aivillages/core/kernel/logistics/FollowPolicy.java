@@ -23,7 +23,8 @@ public final class FollowPolicy {
         private final Goal goal;private Point previous,target,lastRouteTarget,lastProgress;private long lastTick,lastObserve=-1,lastRepath=-1,lastProgressTick,deadline,paused;private double traveled,cap;private int observations,repaths;private FollowState state;
         private Session(Goal goal,Point feet,Point player){this.goal=goal;previous=feet;lastProgress=feet;target=player;lastTick=goal.acceptedTick()-1;lastProgressTick=goal.acceptedTick();deadline=goal.deadline();cap=goal.travelCap();state=emit(Action.WAIT,Reason.NONE,null);}
         public Goal goal(){return goal;}public FollowState state(){return state;}public double remainingTravel(){return Math.max(0,cap-traveled); }
-        public FollowState advance(Facts f){
+        public FollowState advance(Facts f){return advance(f,true);}
+        public FollowState advance(Facts f, boolean canStartPath){
             if(state.terminal())return state;
             if(f.tick()<goal.acceptedTick() || f.tick()<lastTick || lastTick>=goal.acceptedTick() && f.tick()-lastTick>1)return stop(Reason.CLOCK_INVALID);
             if(f.tick()==lastTick)return state;
@@ -43,6 +44,8 @@ public final class FollowPolicy {
             if(lastObserve<0 || f.tick()-lastObserve>=INTERVAL){target=f.playerFeet();lastObserve=f.tick();observations++;}
             if(previous.distance(target)<=4){lastProgressTick=f.tick();return state=emit(Action.WAIT,Reason.NONE,null);}
             if(f.tick()-lastProgressTick>=100)return stop(Reason.NO_PROGRESS);
+            // An inherited jump still spends time and travel. Only the native path proposal waits.
+            if (!canStartPath) return state=emit(Action.WAIT,Reason.NONE,null);
             boolean meaningful=lastRouteTarget==null || lastRouteTarget.distance(target)>=1;
             if((lastRepath<0 || f.tick()-lastRepath>=INTERVAL) && (meaningful || f.navigationDone())){
                 double distance = previous.distance(target);

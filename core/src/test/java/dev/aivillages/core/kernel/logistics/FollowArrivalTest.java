@@ -5,6 +5,7 @@ import dev.aivillages.core.kernel.logistics.MobilityPolicy.Point;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static dev.aivillages.core.kernel.logistics.FollowState.Action;
+import static dev.aivillages.core.kernel.logistics.FollowState.Reason;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class FollowArrivalTest {
@@ -30,5 +31,31 @@ final class FollowArrivalTest {
             assertTrue(feet.distance(limited.proposal()) <= .25 + 1e-9);
             assertEquals(610, tight.goal().deadline());
         }
+    }
+
+    @Test void anAirborneHandoverStillObservesTheOwnerAndAllStopConditions() {
+        var feet = new Point(actor.dimension(), 6.827298849157572, 202.17675927506423, 9.571415508469878);
+        var target = new Point(actor.dimension(), 2.5, 201, 10.5);
+        var follow = FollowPolicy.start(UUID.randomUUID(),actor,feet,target,2364,2964,64);
+        var first = new FollowPolicy.Facts(2364,actor,feet,actor.principal(),target,
+                true,true,true,true,false,2964,64,true);
+        var waiting = follow.advance(first,false);
+        assertEquals(Action.WAIT, waiting.action());
+        assertEquals(0, waiting.repaths());
+        assertSame(waiting, follow.advance(first,true));
+        var disconnected = new FollowPolicy.Facts(2365,actor,feet,actor.principal(),target,
+                false,true,true,true,false,2964,64,true);
+        assertEquals(Reason.DISCONNECTED, follow.advance(disconnected,false).reason());
+        var revoked = new FollowPolicy.Facts(2366,actor,feet,actor.principal(),target,
+                true,true,true,false,false,2964,64,true);
+        assertEquals(Reason.UNAUTHORIZED, follow.advance(revoked,false).reason());
+        var stalled = FollowPolicy.start(UUID.randomUUID(),actor,feet,target,2364,2964,64);
+        for (int tick = 2364; tick <= 2464; tick++) {
+            stalled.advance(new FollowPolicy.Facts(tick,actor,feet,actor.principal(),target,
+                    true,true,true,true,false,2964,64,true),false);
+        }
+        assertEquals(Reason.NO_PROGRESS, stalled.state().reason());
+        assertEquals(0, stalled.state().repaths());
+        assertEquals(2964, stalled.state().deadline());
     }
 }

@@ -38,7 +38,8 @@ public final class FollowObservationAdapter {
                 if(c.reserved() || !actor.getNavigation().isDone() && actor.getNavigation().getPath()!=owned)return stop(Reason.RESOURCE_RESERVED);
                 Point target=observedTarget==null?state().target():observedTarget;
                 if(player!=null){String dimension=player.level().dimension().identifier().toString();if(!dimension.equals(key.dimension()))return stop(Reason.DIMENSION_CHANGED);if(lastTargetTick<0 || tick-lastTargetTick>=10){target=point(player);observedTarget=target;lastTargetTick=tick;}}
-                var result=session.advance(new FollowPolicy.Facts(tick,c.actor(),feet(),key.principal(),target,player!=null,actor.isAlive() && (player==null || player.isAlive()),loaded(feet()) && (player==null || player.level()!=level || loaded(target)),c.authorized(),c.reserved(),c.deadline(),c.remainingTravel(),actor.getNavigation().isDone()));
+                boolean airborne = MinecraftNavigationAdapter.pathDeferred(actor.onGround(),actor.isInLiquid(),actor.isPassenger());
+                var result=session.advance(new FollowPolicy.Facts(tick,c.actor(),feet(),key.principal(),target,player!=null,actor.isAlive() && (player==null || player.isAlive()),loaded(feet()) && (player==null || player.level()!=level || loaded(target)),c.authorized(),c.reserved(),c.deadline(),c.remainingTravel(),actor.getNavigation().isDone()), !airborne);
                 if(result.terminal() || result.reason()==Reason.DISCONNECTED || result.feet().distance(result.target())<=4){stopOwned();return result;}
                 if(result.action()!=Action.MOVE_PROPOSAL)return result;
                 Point end=standing(result.proposal());if(!safe(end))return stop(loaded(end)?Reason.UNREACHABLE:Reason.UNLOADED);
