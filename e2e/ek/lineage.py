@@ -113,6 +113,8 @@ MOVEMENT_PATHS = {
 PROGRESS_PUBLIC = {"e2e/compose.yml", "e2e/ek04.py", "e2e/suite.py"}
 PROGRESS_PATHS = {
     *PROGRESS_PUBLIC,
+    *classes("fabric", "main", "storage/MinecraftStorageAdapter"),
+    *classes("fabric", "test", "storage/StorageItemDescriptionTest"),
     *classes("core", "main", "SurvivalGateway runtime/activity/ProductionActivityPlanner"),
     *classes("core", "test", """OakLogGatewayTest OakLogTestSupport interaction/AssistanceRuntimeAdapterTest
                                 interaction/ProductionBudgetTest"""),

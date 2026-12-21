@@ -11,12 +11,15 @@ import dev.aivillages.core.kernel.storage.StorageBindingRules.Binding;
 import static dev.aivillages.core.kernel.storage.StorageBindingRules.*;
 import static dev.aivillages.core.kernel.storage.StorageCapabilities.*;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.BlockItem;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.*;
@@ -103,8 +106,43 @@ public final class MinecraftStorageAdapter {
     public Item describeItem(ItemStack stack){thread();return item(stack);}
     /** Server-only identity guard for an already admitted binding; grants no access and reads no slots. */
     public boolean currentEndpoint(Binding binding){thread();return binding!=null && identities.validates(binding);}
-    private Item item(ItemStack stack){
-        if(stack==null || stack.isEmpty())throw new IllegalArgumentException("explicit nonempty native probe required");var key=BuiltInRegistries.ITEM.getKey(stack.getItem());if(key==null)throw new IllegalArgumentException("unregistered item");
+    private final ItemDescription description = new ItemDescription(this::encodeItem);
+
+    // The codec always describes one item. Reuse that value across the source and destination
+    // checks of a transfer, never a permission, binding, native stack, count or slot observation.
+    static final class ItemDescription {
+        private final Function<ItemStack, Item> encode;
+        private Holder<net.minecraft.world.item.Item> holder;
+        private DataComponentMap prototype;
+        private long sampledTick;
+        private Item recent;
+
+        ItemDescription(Function<ItemStack, Item> encode) {
+            this.encode = encode;
+        }
+
+        Item describe(ItemStack stack, long tick) {
+            if (stack == null || stack.isEmpty()) throw new IllegalArgumentException("explicit nonempty native probe required");
+            if (!stack.getComponentsPatch().isEmpty()) return encode.apply(stack);
+            if (recent != null && sampledTick == tick && holder == stack.typeHolder()
+                    && prototype == stack.getPrototype() && recent.maxStack() == stack.getMaxStackSize()) {
+                return recent;
+            }
+            var item = encode.apply(stack);
+            holder = stack.typeHolder();
+            prototype = stack.getPrototype();
+            sampledTick = tick;
+            recent = item;
+            return item;
+        }
+    }
+
+    private Item item(ItemStack stack) {
+        return description.describe(stack, level.getGameTime());
+    }
+
+    private Item encodeItem(ItemStack stack){
+        var key=BuiltInRegistries.ITEM.getKey(stack.getItem());if(key==null)throw new IllegalArgumentException("unregistered item");
         boolean defaultComponents=stack.getComponentsPatch().isEmpty();boolean container=stack.has(DataComponents.CONTAINER) || stack.has(DataComponents.BUNDLE_CONTENTS) || stack.has(DataComponents.CHARGED_PROJECTILES) || stack.getItem() instanceof BlockItem b && b.getBlock() instanceof EntityBlock;
         var encoded=ItemStack.CODEC.encodeStart(level.registryAccess().createSerializationContext(JsonOps.INSTANCE),stack.copyWithCount(1)).getOrThrow();
         return new Item(key.toString(),digest(encoded.toString()),stack.getMaxStackSize(),defaultComponents,container);
