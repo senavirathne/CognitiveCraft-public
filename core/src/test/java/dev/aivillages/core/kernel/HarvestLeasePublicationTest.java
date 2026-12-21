@@ -18,7 +18,8 @@ final class HarvestLeasePublicationTest {
         final RunCorrelation correlation;
         final ResourceLeaseService leases;
         final LeasedGateway gateway;
-        Snapshot disk;
+        Snapshot disk, staged;
+        CompletableFuture<Snapshot> write;
         boolean facility=true,available=true;
         Outcomes.Reason unavailableReason=Outcomes.Reason.TARGET_UNAVAILABLE;
         ActionHandle handle;
@@ -28,7 +29,9 @@ final class HarvestLeasePublicationTest {
             disk=Snapshot.empty(OWNER.scope().worldId());
             correlation=new RunCorrelation(physical.run,new ArtifactRef(OakLogDelivery.ID,"a".repeat(64)),null);
             leases=new ResourceLeaseService(disk,(expected,next)->{
-                assertEquals(disk,expected);disk=next;return CompletableFuture.completedFuture(next);
+                assertEquals(disk,expected);
+                if(write!=null){assertNull(staged);staged=next;return write;}
+                disk=next;return CompletableFuture.completedFuture(next);
             },(o,c)->o.equals(owner)&&c.equals(OWNER)
                     ?new OwnerFacts(OWNER,ACTOR,physical.run,physical.world.authorized,
                         physical.world.authorized?null:Outcomes.Reason.AUTHORITY_DENIED):null,
@@ -71,6 +74,45 @@ final class HarvestLeasePublicationTest {
             assertTrue(answer.resourceReceipts().isEmpty());assertEquals(1,physical.world.harvests);return answer;
         }
     }
+    @Test void delayedFirstGrantAndMissingObservationBothStopWithoutNativeMovement() {
+        for(boolean observed:List.of(true,false)) {
+            var s=new Scene(2);
+            s.available=observed;
+            s.write=new CompletableFuture<>();
+            var action=s.start(APPROACH_OAK_LOG);
+            long start=s.physical.world.tick;
+            for(int tick=1;tick<=200;tick++) {
+                assertFalse(s.poll(action).terminal());
+                assertFalse(s.gateway.poll(action).terminal()); // Same-tick polls cannot extend the wait.
+                assertEquals((long)tick,s.physical.budget.snapshot().get(Budgets.Kind.ELAPSED_TICKS));
+                assertTrue(s.leases.snapshot().leases().isEmpty());
+                assertEquals(observed,s.staged!=null);
+                assertNull(s.physical.world.held);
+            }
+            var stopped=s.poll(action);
+            assertEquals(observed ? "pendingRevision=2 writeDone=false waitMillis=0" : "pendingRevision=none",
+                    s.leases.publicationTrace());
+            assertEquals(start+201,s.physical.world.tick);
+            assertEquals(Outcomes.Reason.ACTION_TIMEOUT,stopped.reason());
+            assertTrue(stopped.terminal());assertEquals(0,stopped.committedEffects());
+            if(observed) {
+                assertFalse(s.gateway.released(s.physical.run));
+                s.disk=s.staged;s.write.complete(s.disk);s.write=null;
+                assertEquals("pendingRevision=2 writeDone=true waitMillis=0",s.leases.publicationTrace());
+                assertTrue(s.leases.snapshot().leases().isEmpty());
+                s.tick();s.tick();
+                assertEquals(3,s.leases.snapshot().leases().size());
+                assertTrue(s.leases.snapshot().leases().stream().allMatch(row->row.state()==State.RELEASED));
+            } else {
+                s.available=true;
+                assertTrue(s.leases.snapshot().leases().isEmpty());
+            }
+            assertTrue(s.gateway.released(s.physical.run));
+            assertEquals(stopped,s.poll(action));assertNull(s.physical.world.held);
+            assertEquals(0,s.physical.world.moves);assertEquals(0,s.physical.world.harvests);
+        }
+    }
+
     @Test void ownRemovedBlockCannotRevokeTheClaimBeforeItsResultAcknowledgement() {
         var s=new Scene(2);s.mutate();
         assertEquals(1,s.physical.world.logs.size());
