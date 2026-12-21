@@ -60,7 +60,8 @@ public final class PickupEvidenceStore {
     private DepositEvidenceStore successor;
     public void attachDeposit(DepositEvidenceStore successor){thread();if(this.successor!=null)throw new IllegalStateException("Pickup successor already attached");this.successor=Objects.requireNonNull(successor);}
     public boolean settled(Entry entry) {
-        thread();if(fenced || pending!=null || !ancestry(entry))return false;
+        thread();
+        if (fenced || pending != null || !harvest.unchangedForSettlement(entry.intent().harvest())) return false;
         if(entry.verification()!=null)return true;
         return successor!=null && successor.joinedPickupSettled(entry);
     }

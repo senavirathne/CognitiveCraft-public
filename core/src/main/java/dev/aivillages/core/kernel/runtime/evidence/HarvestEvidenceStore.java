@@ -90,6 +90,12 @@ public final class HarvestEvidenceStore {
         var entry=find(state,expected.intent().key());
         return entry==expected || expected.equals(entry);
     }
+    /** An older settlement survives publication only if both snapshots retain the exact parent. */
+    boolean unchangedForSettlement(Entry expected) {
+        thread();
+        return !fenced && containsOriginal(expected)
+                && (pending == null || expected.equals(find(pending, expected.intent().key())));
+    }
     public boolean fenced(){thread();return fenced;}
     public boolean pending(){thread();return pending!=null;}
     public UUID process(){return process;}
