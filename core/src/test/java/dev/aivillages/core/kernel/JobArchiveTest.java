@@ -8,6 +8,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import static dev.aivillages.core.kernel.Jobs.*;
 import static dev.aivillages.core.kernel.Outcomes.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,6 +107,48 @@ final class JobArchiveTest {
                     JobLifecycleStoreTest.observation(),JobLifecycleStoreTest.limits(11_000),List.of());
             Snapshot before=s.store.snapshot();owners.archive().step(closure(),true);assertTrue(background.work.isEmpty());assertEquals(before,s.store.snapshot());
             assertEquals(State.SUCCEEDED,current.state());s.memory.release();s.settle();
+        }
+    }
+    @Test void readerWindowExpiringAtManifestBackupKeepsHistoryAvailable()throws Exception {
+        // A recent settlement crosses the 100 tick boundary while another component is being copied.
+        var recent=new RecentSettlements();
+        Job active=s.assign(s.create(1));
+        recent.observe(10,List.of(active));
+        Job settled=s.report(active,1,ExecutionStatus.SUCCEEDED);
+        completed(47);
+        recent.observe(11,s.store.snapshot().jobs());
+        try(var writer=ArchiveWriter.open(world,s.world,PersistencePolicy.defaults())) {
+            var owners=attach(writer);
+            var archive=owners.archive();
+            var backup=new CountDownLatch(1);
+            var resume=new CountDownLatch(1);
+            writer.observePublication(point->{
+                if(point!=ArchiveWriter.Point.AFTER_BACKUP)return;
+                backup.countDown();
+                try { if(!resume.await(5,TimeUnit.SECONDS))throw new IOException("Missing owner step"); }
+                catch(InterruptedException interrupted){throw new IOException(interrupted);}
+            });
+            long expires=11+RecentSettlements.TICKS;
+            pins=recent.pins(expires-1,archive.capturing());
+            assertEquals(Set.of(settled.id()),pins);
+            archive.step(closure(),true);
+            assertTrue(archive.capturing());
+            var writing=Thread.ofPlatform().start(background.work.remove());
+            try {
+                assertTrue(backup.await(5,TimeUnit.SECONDS));
+                pins=recent.pins(expires,archive.capturing());
+                archive.step(closure(),true);
+            } finally {resume.countDown();writing.join();}
+            archive.step(closure(),true);
+            assertFalse(writer.readOnly(),"Reader expiry changed the publication fence");
+            assertTrue(owners.history().ready());
+            assertNull(owners.history().archived(settled.id()));
+            s.store.tick();
+            archive.step(closure(),true);
+            assertTrue(archive.status().evicted()>0);
+            assertTrue(s.store.snapshot().jobs().contains(settled));
+            assertTrue(s.store.ready());
+            assertTrue(recent.pins(expires+1,archive.capturing()).isEmpty());
         }
     }
     @Test void changedClosureAfterAcknowledgementPreservesHotRowsAndExactExtraCopy()throws Exception {

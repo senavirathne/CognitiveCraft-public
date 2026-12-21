@@ -76,6 +76,8 @@ MOVEMENT_PUBLIC = {
 }
 MOVEMENT_PATHS = {
     *MOVEMENT_PUBLIC,
+    *classes("core", "main", "RecentSettlements"),
+    *classes("core", "test", "JobArchiveTest"),
     "e2e/joint_cd/full_conversation_client.py", "e2e/joint_cd/test_storage_approach.py",
     "e2e/test_model_pull.py",
     "e2e/launch.py", "e2e/test_launch.py",

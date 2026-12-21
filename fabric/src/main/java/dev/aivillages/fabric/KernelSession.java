@@ -1554,7 +1554,7 @@ public final class KernelSession implements AutoCloseable {
         // A just-settled job stays hot briefly so readers of hot state see its settlement; the closure holds at most 64 pins.
         long tick=server.overworld().getGameTime();
         if(snapshot.revision()!=settlementsRevision){recentSettlements.observe(tick,hot);settlementsRevision=snapshot.revision();}
-        for(UUID id:recentSettlements.pins(tick))if(pins.size()<64)pins.add(id);
+        for(UUID id:recentSettlements.pins(tick,jobArchive.capturing()))if(pins.size()<64)pins.add(id);
         return Set.copyOf(pins);
     }
     /** Private, bounded historical evidence. This view grants no dispatch preference or authority. */

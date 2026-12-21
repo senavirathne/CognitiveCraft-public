@@ -27,6 +27,10 @@ public final class RecentSettlements {
         while (settled.size() > JOBS) {oldest.next();oldest.remove();}
     }
 
+    public Set<UUID> pins(long tick, boolean capturing) {
+        return pins(tick);
+    }
+
     /** Jobs settled within the last {@link #TICKS} ticks, at most {@link #JOBS}. */
     public Set<UUID> pins(long tick) {
         var pins = new HashSet<UUID>();
