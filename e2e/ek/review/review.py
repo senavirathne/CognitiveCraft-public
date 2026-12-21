@@ -15,8 +15,8 @@ from oracle import (CASES, SOURCES, DESTINATIONS, Capture, Violation,
                     canonical, need, read, sha)
 
 REPO = Path(__file__).resolve().parents[3]
-EK02 = "5ae6fda571aec5b98e2496d5ce6a105cc70144b9"
-TREE = "f9c521a2b78177b9053a09ed362cb1ff9d5b4d23"
+PREDECESSOR = "6f331ab8607403154e2eca112a95c57c67e823d9"
+TREE = "cf0fadc5c45b1c55a5a88a3306169208be55efd5"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
 # Runs 49274878266 and 49315594390 exposed both asks of their drawn cases.
 EXCLUDED = frozenset({
@@ -109,7 +109,8 @@ def audit_files(root, frozen):
     master = root.parents[1] / "freeze.json"
     need(digest(master) == sw["lock"], "changed source manifest")
     lock = read(master)
-    for name in ("review.py", "oracle.py", "PLAN.md", "test_review.py", "address.py", "movement.py", "test_movement.py"):
+    for name in ("review.py", "oracle.py", "PLAN.md", "test_review.py", "address.py", "movement.py",
+                 "test_movement.py", "progress.py", "test_progress.py"):
         path = "e2e/ek/review/" + name
         need(digest(REPO / path) == lock["harness"][path], "wrong reviewer checkout for archive")
     for name, value in sw["files"].items():
@@ -183,13 +184,13 @@ def software(root):
     source = git("rev-parse", "HEAD")
     need(lock["source"] == meta["sourceCommit"] == source == os.getenv("GITHUB_SHA", source)
          and lock["tree"] == meta["sourceTree"] == git("rev-parse", "HEAD^{tree}")
-         and lock["predecessor"] == EK02 and lock["predecessorTree"] == TREE
-         and git("rev-parse", EK02 + "^{tree}") == TREE and not meta["dirty"]
+         and lock["predecessor"] == PREDECESSOR and lock["predecessorTree"] == TREE
+         and git("rev-parse", PREDECESSOR + "^{tree}") == TREE and not meta["dirty"]
          and not git("status", "--porcelain", "--untracked-files=no"), "unfrozen source or wrong base")
     review = git("log", "-1", "--format=%H", "--", "e2e/ek/review")
     need(review and review != source and all(p.startswith("e2e/ek/review/") for p in
          git("diff", "--name-only", review+"^", review).splitlines()), "missing separate reviewer commit")
-    git("merge-base", "--is-ancestor", EK02, review)
+    git("merge-base", "--is-ancestor", PREDECESSOR, review)
     git("merge-base", "--is-ancestor", review, source)
     need(meta["topology"] == "compose" and meta["minecraft"] == "26.3" and meta["loader"] == "0.19.5"
          and meta["releaseSha256"] == lock["runs"]["candidate"]["sha256"] and len(lock["images"]) >= 3,

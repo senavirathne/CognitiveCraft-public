@@ -136,3 +136,33 @@ arrival and return to voluntary navigation. A second cancellation of the
 first job must occur during live replacement movement. Reject cross-owner
 navigation, missing transition samples, extra inference or any late cargo.
 Reconcile per-tick stock, saved participants, both menus and observer frames.
+
+## W04
+
+The saved axe and original W1-001 wheat comparisons are fixed regression
+cases. Compare both installations, retaining the actual pickup, custody,
+deposit and refusal in each. Read the complete planner quote including
+approach, original allowance, published step and execution ledger separately.
+For the axe require more than the quoted journey, an original 128 blocks
+and 1,800 ticks, a real detour to the stock and one delivery. The sealed
+twin must stop without effects, release its leases and preserve the waiting
+goal across a clean restart until the owner cancels. For wheat keep the
+original three mature plants and seven occupied slots. Require one far and
+two near. Judge two far from measured travel at the fixed execution cap
+of 32, independently of the 100-block research envelope. Every walled
+wheat control must stop at the obstruction with no effects.
+
+After the predecessor, W00–W03 and both fixed candidate comparisons, draw
+one crop and aisle using the W01 entropy procedure. Keep a sealed distinct
+reserve and never replace a failed case. Vary the crop along the level
+one-wide aisle at x 76 through 87 and z 68 through 72. Exclude exposures
+and the diagnostic (82,68). With one mature crop, no other wheat, no side
+exits and a start in cell 65, reaching the chest centred at x 99.5 from
+within 2.5 blocks requires entering cell 97. This takes 32 horizontal
+crossings. The paired chest one block farther requires at least 33.
+Both paths fit the per-action distance and the same admitted artifact.
+Require an actual exact delivery, and refusal with the wheat held on the
+longer route. No credit for missing observations, extra crossings, new
+work, authority, changed starts, substituted stock or inference. Confirm
+all inventory changes independently from the journals and compare the
+stopped worlds and player menus. Claims apply to the measured routes.

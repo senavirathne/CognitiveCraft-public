@@ -9,7 +9,7 @@ import time
 
 from oracle import (A, B, LOG, action, canonical, decode, key, menus, native_chunk, need,
                     one, read, rows, saved, sha, stack)
-from review import EK02, TREE, digest, pick, retain, seal, software, vault
+from review import PREDECESSOR, TREE, digest, pick, retain, seal, software, vault
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from ek_evidence import connections
@@ -44,7 +44,7 @@ def freeze(folder, audit):
     if not audit:
         actual, _ = software(folder/"blind")
         need(lock == actual, "changed software freeze")
-    need(lock["predecessor"] == EK02 and lock["predecessorTree"] == TREE
+    need(lock["predecessor"] == PREDECESSOR and lock["predecessorTree"] == TREE
          and read(folder/"address-review.json")["passed"] is True, "incomplete W02")
     pool = population()
     need(len(pool) >= 2, "no distinct movement reserve")
@@ -80,7 +80,7 @@ def selected(folder, audit):
     return choice
 
 
-def runtime(root, lock, lane, boots):
+def runtime(root, lock, lane, boots, command="logistics"):
     meta = read(root/"metadata.json")
     expected = lock["runs"][lane]["sha256"]
     need(meta["sourceCommit"] == lock["source"] and meta["sourceTree"] == lock["tree"]
@@ -102,7 +102,7 @@ def runtime(root, lock, lane, boots):
                  and any(s["component"] == component and s["id"] == item["container"] for s in starts),
                  "wrong client or server binary")
     ordinary = [e for e in events if e["kind"] == "ordinary-players"]
-    need(len(ordinary) == boots and all(all("logistics" in t and not {"enroll", "inference"} & set(t)
+    need(len(ordinary) == boots and all(all(command in t and not {"enroll", "inference"} & set(t)
          for t in e["data"]["trees"].values()) for e in ordinary), "privileged command tree")
     traces = [p.read_text() for p in (root/"server").glob("connections-*.log")]
     traces.sort(key=lambda t: float(t.split()[1]))
