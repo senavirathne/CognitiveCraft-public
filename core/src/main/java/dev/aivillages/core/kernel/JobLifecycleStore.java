@@ -310,6 +310,24 @@ public final class JobLifecycleStore {
         return false;
     }
 
+    /** A status command may arrive after the saved credit write completes but before the next owner tick. */
+    public Job logisticsStatus(UUID id, TrustedContext caller) {
+        Job live = query(id, caller);
+        if (pending == null || writes.peek() == null || afterWrite != null
+                || !LogisticsRuntimeAdapter.needsSavedSettlement(live)) return live;
+        for (Job next : pending.jobs()) {
+            if (next.id().equals(id) && next.generation() == live.generation()
+                    && next.current() != null && next.current().id().equals(live.current().id())
+                    && LogisticsRuntimeAdapter.savedSettlement(next, next.current())) {
+                // Only this game thread consumes the queue. The normal owner validates the
+                // completed write, including failure, snapshot equality and deadline.
+                tick();
+                return query(id, caller);
+            }
+        }
+        return live;
+    }
+
     public Job query(UUID id, TrustedContext caller) {
         thread(); Job job = historicalFind(id);
         if (job == null || !sameWorld(caller) || !policy.mayRead(caller, job))

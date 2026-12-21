@@ -151,12 +151,12 @@ class LogisticsRuntimeAdapterTest {
             var runtime = new LogisticsRuntimeAdapter(jobs, CLOCK, ignored -> "c".repeat(64));
             var live = jobs.query(root, f.origin);
             assertEquals(Code.PENDING, runtime.settleSaved(live).code());
-            assertEquals(0, jobs.query(root, f.origin).fulfilled());
+            assertEquals(0, jobs.logisticsStatus(root, f.origin).fulfilled());
             if (fail) memory.held.completeExceptionally(new IllegalStateException("failed settlement"));
             else memory.release();
-            assertThrows(SecurityException.class, () -> jobs.query(root, stranger));
+            assertThrows(SecurityException.class, () -> jobs.logisticsStatus(root, stranger));
             assertSame(saved, jobs.snapshot());
-            var status = jobs.query(root, f.origin);
+            var status = jobs.logisticsStatus(root, f.origin);
             assertEquals(fail ? 0 : 4, status.fulfilled());
             assertEquals(!fail, LogisticsRuntimeAdapter.savedSettlement(status, status.current()));
             assertEquals(live.current().id(), status.current().id());
