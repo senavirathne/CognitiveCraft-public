@@ -65,14 +65,20 @@ def pair(h, case, blocked):
         setup.extend([f"setblock {x} {y-1} {z} farmland[moisture=7]", f"setblock {x} {y} {z} wheat[age=7]"])
     if blocked:
         setup.append("fill 69 208 64 69 213 78 stone")
-    # Historical off-site start only, before the chest inspection or any order.
-    setup.append("tp "+h.entities[A]+" 67.5 208 66.5")
     h.console(setup)
     h.wait(lambda: len(h.snapshot()["containerSlots"].get(key(dest), [])) == 7 and
            all("age=7" in h.snapshot()["blocks"].get(key(p),"") for p in case["positions"]),
            "Original plants and stock")
-    h.actions_active = True
     require(h.menu_count(B, dest) == 0, "Wheat prefill")
+    # The historical initial pose ends preparation. Voluntary movement and
+    # all subsequent farmer navigation are live, including command latency.
+    h.console(["tp "+h.entities[A]+" 67.5 208 66.5"])
+    h.actions_active = True
+    return order(h, name, case)
+
+
+def order(h, name, case):
+    dest = case["destination"]
     before = h.snapshot()
     worker = actor(h, before)
     require(not worker["noAI"] and worker["alive"] and not worker["inventory"], "Unusable starting inventory")
@@ -82,7 +88,7 @@ def pair(h, case, blocked):
     after = h.snapshot()
     count = h.menu_count(B, dest)
     evidence = dict(case=name, run=run, view=view, start=before["time"], end=after["time"], worker=worker,
-                    players=h.players, stock=before["containerSlots"], final=after["containerSlots"], count=count)
+                    players=h.players, params=case, stock=before["containerSlots"], final=after["containerSlots"], count=count)
     atomic(h.root/"cases"/h.family/(name+".json"), evidence)
     h.save_checkpoint()
     return dict(run=run, result=view["marker"], delivered=count)
@@ -106,4 +112,39 @@ def wheat(h):
             ordinary(h)
             prior = case["id"] + ("-wall" if blocked else "")
             results[prior] = pair(h, case, blocked)
+    return results
+
+
+def boundary(h, selection):
+    """One straight aisle. The second chest requires one further block of travel."""
+    seed(h)
+    game = h.root/"server/game"
+    results = {}
+    prior = "prepared"
+    x, z = selection["cropX"], selection["row"]
+    atomic(h.root/"observation-area.json", dict(minX=63, footY=208, minZ=66, maxX=103, maxZ=77))
+    for name, end in (("exact", 99), ("beyond", 100)):
+        h.stop("server")
+        game.rename(h.root/prior)
+        shutil.copytree(h.root/"prepared", game)
+        h.actions_active = False
+        h.start("server")
+        for p in (A, B):
+            h.start(p)
+        ordinary(h)
+        check_identity(h)
+        dest = [end, 208, z]
+        crop = [x, 208, z]
+        h.console([f"tp PlayerA 66.5 208 {z+2.5}", f"fill 64 207 {z-1} 102 207 {z+1} stone",
+                   f"fill 64 208 {z-1} 102 210 {z+1} glass", f"fill 65 208 {z} {end+1} 209 {z} air",
+                   f"setblock {end} 208 {z} chest", f"tp PlayerB {end+1.5} 208 {z+.5}",
+                   f"setblock {x} 207 {z} farmland[moisture=7]", f"setblock {x} 208 {z} wheat[age=7]",
+                   f"fill 66 208 {z} 66 209 {z} glass", f"tp {h.entities[A]} 65.5 208 {z+.5}"])
+        h.wait(lambda: key(dest) in h.snapshot()["containers"] and
+               "age=7" in h.snapshot()["blocks"].get(key(crop), ""), "Aisle and crop loaded")
+        require(h.menu_count(B, dest) == 0, "Unexpected wheat")
+        h.console([f"fill 66 208 {z} 66 209 {z} air"])
+        h.actions_active = True
+        prior = name
+        results[name] = order(h, name, dict(sourceBounds=crop*2, destination=dest, quantity=1, positions=[crop]))
     return results

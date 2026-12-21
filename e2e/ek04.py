@@ -65,12 +65,13 @@ def load_world(h):
 def run(h, name):
     ordinary(h)
     check_identity(h)
-    if name == "detour":
-        h.console(["fill 74 208 77 74 210 78 air", "fill 75 208 74 76 210 74 air"])
     h.quiet(10)
-    h.actions_active = True
     h.menu_count(A, SOURCE, "minecraft:oak_planks")
     h.menu_count(B, DEST, AXE)
+    if name == "detour":
+        h.console(["fill 74 208 77 74 210 78 air", "fill 75 208 74 76 210 74 air"])
+        h.wait(lambda: "minecraft:air" in h.snapshot()["blocks"]["74,208,77"], "Open path")
+    h.actions_active = True
     before = h.snapshot()
     worker = actor(h, before)
     require(worker["pos"][0] >= 75, "Worker must still approach the source from beyond the wall")
@@ -89,8 +90,23 @@ def run(h, name):
                     and row["attempts"][-1]["terminal"]["status"] != "SUCCEEDED"):
             return row
     result = h.wait(terminal, "Original production attempt reached its disposition", 135)
-    evidence["observed"] = result
+    evidence.update(observed=result, stopped=h.snapshot()["time"], players=h.players)
     atomic(path, evidence)
+    if name == "blocked":
+        require(result["state"] == "WAITING", str(result.get("state")))
+        h.command(A, "/aivillage kernel activity "+root, "activity="+root)
+        h.save_checkpoint()
+        h.stop("server")
+        shutil.copytree(h.root/"server/game/world", h.root/"waiting/world")
+        h.start("server")
+        for player in (A, B):
+            h.start(player)
+        ordinary(h)
+        check_identity(h)
+        restored = h.wait(lambda: h.job_view(A, root), "Original waiting request recovered")
+        evidence.update(recovered=restored, recovery=h.snapshot()["time"])
+        atomic(path, evidence)
+        require(restored["state"] == "WAITING", "Changed waiting job on restart")
     if result["state"] not in TERMINAL:
         h.cancel_job(A, root)
         h.wait(lambda: h.job_view(A, root)["state"] in TERMINAL, "Cancelled original job")
