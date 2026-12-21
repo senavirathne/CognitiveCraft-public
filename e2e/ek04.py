@@ -18,6 +18,7 @@ def load_world(h):
     require(digest(h.seed) == ARCHIVE, "Changed EK03 I00 archive")
     with ZipFile(h.seed) as z:
         seed = json.loads(z.read("seed/walkthrough-seed.json"))
+        (h.root/"assessment-language.json").write_bytes(z.read("seed/assessment-language.json"))
         h.citizens[A], h.entities[A] = seed["subjects"][0]
         world = h.root/"server/game/world"
         for row in seed["worldHashes"]:
