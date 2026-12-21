@@ -12,6 +12,7 @@ public final class RecentSettlements {
 
     private final LinkedHashMap<UUID, Long> settled = new LinkedHashMap<>();
     private Set<UUID> live = Set.of();
+    private long selectionTick;
 
     /** Records jobs that were live at the previous observation and are settled now. */
     public void observe(long tick, Collection<Jobs.Job> hot) {
@@ -27,8 +28,11 @@ public final class RecentSettlements {
         while (settled.size() > JOBS) {oldest.next();oldest.remove();}
     }
 
+    /** Keep reader pins for the whole archive copy that selected around them.
+     * All other reference and ownership checks still use the current tick. */
     public Set<UUID> pins(long tick, boolean capturing) {
-        return pins(tick);
+        if (!capturing) selectionTick = tick;
+        return pins(selectionTick);
     }
 
     /** Jobs settled within the last {@link #TICKS} ticks, at most {@link #JOBS}. */
