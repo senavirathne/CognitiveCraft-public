@@ -51,6 +51,25 @@ class HandoffArenaTest(unittest.TestCase):
         self.assertEqual(pen, cells)
 
 
+class PrivateChestApproachTest(unittest.TestCase):
+    def test_client_walks_past_the_pillar_before_registering_the_private_chest(self):
+        # Run 50806151786. A small displacement between look and chat put the stone in the server ray.
+        self.assertIsNone(blocked((11.929740644230458, 201, 8.51677642400216), client.PRIVATE))
+        self.assertEqual(blocked((11.98475131848523, 201, 8.6751001626689), client.PRIVATE), (11, 202, 9))
+        h = Mock(entities={client.A: "carrier", client.B: "other"}, citizens={client.A: "ada"})
+        h.register_chat.side_effect = ["default", "food", StopIteration]
+        with self.assertRaises(StopIteration):
+            client.storage(h)
+        self.assertEqual(h.register_chat.call_args.args[:2], (client.A, client.PRIVATE))
+        approach = h.register_chat.call_args.kwargs.get("approach")
+        self.assertIsNotNone(approach)
+        self.assertNotIn(approach, solids())
+        x, y, z = approach
+        for dx in (0, .5, 1):
+            for dz in (0, .5, 1):
+                self.assertIsNone(blocked((x + dx, y, z + dz), client.PRIVATE))
+
+
 class DonationApproachTest(unittest.TestCase):
     def test_west_side_is_hidden_by_the_arena_pillar(self):
         # J06 attempts 3 and 4: PlayerA stood here after the private chest and hit the stone pillar.
