@@ -48,14 +48,19 @@ public final class FollowRouteGameTests {
         player.setPos(floor.getX()+.5, floor.getY(), floor.getZ()+.5);
         var actor = new Actor(UUID.randomUUID(),player.getUUID(),UUID.randomUUID(),carrier.getUUID(),1,0,
                 level.dimension().identifier().toString());
-        h.runAfterDelay(5, carrier::jumpFromGround);
-        h.runAfterDelay(10, () -> {
-            h.assertTrue(!carrier.onGround() && carrier.getY() > floor.getY()+1, "handover must occur in the air");
-            long deadline = level.getGameTime()+600;
-            var route = new FollowObservationAdapter(level,carrier,
-                    (key,tick) -> new FollowObservationAdapter.Control(actor,true,false,deadline,64),
-                    id -> id.equals(player.getUUID()) ? player : null).start(UUID.randomUUID(),actor,player);
-            h.onEachTick(() -> {
+        h.onEachTick(new Runnable() {
+            private FollowObservationAdapter.Route route;
+            private long deadline;
+            @Override public void run() {
+                if (h.getTick()==5) carrier.jumpFromGround();
+                if (h.getTick()<10) return;
+                if (route==null) {
+                    h.assertTrue(!carrier.onGround() && carrier.getY() > floor.getY()+1, "handover must occur in the air");
+                    deadline = level.getGameTime()+600;
+                    route = new FollowObservationAdapter(level,carrier,
+                            (key,tick) -> new FollowObservationAdapter.Control(actor,true,false,deadline,64),
+                            id -> id.equals(player.getUUID()) ? player : null).start(UUID.randomUUID(),actor,player);
+                }
                 var step = route.step();
                 h.assertFalse(step.terminal(), "jump mistaken for a blocked path: "+step.reason());
                 h.assertTrue(step.deadline()==deadline, "follow deadline changed");
@@ -67,7 +72,7 @@ public final class FollowRouteGameTests {
                 h.assertTrue(step.repaths()==1 && !carrier.getNavigation().isDone(), "navigate immediately on landing");
                 route.cancel();
                 h.succeed();
-            });
+            }
         });
     }
 }
