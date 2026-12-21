@@ -22,6 +22,14 @@ from cancellation import cancel
 
 class LifecycleHarness(RecoveryHarness):
     move_companion=False
+    def __init__(self,root):
+        super().__init__(root)
+        if getattr(self,'a10_profile',None)=='A07':
+            # Chunk reloads can commit the entire heap in one allocation burst.
+            # Start collection earlier and return idle pages within this short JVM's
+            # lifetime. Preserve the heap bounds, collector, threads and all clocks.
+            self.env['A06_NATIVE_JAVA_TOOL_OPTIONS']+=' -XX:ZAllocationSpikeTolerance=4 -XX:ZUncommitDelay=1'
+
     def command(self,player,text,expected,timeout=30):
         if not text.startswith('/aivillage kernel name '):return super().command(player,text,expected,timeout)
         # A busy identity publication rejects before changing a name. Retry only that exact zero-work refusal.
