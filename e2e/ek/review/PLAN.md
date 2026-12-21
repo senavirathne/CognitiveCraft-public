@@ -107,3 +107,32 @@ response to its outstanding request within that client's boot. Reuse of a
 transaction number requires completion of the previous request. Check both
 denials and fresh visibility after the opt-out acknowledgement, then verify
 the saved enrollment against the second client's citizen, entity and principal.
+
+## W03 · Native movement custody
+
+Run the fixed courier-to-follow example on both installed releases. Treat a
+passing baseline as an existing capability. The discriminating controls are
+a delayed old cancellation after the new path starts and a lost control
+binding. The latter is a separate mechanical test without player credit.
+
+After the candidate and reviewer freeze, draw one assignment uniformly over
+the Cartesian product of west return cells (x 0 through 2, z 8 through 13
+on floor 200), eastward walks of 42 through 50 ticks and courier interruption
+planes x 9 through 11. Exclude the public diagnostic assignment (1,10,46,10)
+and prior exposures. These cells are clear on the flat enclosure, outside
+either pen and away from the two chests. A west return is within the inherited
+16-block follow radius from the approach and beyond its four-block arrival
+radius. The east walk on row 5 leads away from the worker's pen. Reject any
+unloaded, occupied by terrain, altered or unaffordable case. Use the W01
+entropy and sealed distinct reserve procedure. No replacements on failure.
+
+Use three copies of one stopped player-stocked game. Reverse the roles of
+follow and courier. Interrupt a live follow by disconnecting and reconnecting
+its principal. Challenge the active courier from the other client. Require
+the foreign commands to be refused without creating work. Each copy must
+retain just two jobs with one attempt each. Match native path starts, stops,
+cursor and positions to job, generation, entity incarnation, client actions,
+arrival and return to voluntary navigation. A second cancellation of the
+first job must occur during live replacement movement. Reject cross-owner
+navigation, missing transition samples, extra inference or any late cargo.
+Reconcile per-tick stock, saved participants, both menus and observer frames.

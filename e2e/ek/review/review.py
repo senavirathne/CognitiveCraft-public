@@ -15,11 +15,14 @@ from oracle import (CASES, SOURCES, DESTINATIONS, Capture, Violation,
                     canonical, need, read, sha)
 
 REPO = Path(__file__).resolve().parents[3]
-EK01 = "338775a230385e73016d4682a35843dfcb44b79f"
-TREE = "57f9e10300e90a3e71b39e5d5922eff36b6267b5"
+EK02 = "5ae6fda571aec5b98e2496d5ce6a105cc70144b9"
+TREE = "f9c521a2b78177b9053a09ed362cb1ff9d5b4d23"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
 # Runs 49274878266 and 49315594390 exposed both asks of their drawn cases.
 EXCLUDED = frozenset({
+    # Run 50688968100
+    "580d1eb2f943251b3c4779679003bd4e79b25123a40d4b763293d7433c8d2dfe",
+    "3742b6f847dcbfc17aa9c6a68f42c5870580a37c7c4ab0a25c3e850c3f19753e",
     # Run 50674791009
     "fc5ae4031633c6e6789373771e2efde6b4432e2cc5e7841eba41d1cbd1f73b37",
     "6066a42adfadace78ea660ffa4f55898fac9c32a082ddc8580ee7b60d6131dfa",
@@ -82,7 +85,7 @@ def audit_files(root, frozen):
     master = root.parents[1] / "freeze.json"
     need(digest(master) == sw["lock"], "changed source manifest")
     lock = read(master)
-    for name in ("review.py", "oracle.py", "PLAN.md", "test_review.py", "address.py"):
+    for name in ("review.py", "oracle.py", "PLAN.md", "test_review.py", "address.py", "movement.py", "test_movement.py"):
         path = "e2e/ek/review/" + name
         need(digest(REPO / path) == lock["harness"][path], "wrong reviewer checkout for archive")
     for name, value in sw["files"].items():
@@ -156,13 +159,13 @@ def software(root):
     source = git("rev-parse", "HEAD")
     need(lock["source"] == meta["sourceCommit"] == source == os.getenv("GITHUB_SHA", source)
          and lock["tree"] == meta["sourceTree"] == git("rev-parse", "HEAD^{tree}")
-         and lock["predecessor"] == EK01 and lock["predecessorTree"] == TREE
-         and git("rev-parse", EK01 + "^{tree}") == TREE and not meta["dirty"]
+         and lock["predecessor"] == EK02 and lock["predecessorTree"] == TREE
+         and git("rev-parse", EK02 + "^{tree}") == TREE and not meta["dirty"]
          and not git("status", "--porcelain", "--untracked-files=no"), "unfrozen source or wrong base")
     review = git("log", "-1", "--format=%H", "--", "e2e/ek/review")
     need(review and review != source and all(p.startswith("e2e/ek/review/") for p in
          git("diff", "--name-only", review+"^", review).splitlines()), "missing separate reviewer commit")
-    git("merge-base", "--is-ancestor", EK01, review)
+    git("merge-base", "--is-ancestor", EK02, review)
     git("merge-base", "--is-ancestor", review, source)
     need(meta["topology"] == "compose" and meta["minecraft"] == "26.3" and meta["loader"] == "0.19.5"
          and meta["releaseSha256"] == lock["runs"]["candidate"]["sha256"] and len(lock["images"]) >= 3,
