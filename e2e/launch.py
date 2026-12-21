@@ -81,11 +81,13 @@ def main() -> None:
                                                 "onboardAccessibility:false\n")
         identity = uuid.UUID(bytes=__import__("hashlib").md5(("OfflinePlayer:" + args.player).encode()).digest(), version=3)
         classpath = [SDK / "minecraft-client.jar", *sorted((SDK / "libraries").rglob("*.jar")), *common]
+        # Keep the installation's launch arguments fixed across cold restarts.
+        native_id = uuid.uuid5(uuid.NAMESPACE_URL, directory.as_uri()).hex
         # The real renderer and reconnect buffers share the existing 2 GiB
         # container with the heap. Preserve room for their native allocations.
         command = [java("java"), "-Xms256M", "-Xmx640M", "-XX:ActiveProcessorCount=2",
                    # Concurrent renderers can otherwise rewrite a library already mapped by another JVM.
-                   "-Dorg.lwjgl.system.SharedLibraryExtractDirectory=lwjgl-" + uuid.uuid4().hex,
+                   "-Dorg.lwjgl.system.SharedLibraryExtractDirectory=lwjgl-" + native_id,
                    "-Djava.library.path=" + str(SDK / "natives"),
                    "-Dorg.lwjgl.librarypath=" + str(SDK / "natives"), "-cp", os.pathsep.join(map(str, classpath)),
                    "net.fabricmc.loader.impl.launch.knot.KnotClient", "--username", args.player,
