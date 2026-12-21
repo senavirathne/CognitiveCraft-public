@@ -118,6 +118,8 @@ PROGRESS_PATHS = {
     *classes("fabric", "test", "storage/StorageItemDescriptionTest"),
     *classes("core", "main", "LeasedGateway ResourceLeaseService"),
     *classes("core", "test", "HarvestLeasePublicationTest"),
+    *classes("core", "main", "CitizenRegistry MandateWorkers WorkerDispatcher"),
+    *classes("core", "test", "runtime/evidence/ActivityAssignmentWindowTest"),
     *classes("core", "main", "SurvivalGateway runtime/activity/ProductionActivityPlanner"),
     *classes("core", "test", """OakLogGatewayTest OakLogTestSupport interaction/AssistanceRuntimeAdapterTest
                                 interaction/ProductionBudgetTest"""),

@@ -97,7 +97,7 @@ public final class CitizenRegistry implements BootstrapController.Identity {
         }
         public boolean accepted() { return citizen != null; }
     }
-    private record Written(Snapshot state, Throwable error, long completedMillis) { }
+    private record Written(UUID citizenId, Snapshot state, Throwable error, long completedMillis) { }
 
     private final Storage storage;
     private final AddressPolicy addressing;
@@ -106,6 +106,9 @@ public final class CitizenRegistry implements BootstrapController.Identity {
     private final boolean readOnly;
     private final ConcurrentLinkedQueue<Written> writes = new ConcurrentLinkedQueue<>();
     private final Map<UUID, Availability> observed = new HashMap<>();
+    // A live continuation spans acknowledgements in this process only. Keep the last publication
+    // for each enrolled citizen, including changes reversed before the next dispatch slice.
+    private final Map<UUID, Long> publishedRevisions = new HashMap<>();
     private Snapshot state, pending;
     private long deadline;
     private boolean fenced;
@@ -150,6 +153,10 @@ public final class CitizenRegistry implements BootstrapController.Identity {
     }
 
     public Snapshot snapshot() { thread(); return state; }
+    long workerRevision(ActorRef actor) {
+        thread();
+        return publishedRevisions.getOrDefault(actor.citizenId(), 0L);
+    }
     public boolean ready() { thread(); return !readOnly && !fenced && pending == null; }
     public Reason unavailableReason() {
         thread(); return readOnly || fenced ? Reason.STORAGE_UNAVAILABLE
@@ -339,7 +346,7 @@ public final class CitizenRegistry implements BootstrapController.Identity {
             deadline = Math.addExact(clock.millis(), MAX_PUBLICATION_WAIT_MILLIS);
             pending = new Snapshot(state.worldId(), Math.addExact(state.revision(), 1), rows, state.migration());
             storage.replace(state, pending).whenComplete((written, error) ->
-                    writes.add(new Written(written, error, clock.millis())));
+                    writes.add(new Written(changed.actor().citizenId(), written, error, clock.millis())));
             return new Change(changed, null, true);
         } catch (RuntimeException failure) {
             pending = null; fenced = true;
@@ -361,6 +368,7 @@ public final class CitizenRegistry implements BootstrapController.Identity {
             fenced = true; pending = null; return;
         }
         state = written.state(); pending = null;
+        publishedRevisions.put(written.citizenId(), state.revision());
         for (Citizen citizen : state.citizens())
             observed.putIfAbsent(citizen.actor().citizenId(), Availability.UNKNOWN);
     }

@@ -78,6 +78,8 @@ public final class WorkerDispatcher {
         CitizenRegistry.ControlPage page(TrustedContext caller, UUID after, int maximum);
         boolean controls(ActorRef actor, TrustedContext caller);
         long revision();
+        /** A saved attempt already has a worker. Fresh recruitment still depends on the whole page. */
+        default long continuationRevision(ActorRef worker) { return revision(); }
         CitizenRegistry.Availability availability(ActorRef actor, TrustedContext caller);
     }
     public static Workers privateWorkers(CitizenRegistry citizens) {
@@ -87,6 +89,7 @@ public final class WorkerDispatcher {
             public CitizenRegistry.ControlPage page(TrustedContext caller,UUID after,int maximum) { return citizens.controlPage(caller,after,maximum); }
             public boolean controls(ActorRef actor,TrustedContext caller) { return citizens.controls(actor,caller); }
             public long revision() { return citizens.snapshot().revision(); }
+            public long continuationRevision(ActorRef worker) { return citizens.workerRevision(worker); }
             public CitizenRegistry.Availability availability(ActorRef actor,TrustedContext caller) { return citizens.query(actor.citizenId(),caller).availability(); }
         };
     }
@@ -286,7 +289,7 @@ public final class WorkerDispatcher {
                 || !execution.pinned(step.artifact()).equals(attempt.executions().getFirst().pinned())) return false;
         resumed.keySet().removeIf(id -> jobs.snapshot().jobs().stream().noneMatch(row -> id.equals(row.id())
                 && row.current() != null && row.current().open()));
-        var holder = new Live(job, workerAccess.revision(), step.assignmentExpiresTick());
+        var holder = new Live(job, workerAccess.continuationRevision(attempt.worker()), step.assignmentExpiresTick());
         var change = jobs.continueStopped(job.id(), job.guard(), evidence, ticks.getAsLong(), job.origin());
         if (!change.accepted()) return false;
         resumed.put(job.id(), new ResumedPrefix(attempt.id(), report.effects()));
@@ -399,7 +402,10 @@ public final class WorkerDispatcher {
     }
     private boolean workerCurrent(Live l,boolean generation) {
         if(!workerAccess.controls(l.worker,l.origin))return false;
-        if(generation && workerAccess.revision()!=l.citizenRevision)return false;
+        if (generation) {
+            long current = l.continuation ? workerAccess.continuationRevision(l.worker) : workerAccess.revision();
+            if (current != l.citizenRevision) return false;
+        }
         try { return workerAccess.availability(l.worker,l.origin)==CitizenRegistry.Availability.LOADED; }
         catch(SecurityException denied){return false;}
     }

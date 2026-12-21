@@ -12,6 +12,7 @@ public final class MandateWorkers implements WorkerDispatcher.Workers {
     }
     public boolean ready() { return citizens.ready(); }
     public long revision() { return citizens.snapshot().revision(); }
+    public long continuationRevision(ActorRef worker) { return citizens.workerRevision(worker); }
     public boolean controls(ActorRef actor, TrustedContext caller) {
         return citizens.controls(actor, caller) || mandates.controls(actor, Effect.OBSERVE, caller);
     }
