@@ -2,36 +2,67 @@ package dev.aivillages.fabric;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.world.entity.npc.villager.Villager;
+import dev.aivillages.fabric.mixin.PathNavigationAccessor;
 
-/** Only the physical gateway owns this transient worker-control table. */
+/** Server-thread custody. The existing run/attempt UUID identifies this generation of work. */
 final class GatewayControl {
-    private static final Map<UUID, UUID> RUNS = new HashMap<>();
+    private static final Bindings RUNS = new Bindings();
     private GatewayControl() { }
+
+    // Entity UUIDs survive unloading. A new native instance cannot use the old instance's path.
+    static final class Bindings {
+        private record Binding(int incarnation, UUID run) { }
+        private final Map<UUID, Binding> held = new HashMap<>();
+
+        boolean acquire(UUID entity, int incarnation, UUID run) {
+            var binding = new Binding(incarnation, Objects.requireNonNull(run));
+            var previous = held.putIfAbsent(entity, binding);
+            return previous == null || previous.equals(binding);
+        }
+
+        UUID owner(UUID entity, int incarnation) {
+            var binding = held.get(entity);
+            return binding != null && binding.incarnation() == incarnation ? binding.run() : null;
+        }
+
+        boolean release(UUID entity, UUID run) {
+            var binding = held.get(entity);
+            return binding != null && binding.run().equals(run) && held.remove(entity, binding);
+        }
+    }
+
     static boolean acquire(Villager villager, UUID runId) {
         if (AiVillages.session() != null && AiVillages.session().controls(villager)) return false;
         var kernel = AiVillages.kernel();
         if (kernel != null && kernel.logisticsCustodyHeld(villager.getUUID(), runId)) return false;
-        UUID owner = RUNS.get(villager.getUUID());
-        if (owner != null && !owner.equals(runId)) return false;
-        RUNS.put(villager.getUUID(), runId);
-        return true;
+        return RUNS.acquire(villager.getUUID(), villager.getId(), runId);
     }
     static boolean holds(Villager villager, UUID runId) {
-        return runId.equals(RUNS.get(villager.getUUID()));
+        return runId != null && runId.equals(owner(villager));
     }
     static boolean controls(Villager villager) {
-        if (RUNS.containsKey(villager.getUUID())) return true;
+        if (owner(villager) != null) return true;
         var kernel = AiVillages.kernel();
         return kernel != null && kernel.logisticsCustodyHeld(villager.getUUID(), null);
     }
-    static UUID owner(Villager villager) { return RUNS.get(villager.getUUID()); }
-    static void release(Villager villager, UUID runId) {
-        if (holds(villager, runId)) RUNS.remove(villager.getUUID());
+    static UUID owner(Villager villager) {
+        return RUNS.owner(villager.getUUID(), villager.getId());
     }
-    static void releaseByEntity(UUID entityId, UUID runId) {
-        if (runId.equals(RUNS.get(entityId))) RUNS.remove(entityId);
+    static void stopInputs(Villager v, UUID runId) {
+        if (!holds(v, runId)) return;
+        v.getNavigation().stop();
+        // Vanilla stop() alone leaves a queued recompute and the previous movement impulse.
+        ((PathNavigationAccessor)v.getNavigation()).cognitivecraft$setHasDelayedRecomputation(false);
+        v.getMoveControl().setWantedPosition(v.getX(), v.getY(), v.getZ(), 0.0);
+        v.setXxa(0.0F);
+        v.setYya(0.0F);
+        v.setSpeed(0.0F);
     }
-    static void clearForServerLifecycle() { RUNS.clear(); }
+    static boolean releaseByEntity(UUID entityId, UUID runId) {
+        return RUNS.release(entityId, runId);
+    }
+    static void clearForServerLifecycle() { RUNS.held.clear(); }
 }

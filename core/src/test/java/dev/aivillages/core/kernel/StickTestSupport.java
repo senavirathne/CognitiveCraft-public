@@ -67,7 +67,7 @@ final class StickTestSupport {
         public ActorState actor(ActorRef actor) {return new ActorState(true,true,actor.dimension(),1,0,1,0);}
         public boolean acquire(ActorRef actor,UUID run) {if(held!=null && !held.equals(run))return false;held=run;return true;}
         public boolean holds(ActorRef actor,UUID run) {return run.equals(held);}
-        public void release(ActorRef actor,UUID run) {if(run.equals(held))held=null;}public void stopMovement(ActorRef actor) { }
+        public void release(ActorRef actor,UUID run) {if(run.equals(held))held=null;}public void stopMovement(ActorRef actor, UUID runId) { }
         public Reason permit(ValidatedRequest r,Effect e,Cell c) {return authorized ? null : Reason.AUTHORITY_DENIED;}
         public CropState crop(Cell c) {throw new AssertionError("No harvesting");}
         public DropState dropped(UUID id) {throw new AssertionError("No drops");}

@@ -210,7 +210,7 @@ public final class SurvivalGateway implements GatewayPort {
         boolean acquire(ActorRef actor, UUID runId);
         boolean holds(ActorRef actor, UUID runId);
         void release(ActorRef actor, UUID runId);
-        void stopMovement(ActorRef actor);
+        void stopMovement(ActorRef actor, UUID runId);
         /** Null means permitted; includes current claim/game-rule/target-scope checks. */
         Reason permit(ValidatedRequest request, Effect effect, Cell target);
         CropState crop(Cell cell);
@@ -597,6 +597,9 @@ public final class SurvivalGateway implements GatewayPort {
         if (!action.current.terminal()) cancelRun(action.run.id);
         return action.current;
     }
+    private void stopMovement(Run run) {
+        if (world.holds(run.actor, run.id)) world.stopMovement(run.actor, run.id);
+    }
     public void cancelRun(UUID runId) {
         thread();
         Run run = runs.get(runId);
@@ -604,7 +607,7 @@ public final class SurvivalGateway implements GatewayPort {
         for (Active action : handles.values())
             if (action.run == run && !action.current.terminal())
                 finish(action, Reason.CANCELLED, null, null);
-        world.stopMovement(run.actor);
+        stopMovement(run);
         world.release(run.actor, runId);
         runs.remove(runId);
         if(exactRecipes!=null)exactRecipes.release(runId);
@@ -622,7 +625,7 @@ public final class SurvivalGateway implements GatewayPort {
         for (Active action : handles.values())
             if (action.run == run && !action.current.terminal())
                 finish(action, Reason.INTERRUPTED, null, null);
-        world.stopMovement(run.actor);
+        stopMovement(run);
         world.release(run.actor, runId);
         if(exactRecipes!=null)exactRecipes.release(runId);
     }
@@ -1109,7 +1112,7 @@ public final class SurvivalGateway implements GatewayPort {
             // The approach action is already complete. Cancel only owned
             // movement inputs while the original, bounded break winds up.
             // Pending native intents take the durableHarvest path above.
-            world.stopMovement(run.actor);
+            stopMovement(run);
             long requested=((IntValue)run.request.request().arguments().get("amount")).value();
             if (run.harvested>=requested) { finish(action,Reason.RESOURCE_MISSING,null,null); return; }
             Reason denied=world.permit(run.request,Effect.HARVEST,cell);
@@ -1563,7 +1566,7 @@ public final class SurvivalGateway implements GatewayPort {
                 || action.operation == Operation.APPROACH_OAK_LOG
                 || action.operation == Operation.MOVE_TO_DESTINATION || action.operation==Operation.MOVE_TO_INPUT || action.operation==Operation.MOVE_TO_TABLE || action.operation==Operation.MOVE_TO_PLACEMENT)
                 && action.movementStarted && action.run != null) {
-            world.stopMovement(action.run.actor);
+            stopMovement(action.run);
             if (Boolean.getBoolean("cognitivecraft.gametest.trace")
                     || Boolean.getBoolean("cognitivecraft.navigation.trace"))
                 System.out.println("CognitiveCraft MOVE terminal run=" + action.run.id

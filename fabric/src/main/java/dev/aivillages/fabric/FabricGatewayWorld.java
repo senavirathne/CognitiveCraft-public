@@ -306,39 +306,28 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         return v != null && GatewayControl.holds(v, runId);
     }
     @Override public void release(ActorRef actor, UUID runId) {
-        if(holds(actor,runId))recipeTransactions.release(actor);
         Villager v = villager(actor);
-        if (v != null) {
-            if (GatewayControl.holds(v, runId)) terminal(v, routes.get(v.getUUID()),
-                    "run-release", 0, 0);
-            GatewayControl.release(v, runId);
-        } else GatewayControl.releaseByEntity(actor.entityId(), runId);
+        if (v != null && GatewayControl.holds(v, runId)) {
+            recipeTransactions.release(actor);
+            terminal(v, routes.get(actor.entityId()), "run-release", 0, 0);
+        }
+        // An unloaded actor can still have a binding. A late release must never erase
+        // the successor's route, charged travel or recipe landing state.
+        if (!GatewayControl.releaseByEntity(actor.entityId(), runId)) return;
         movementTravel.remove(actor.entityId());
         routes.remove(actor.entityId());
         recipeSettled.remove(actor.entityId());
     }
-    @Override public void stopMovement(ActorRef actor) {
+    @Override public void stopMovement(ActorRef actor, UUID runId) {
         Villager v = villager(actor);
-        if (v != null && GatewayControl.controls(v)) {
-            terminal(v, routes.get(actor.entityId()), "gateway-stop", 0, 0);
-            // Arrival removes the route, but a later stop still owns these
-            // control inputs. Keep gravity, collisions and native AI enabled.
-            v.getNavigation().stop();
-            ((PathNavigationAccessor)v.getNavigation()).cognitivecraft$setHasDelayedRecomputation(false);
-            v.getMoveControl().setWantedPosition(v.getX(), v.getY(), v.getZ(), 0.0);
-            v.setXxa(0.0F);v.setYya(0.0F);v.setSpeed(0.0F);
-        }
+        if (v == null || !GatewayControl.holds(v, runId)) return;
+        terminal(v, routes.get(actor.entityId()), "gateway-stop", 0, 0);
+        GatewayControl.stopInputs(v, runId);
         routes.remove(actor.entityId());
         recipeSettled.remove(actor.entityId());
     }
     private void stopOwnedNavigation(Villager v, Route route) {
-        if (route == null || !GatewayControl.holds(v, route.runId)) return;
-        v.getNavigation().stop();
-        // In 26.3 stop() removes the current path but does not cancel a delayed
-        // recompute. Clear this flag only while the gateway holds this villager.
-        ((PathNavigationAccessor)v.getNavigation()).cognitivecraft$setHasDelayedRecomputation(false);
-        v.getMoveControl().setWantedPosition(v.getX(), v.getY(), v.getZ(), 0.0);
-        v.setXxa(0.0F);v.setYya(0.0F);v.setSpeed(0.0F);
+        if (route != null) GatewayControl.stopInputs(v, route.runId);
     }
     @Override public Reason permit(ValidatedRequest request, Effect effect, Cell target) {
         ActorRef actor = ((ActorValue)request.request().arguments().get("actor")).value();

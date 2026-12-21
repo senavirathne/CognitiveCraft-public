@@ -40,7 +40,7 @@ final class PlacementTestSupport {
         public boolean onGameThread(){return true;}public long tick(){return tick;}
         public ActorState actor(ActorRef a){return new ActorState(true,true,a.dimension(),1,0,1,0);}
         public boolean acquire(ActorRef a,UUID run){if(owner!=null && !owner.equals(run))return false;owner=run;return true;}
-        public boolean holds(ActorRef a,UUID run){return run.equals(owner);}public void release(ActorRef a,UUID run){if(run.equals(owner))owner=null;}public void stopMovement(ActorRef a){}
+        public boolean holds(ActorRef a,UUID run){return run.equals(owner);}public void release(ActorRef a,UUID run){if(run.equals(owner))owner=null;}public void stopMovement(ActorRef a, UUID runId){}
         public Reason permit(ValidatedRequest r,Effect e,Cell c){return authorized?null:Reason.AUTHORITY_DENIED;}
         public CropState crop(Cell c){throw new AssertionError("No harvest");}public DropState dropped(UUID id){throw new AssertionError("No drops");}
         public StockState inventory(ActorRef a){return new StockState(ObservationStatus.PRESENT,"actor",0,0);}public StockState container(ContainerRef c){return new StockState(ObservationStatus.PRESENT,"box",0,0);}

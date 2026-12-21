@@ -37,7 +37,7 @@ public final class RecipeLandingGameTests {
             if(firstArrival[0]<0){
                 h.assertTrue(world.moveRecipe(actor,target,1).reached(),"Waiting for first settled approach");
                 firstArrival[0]=tick;
-                world.stopMovement(actor);
+                world.stopMovement(actor,run);
             }
             h.assertTrue(tick>=firstArrival[0]+3,"Waiting for the next recipe primitive");
             var next=world.moveRecipe(actor,target,1);

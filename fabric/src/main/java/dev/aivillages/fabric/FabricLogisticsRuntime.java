@@ -418,8 +418,8 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
             if (!authorized()) throw new SecurityException("Current logistics authority required");
             // The original assignment now exclusively controls both native actors. Clear navigation
             // left by vanilla before admission. The D route still fences any later unowned path.
-            sender.getNavigation().stop();
-            if (recipient != null) recipient.getNavigation().stop();
+            GatewayControl.stopInputs(sender, attempt);
+            if (recipient != null) GatewayControl.stopInputs(recipient, attempt);
             deadline = Math.addExact(level.getGameTime(), invocation.maxTicks());
             lastAccounted = level.getGameTime() - 1;
             feet = currentFeet();
@@ -907,8 +907,10 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
         }
 
         void stopNative() {
+            if (sender == null || !GatewayControl.holds(sender, attempt)) return;
             if (route != null) route.cancel();
             if (follow != null) follow.cancel();
+            if (sender.getNavigation().isDone()) GatewayControl.stopInputs(sender, attempt);
         }
 
         void finish() {

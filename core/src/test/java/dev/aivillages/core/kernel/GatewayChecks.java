@@ -57,7 +57,7 @@ public final class GatewayChecks {
         @Override public void release(ActorRef actor, UUID run) {
             leases.remove(actor.entityId(), run);
         }
-        @Override public void stopMovement(ActorRef actor) { stopCalls++; }
+        @Override public void stopMovement(ActorRef actor, UUID runId) { stopCalls++; }
         @Override public Reason permit(ValidatedRequest request, Effect effect, Cell cell) {
             if (targetInvalid) return Reason.TARGET_INVALID;
             if (deny || cell.equals(deniedCell)

@@ -38,6 +38,7 @@ public final class FarmPort implements WorldPort {
     public int count(Item item){return villager.getInventory().countItem(item);}
     @Override public int breadCrafted(){return crafted;}
     @Override public Outcome perform(Plan.Step step) {
+        if (GatewayControl.controls(villager)) return Outcome.BLOCKED;
         boolean mutates=switch(step.action()){case HARVEST_WHEAT,PLANT_WHEAT,COLLECT_WHEAT,CRAFT_BREAD,DELIVER_BREAD->true;default->false;};
         if(mutates && !world.getGameRules().get(GameRules.MOB_GRIEFING))return Outcome.BLOCKED;
         if(!inside(villager.blockPosition()) || !world.hasChunkAt(home))return Outcome.BLOCKED;
@@ -150,6 +151,11 @@ public final class FarmPort implements WorldPort {
     }
     /** Mirrors vanilla GroundPathNavigation.canUpdatePath: no path can be created mid-air. */
     static boolean pathDeferred(boolean onGround,boolean inLiquid,boolean passenger){return !onGround && !inLiquid && !passenger;}
-    private void clearTarget(){reservations.release(villager.getUUID());target=null;lastPathTick=-1000;villager.getNavigation().stop();}
+    private void clearTarget() {
+        reservations.release(villager.getUUID());
+        target = null;
+        lastPathTick = -1000;
+        if (!GatewayControl.controls(villager)) villager.getNavigation().stop();
+    }
     @Override public void stop(){clearTarget();scan=null;scanningFor=null;skipped.clear();}
 }

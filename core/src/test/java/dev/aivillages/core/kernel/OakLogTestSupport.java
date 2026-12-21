@@ -67,7 +67,7 @@ final class OakLogTestSupport {
         public boolean acquire(ActorRef actor,UUID run) { if(held!=null)return false; held=run;return true; }
         public boolean holds(ActorRef actor,UUID run) { return run.equals(held); }
         public void release(ActorRef actor,UUID run) { if(run.equals(held))held=null; }
-        public void stopMovement(ActorRef actor) { stops++; }
+        public void stopMovement(ActorRef actor, UUID runId) { stops++; }
         public Reason permit(ValidatedRequest request,Effect effect,Cell target) { return authorized ? null : Reason.AUTHORITY_DENIED; }
         public CropState crop(Cell cell) { return new CropState(ObservationStatus.ABSENT,false,cell.identity()); }
         public StockState inventory(ActorRef actor) { return new StockState(ObservationStatus.PRESENT,"actor",0,0); }
