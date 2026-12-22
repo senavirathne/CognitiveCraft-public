@@ -137,6 +137,12 @@ first job must occur during live replacement movement. Reject cross-owner
 navigation, missing transition samples, extra inference or any late cargo.
 Reconcile per-tick stock, saved participants, both menus and observer frames.
 
+For W03 and W04 retain the original syscall trace. When the tracer splits a
+child execution, require the same process to resume it before the first
+native sample. Keep all intervening events. Record the two line numbers
+and both trace digests. The shared execution and connection checks still
+apply to the complete record, including failed lookups and socket attempts.
+
 ## W04
 
 The saved axe and original W1-001 wheat comparisons are fixed regression

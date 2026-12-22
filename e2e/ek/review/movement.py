@@ -83,7 +83,35 @@ def selected(folder, audit):
 
 
 def movement_traffic(raw, first):
-    return connections(raw, fresh=False, first=first)
+    """Read split strace records without modifying the trace or skipping interleaved calls."""
+    if " <unfinished ...>" not in raw:
+        return connections(raw, fresh=False, first=first)
+
+    lines = raw.splitlines(keepends=True)
+    pending, joins = {}, []
+    for index, line in enumerate(lines):
+        record = re.fullmatch(r"\s*(\d+)\s+(\d+\.\d+)\s+(.+)", line.rstrip("\n"))
+        if not record:
+            continue  # The shared reader still checks this line.
+        pid, timestamp, call = int(record[1]), float(record[2]), record[3]
+        if pid in pending:
+            start, opened = pending.pop(pid)
+            need(call.startswith("<... execve resumed>)") and opened <= timestamp < first["time"]/1000,
+                 "mismatched or late startup continuation")
+            lines[start] = (lines[start].rstrip("\n").removesuffix(" <unfinished ...>")
+                            + call.removeprefix("<... execve resumed>") + "\n")
+            lines[index] = ""
+            joins.append({"pid":pid, "start":start+1, "resume":index+1})
+        elif call.startswith("execve(") and call.endswith(" <unfinished ...>"):
+            need(pid != first["pid"], "split server launch")
+            pending[pid] = index, timestamp
+    need(not pending, "incomplete startup record")
+    proof = connections("".join(lines), fresh=False, first=first)
+    if joins:
+        proof["joins"] = joins
+        proof["joinedTraceSha256"] = proof["traceSha256"]
+        proof["traceSha256"] = sha(raw.encode())
+    return proof
 
 
 def runtime(root, lock, lane, boots, command="logistics"):
