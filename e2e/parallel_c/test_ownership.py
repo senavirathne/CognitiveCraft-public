@@ -49,6 +49,19 @@ class OwnershipTests(unittest.TestCase):
             with self.assertRaisesRegex(EvidenceError, "imported peer"):
                 ancestry(root, base)
 
+            # Force a different commit ID even if all operations fit in a single second.
+            git("switch", "-qc", "independent", base)
+            owned = root / "e2e/parallel_c/owned.txt"
+            owned.parent.mkdir(parents=True, exist_ok=True)
+            owned.write_text("same namespace cannot hide peer history")
+            git("add", ".")
+            git("commit", "-qm", "independent path")
+            self.assertEqual(1, ancestry(root, base))
+            git("cherry-pick", "-x", peer)
+            self.assertNotEqual(peer, git("rev-parse", "HEAD"))
+            with self.assertRaisesRegex(EvidenceError, "imported peer"):
+                ancestry(root, base)
+
     def test_core_constant_pool_dependency_is_rejected(self):
         descriptor = b"(Lnet/minecraft/server/MinecraftServer;)V"
         data = b"\xca\xfe\xba\xbe" + struct.pack(">HHH", 0, 69, 2) + b"\x01" + struct.pack(">H", len(descriptor)) + descriptor
