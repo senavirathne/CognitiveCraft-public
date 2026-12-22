@@ -1,7 +1,8 @@
 """Counterexamples against the evidence reader, independent of the live case selection."""
 import unittest
 
-from oracle import Violation, stack
+from movement import movement_traffic
+from oracle import Violation, sha, stack
 from progress import (AXE, DST, TICKS, TRAVEL, WHEAT, axe_stock, compare_limits, expected_outcome,
                       native_path, verify_axe, verify_wheat, wheat_stock)
 
@@ -94,3 +95,54 @@ class ProgressReview(unittest.TestCase):
         frames[2][0]["drops"][0]["uuid"] = "b"
         with self.assertRaises(Violation):
             verify_wheat(frames,p,3,False)
+
+
+class StartupTrace(unittest.TestCase):
+    first = {"pid": 21, "time": 1234550}
+    launch = '21 1234.5 execve("/opt/java/openjdk/bin/java", ["java"], 0x0) = 0\n'
+    stop = "21 1234.6 +++ exited with 0 +++\n"
+    helper = ('32 1234.51 execve("/opt/java/openjdk/lib/jspawnhelper", '
+              '["/opt/java/openjdk/lib/jspawnhelper", "25.0.4.1+1-LTS", "129:130:132"], '
+              '0x123 /* 17 vars */) = 0\n')
+    lookup = '32 1234.52 execve("/usr/bin/cpuid", ["cpuid", "-1r"], 0x321 /* 1 var */'
+    result = ") = -1 ENOENT (No such file or directory)\n"
+    begin = lookup + " <unfinished ...>\n"
+    resume = "32 1234.53 <... execve resumed>" + result
+    exit = "32 1234.54 +++ exited with 255 +++\n"
+
+    def trace(self, fragment):
+        return self.launch + self.helper + fragment + self.exit + self.stop
+
+    def test_thread_exit_between_halves_of_one_failed_lookup(self):
+        other = "51 1234.525 +++ exited with 0 +++\n"
+        full = self.trace(self.lookup + self.result + other)
+        raw = self.trace(self.begin + other + self.resume)
+        normal = movement_traffic(full, self.first)
+        proof = movement_traffic(raw, self.first)
+        self.assertEqual(normal["startupProbes"], proof["startupProbes"])
+        self.assertEqual(1, proof["startupProbes"][0]["failedLookups"])
+        self.assertEqual(0, proof["connectAttempts"])
+        self.assertEqual(sha(raw.encode()), proof["traceSha256"])
+        self.assertEqual(normal["traceSha256"], proof["joinedTraceSha256"])
+        self.assertEqual([{"pid":32, "start":3, "resume":5}], proof["joins"])
+
+    def test_two_pending_lookups_preserve_interleaved_inference_attempt(self):
+        def other(line):
+            return line.replace("32 ", "45 ", 1)
+        raw = self.trace(other(self.helper) + self.begin + other(self.begin) +
+                         self.resume + other(self.resume) + other(self.exit))
+        proof = movement_traffic(raw, self.first)
+        self.assertEqual({32,45}, {p["pid"] for p in proof["startupProbes"]})
+        call = "22 1234.525 connect(12, {sa_family=AF_INET6, sin6_port=htons(11434)}, 28) = -1 ECONNREFUSED\n"
+        with self.assertRaisesRegex(ValueError, "Unexpected inference connection"):
+            movement_traffic(raw.replace(self.resume, call + self.resume), self.first)
+
+    def test_incomplete_late_and_mismatched_pairs_fail_closed(self):
+        a, b = self.begin, self.resume
+        for fragment in (a, b, a+b+b, a+a+b, a+self.exit+b, a+self.helper+b,
+                         a+b.replace("32 ", "61 "), a+b.replace("1234.53", "1234.519"),
+                         a+b.replace("1234.53", "1234.55"), a+b.replace("execve ", "execveat "),
+                         a.replace("cpuid", "unknown")+b, a.replace("execve(", "execveat(")+b,
+                         a+b.replace(self.result, ") = 0\n"), a+b.replace("ENOENT", "EACCES")):
+            with self.subTest(fragment=fragment), self.assertRaises(ValueError):
+                movement_traffic(self.trace(fragment), self.first)

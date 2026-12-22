@@ -82,6 +82,10 @@ def selected(folder, audit):
     return choice
 
 
+def movement_traffic(raw, first):
+    return connections(raw, fresh=False, first=first)
+
+
 def runtime(root, lock, lane, boots, command="logistics"):
     meta = read(root/"metadata.json")
     expected = lock["runs"][lane]["sha256"]
@@ -115,7 +119,7 @@ def runtime(root, lock, lane, boots, command="logistics"):
             first.append(row)
     need(len(first) == len(traces) == boots and not any("htons(11435)" in raw for raw in traces),
          "missing trace or unobserved inference")
-    return [connections(raw, fresh=False, first=sample) for raw, sample in zip(traces, first, strict=True)]
+    return [movement_traffic(raw, sample) for raw, sample in zip(traces, first, strict=True)]
 
 
 def job_evidence(job, case, mode, state):
