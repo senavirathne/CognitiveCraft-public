@@ -111,6 +111,6 @@ class Ownership(unittest.TestCase):
                          + [("ek04-progress", "progress"), ("ek04-wheat", "wheat"), ("ek04-boundary", "boundary")])
         with self.assertRaises(ValueError):
             profiles(True, "candidate", True, False, True)
-        for path in ("e2e/ek03.py", "e2e/ek_evidence.py", "e2e/ek/review/oracle.py"):
+        for path in ("e2e/ek03.py", "e2e/ek_evidence.py", "e2e/test_ek_evidence.py", "e2e/ek/review/oracle.py"):
             with self.assertRaises(ValueError):
                 lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.PROGRESS_PATHS)
