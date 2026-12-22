@@ -42,7 +42,8 @@ public final class FollowObservationAdapter {
                 var result=session.advance(new FollowPolicy.Facts(tick,c.actor(),feet(),key.principal(),target,player!=null,actor.isAlive() && (player==null || player.isAlive()),loaded(feet()) && (player==null || player.level()!=level || loaded(target)),c.authorized(),c.reserved(),c.deadline(),c.remainingTravel(),actor.getNavigation().isDone()), !airborne);
                 if(result.terminal() || result.reason()==Reason.DISCONNECTED || result.feet().distance(result.target())<=4){stopOwned();return result;}
                 if(result.action()!=Action.MOVE_PROPOSAL)return result;
-                Point end=standing(result.proposal());if(!safe(end))return stop(loaded(end)?Reason.UNREACHABLE:Reason.UNLOADED);
+                if (!loaded(result.proposal())) return stop(Reason.UNLOADED);
+                Point end=approach(result);if(!safe(end))return stop(loaded(end)?Reason.UNREACHABLE:Reason.UNLOADED);
                 Path path=actor.getNavigation().createPath(BlockPos.containing(end.x(),end.y(),end.z()),0,16);
                 if(path==null || path.getNodeCount()==0)return stop(session.remainingTravel()<1?Reason.TRAVEL_LIMIT:Reason.UNREACHABLE);
                 // Native navigation may return its current Path, including already walked nodes.
@@ -60,6 +61,31 @@ public final class FollowObservationAdapter {
                 Control fresh=authority.observe(key,tick);if(!c.equals(fresh) || !fresh.authorized() || fresh.reserved() || !nativeIdentity(key))return stop(Reason.UNAUTHORIZED);
                 var accepted=path; if(!execute.test(()->actor.getNavigation().moveTo(accepted,.3)))return stop(session.remainingTravel()<1?Reason.TRAVEL_LIMIT:Reason.UNREACHABLE);owned=actor.getNavigation().getPath();return result;
             }catch(RuntimeException unavailable){diagnostic=unavailable.toString();return stop(Reason.UNREACHABLE);}
+        }
+        // A point on a collision shape can support the actor but still be an
+        // unreachable navigation cell. Prefer open floor beside it within the
+        // same follow band. There is still just one native path search.
+        private Point approach(FollowState move) {
+            Point desired = move.proposal();
+            Point floor = standing(desired);
+            BlockPos cell = BlockPos.containing(desired.x(), desired.y(), desired.z());
+            if (move.target().distance(desired) > 4 || level.getBlockState(cell).getCollisionShape(level,cell).isEmpty())
+                return floor;
+            double limit = Math.min(FollowPolicy.LOOKAHEAD, session.remainingTravel());
+            BlockPos current = BlockPos.containing(move.feet().x(),move.feet().y(),move.feet().z());
+            Point best = floor;
+            double nearest = Double.POSITIVE_INFINITY;
+            for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                var next = cell.relative(direction);
+                if (next.equals(current)) continue;
+                Point point = new Point(desired.dimension(),next.getX()+.5,next.getY(),next.getZ()+.5);
+                double distance = point.distance(move.target()), offset = point.distance(desired);
+                if (distance < 2 || distance > 4 || offset >= nearest || move.feet().distance(point) > limit
+                        || !safe(point)) continue;
+                best = point;
+                nearest = offset;
+            }
+            return best;
         }
         public FollowState cancel(){thread();return stop(Reason.CANCELLED);}
         private FollowState stop(Reason reason){session.stop(reason);stopOwned();return state();}

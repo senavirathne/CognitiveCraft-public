@@ -2,6 +2,7 @@ package dev.aivillages.fabric;
 
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import dev.aivillages.core.kernel.logistics.FollowState.Reason;
 import dev.aivillages.core.kernel.logistics.MobilityPolicy.Actor;
 import dev.aivillages.fabric.logistics.FollowObservationAdapter;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -78,10 +79,21 @@ public final class FollowRouteGameTests {
 
     @GameTest(maxTicks=100, padding=8)
     public void followReachesThePlayerBesideAnOccupiedApproach(GameTestHelper h) {
+        occupiedApproach(h,false);
+    }
+
+    @GameTest(maxTicks=140, padding=8)
+    public void anOpenCellAcrossASolidWallDoesNotProveArrival(GameTestHelper h) {
+        occupiedApproach(h,true);
+    }
+
+    private void occupiedApproach(GameTestHelper h, boolean wall) {
         // The projected three-block approach lands on a partial collision shape.
         // Its neighbours on either side are reachable within the follow band.
         for (int x=0; x<12; x++) for (int z=0; z<8; z++) h.setBlock(x,0,z,Blocks.STONE);
-        h.setBlock(5,1,3,Blocks.CHEST);
+        if (wall) {
+            for (int y=1; y<=3; y++) for (int z=0; z<8; z++) h.setBlock(5,y,z,Blocks.STONE);
+        } else h.setBlock(5,1,3,Blocks.CHEST);
         var level = h.getLevel();
         var carrier = h.spawnWithNoFreeWill(EntityTypes.VILLAGER,6,1,3);
         var player = h.makeMockServerPlayerInLevel();
@@ -103,9 +115,19 @@ public final class FollowRouteGameTests {
                             id -> id.equals(player.getUUID()) ? player : null).start(UUID.randomUUID(),actor,player);
                 }
                 var state=route.step();
-                h.assertFalse(state.terminal(), "open adjacent approach rejected: "+state);
                 h.assertTrue(state.deadline()==deadline && route.pathLength()<=8 && route.pathNodes()<=32,
                         "movement window or native path bound changed");
+                if (wall) {
+                    h.assertTrue(carrier.distanceTo(player)>4, "no passage through the barrier");
+                    if (!state.terminal()) return;
+                    h.assertTrue(state.reason()==Reason.UNREACHABLE
+                            || state.reason()==Reason.NO_PROGRESS,
+                            "bounded native obstruction expected: "+state);
+                    h.assertTrue(carrier.getNavigation().isDone(),"unreachable path must stop");
+                    h.succeed();
+                    return;
+                }
+                h.assertFalse(state.terminal(), "open adjacent approach rejected: "+state);
                 if (carrier.distanceTo(player)>4) return;
                 h.assertTrue(state.traveled()>.5 && state.traveled()<8 && state.repaths()>0,
                         "must actually walk to the arrival band");
