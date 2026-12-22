@@ -2,12 +2,76 @@
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+from unittest.mock import patch
 import unittest
 
 from e2e.parallel_i00.campaign import PROFILE
 from e2e.parallel_i00.campaign_review import HELD_OUT_PROFILE, aggregate, verify_review
 from e2e.parallel_i00.frozen_campaign import controls_for, held_out, material_controls, original, shard
-from e2e.parallel_i00.gameplay import ready_kernel, startup_failure
+from e2e.parallel_i00.gameplay import NativeGameplay, ready_kernel, startup_failure
+
+
+class ImageSetupTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.harness = object.__new__(NativeGameplay)
+        self.harness.root = Path(work.name)
+        self.harness.project = "single"
+        self.harness.env = {"COMPOSE_PROFILES": "ai"}
+        self.ok = subprocess.CompletedProcess([], 0, "", "")
+        self.reset = subprocess.CompletedProcess([], 1, "",
+            'failed to copy: httpReadSeeker: failed open: failed to do request: '
+            'Get "https://registry.invalid/object?signature=private": read: connection reset by peer')
+        self.pull = ["pull", "--policy", "missing", "ollama"]
+        self.launch = ["up", "-d", "ollama"]
+        module = "e2e.parallel_i00.gameplay."
+        self.run = self.enterContext(patch(module + "subprocess.run"))
+        self.sleep = self.enterContext(patch("time.sleep"))
+
+    def test_download_can_resume_but_service_starts_once(self):
+        self.run.side_effect = [self.reset, self.ok, self.ok]
+        self.harness.compose(*self.launch)
+        first, second, start = self.run.call_args_list
+        self.assertEqual(self.pull, first.args[0][-4:])
+        self.assertEqual(first.args, second.args)
+        self.assertEqual(self.launch, start.args[0][-3:])
+        self.assertEqual(first.args[0][:-4], start.args[0][:-3])
+        self.sleep.assert_called_once_with(5)
+        log = (self.harness.root / "docker.log").read_text()
+        self.assertIn("connection reset by peer", log)
+        self.assertNotIn("signature=private", log)
+
+    def test_permanent_error_or_persistent_disconnect_never_starts_service(self):
+        for failure, attempts in [(subprocess.CompletedProcess([], 1, "", "no space left"), 1), (self.reset, 4)]:
+            self.run.reset_mock()
+            self.run.return_value = failure
+            with self.assertRaises(RuntimeError):
+                self.harness.compose(*self.launch)
+            self.assertEqual(attempts, self.run.call_count)
+            self.assertTrue(all(c.args[0][-4:] == self.pull for c in self.run.call_args_list))
+
+    def test_a_service_or_game_failure_never_repeats_the_operation(self):
+        for command in (self.launch, ["up", "-d", "minecraft"], ["exec", "-T", "ollama", "list"]):
+            self.run.reset_mock()
+            self.run.side_effect = [self.ok, self.reset] if command == self.launch else [self.reset]
+            with self.assertRaises(RuntimeError):
+                self.harness.compose(*command)
+            self.assertEqual(1, sum(c.args[0][-len(command):] == command for c in self.run.call_args_list))
+        self.sleep.assert_not_called()
+
+    def test_image_setup_and_service_share_the_original_deadline(self):
+        now = [1000.]
+        def elapsed(*a, **kw):
+            now[0] += 398
+            return self.reset
+        self.run.side_effect = elapsed
+        with patch("time.monotonic", side_effect=lambda: now[0]):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.harness.compose(*self.launch)
+        self.assertEqual(1, self.run.call_count)
+        self.sleep.assert_not_called()
 
 
 class NativeGameplayReviewTests(unittest.TestCase):
