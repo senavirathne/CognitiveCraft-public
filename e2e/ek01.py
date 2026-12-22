@@ -76,7 +76,7 @@ TABLE = "minecraft:crafting_table"
 LEAF_TABLE = [2, 201, 9]
 # The whole eligible population is prepared before the reviewer's process runs.
 SOURCES = [[x, 201, 12] for x in (2, 12)]
-DESTINATIONS = [[4, 201, 12], [9, 201, 10], [9, 201, 12], [14, 201, 12]]
+DESTINATIONS = [[4, 201, 12], [9, 201, 10], [9, 201, 12], [14, 201, 12], [14, 201, 9], [16, 201, 12]]
 BLIND_LOGS = [[x, 201, 5] for x in (8, 10, 12, 14)]
 REVIEW = Path(__file__).resolve().parent/"ek/review/review.py"
 
