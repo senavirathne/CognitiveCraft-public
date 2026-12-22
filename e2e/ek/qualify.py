@@ -102,7 +102,27 @@ def progress_predecessor(archive):
     return original
 
 
-def profiles(public, lane, address=False, movement=False, progress=False):
+def carry_predecessor(archive):
+    check(digest(archive) == "ae10a62fc02c32b5d45e8ef64b1f8a0c9e00aa85ac0169f4c5a6799861d25500",
+          "Unrecognized EK04 release evidence")
+    with ZipFile(archive) as source:
+        data = source.read("libs/"+MOD.name)
+        evidence = json.loads(source.read("release-audit.json"))
+    check(sha(data) == evidence["sha256"] == "26de56567d03512148e9cb27b5b4b7cfdc9cdb27d31945ab56aee7f066cbfeca"
+          and len(data) == evidence["bytes"], "Wrong installed EK04 binary")
+    original = OUT/"ek04"/MOD.name
+    original.parent.mkdir()
+    original.write_bytes(data)
+    return original
+
+
+def profiles(public, lane, address=False, movement=False, progress=False, carry=False):
+    if carry:
+        check(public and address and movement and progress, "Missing inherited profiles")
+        if lane == "ek04":
+            return [("ek05-public", "carry")]
+        return profiles(True, lane, True, True, True) + ([
+            ("ek05-public", "carry"), ("ek05-trials", "carry-trials")] if lane == "candidate" else [])
     if progress:
         check(public and address and movement, "Missing inherited profiles")
         if lane == "ek03":
@@ -157,9 +177,11 @@ def main():
     parser.add_argument("--ek02", type=Path, help="Accepted EK01 archive for the cumulative W02 run.")
     parser.add_argument("--ek03", type=Path, help="Accepted EK02 archive for the cumulative W03 run.")
     parser.add_argument("--ek04", type=Path, help="Accepted EK03 installation.")
+    parser.add_argument("--ek05", type=Path, help="Accepted EK04 release for existing stock.")
     parser.add_argument("--axe", type=Path, help="Unchanged saved offline I00 acquisition.")
     parser.add_argument("--wheat", type=Path, help="W1-001 historical three-plant controls.")
     args = parser.parse_args()
+    check(not args.ek05 or args.ek04, "EK05 requires all EK04 controls")
     check(not args.ek04 or args.ek03 and args.axe and args.wheat, "EK04 requires both saved worlds and EK03")
     check(not args.ek03 or args.ek02, "EK03 requires the EK01 and EK02 archives")
     if args.ek02:
@@ -167,7 +189,8 @@ def main():
     head = command("git","rev-parse","HEAD")
     check(head == os.environ.get("GITHUB_SHA",head) and not command("git","status","--porcelain"),
           "Qualification requires a clean pinned source")
-    base = lineage.EK03 if args.ek04 else lineage.EK02 if args.ek03 else lineage.PREVIOUS if args.ek02 else lineage.EK00 if args.ek01 else BASE
+    base = (lineage.EK04 if args.ek05 else lineage.EK03 if args.ek04 else lineage.EK02 if args.ek03
+            else lineage.PREVIOUS if args.ek02 else lineage.EK00 if args.ek01 else BASE)
     command("git","merge-base","--is-ancestor",base,head)
     changed = command("git","diff","--name-only",BASE,head).splitlines()
     if args.ek01:
@@ -193,6 +216,9 @@ def main():
         jars = {"ek03": progress_predecessor(args.ek04), **jars}
         lock.update(scope="public comparisons and cumulative W00 through W04", ek03Archive=digest(args.ek04),
                     axeArchive=digest(args.axe), wheatArchive=digest(args.wheat))
+    if args.ek05:
+        jars = {"ek04": carry_predecessor(args.ek05), **jars}
+        lock.update(scope="public comparisons and cumulative W00 through W05", ek04Archive=digest(args.ek05))
     atomic(OUT/"freeze.json",lock)
     tests = sorted(p.stem for p in (ROOT/"e2e").glob("test_*.py"))
     subprocess.run([sys.executable,"-m","unittest",*tests],cwd=ROOT/"e2e",check=True)
@@ -212,20 +238,23 @@ def main():
             subprocess.run([sys.executable,"e2e/runtime.py","compile",*compile_args],cwd=ROOT,check=True)
             lock["instruments"] = {name:digest(ROOT/"build/e2e-driver"/name) for name in ("client.jar","observer.jar")}
             atomic(OUT/"freeze.json",lock)
-        for profile, directory in profiles(args.ek01, lane, bool(args.ek02), bool(args.ek03), bool(args.ek04)):
+        for profile, directory in profiles(args.ek01, lane, bool(args.ek02), bool(args.ek03),
+                                           bool(args.ek04), bool(args.ek05)):
             reviewer = [sys.executable, "e2e/ek/review/" + ("movement.py" if profile.startswith("ek03-") else "address.py")]
             if profile.startswith("ek04-"):
                 reviewer = [sys.executable, "e2e/ek/review/progress.py"]
+            if profile.startswith("ek05-"):
+                reviewer = [sys.executable, "e2e/ek/review/carry.py"]
             seed = {"progress":args.axe, "wheat":args.wheat, "boundary":args.wheat}.get(directory)
             fixture = ["--seed", str(seed)] if seed else []
-            if profile in ("ek02-address", "ek03-trials", "ek04-boundary"):
+            if profile in ("ek02-address", "ek03-trials", "ek04-boundary", "ek05-trials"):
                 subprocess.run([*reviewer, "draw", str(folder)], cwd=ROOT, check=True)
             try:
                 subprocess.run([sys.executable,"e2e/suite.py","--profile",profile,"--topology","compose",
                                 "--root",str(folder/directory),*fixture],cwd=ROOT,check=True,env=env)
             finally:
                 # The reviewer records all dispositions, including failures after a draw.
-                if profile.startswith("ek04-"):
+                if profile.startswith(("ek04-", "ek05-")):
                     subprocess.run([*reviewer, directory, str(folder)], cwd=ROOT, check=True)
                 if profile == "ek03-public":
                     subprocess.run([*reviewer, "public", str(folder)], cwd=ROOT, check=True)

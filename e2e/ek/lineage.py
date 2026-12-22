@@ -23,6 +23,10 @@ EK03 = "6f331ab8607403154e2eca112a95c57c67e823d9"
 EK03_TREE = "cf0fadc5c45b1c55a5a88a3306169208be55efd5"
 PROGRESS_REF = "refs/heads/work/ek04-progress-budget"
 PROGRESS_TEST = "4813a26c9e05e8ceb61e8d969f620d74a5e58df9"
+EK04 = "9020b24ab326fe117b04190c9c469b7e9bce300d"
+EK04_TREE = "b22a1bed7399744bdc0d86859bbffc79c9f6ffa7"
+CARRY_REF = "refs/heads/work/ek05-carry-stock"
+CARRY_TEST = "c1151e34e9b79e555f94303aec8a66725f9d45f0"
 CI = ".github/workflows/ci.yml"
 INTEGRATION = "refs/remotes/origin/integration/ek-executable-knowledge"
 HISTORY = {
@@ -148,6 +152,15 @@ PROGRESS_PATHS = {
 }
 
 
+CARRY_PUBLIC = {"e2e/compose.yml", "e2e/ek05.py", "e2e/suite.py"}
+CARRY_PATHS = {
+    *CARRY_PUBLIC, "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/address.py",
+    "e2e/ek/review/movement.py", "e2e/ek/review/progress.py", "e2e/ek/review/carry.py",
+    "e2e/ek/review/test_carry.py", "e2e/ek/lineage.py", "e2e/ek/qualify.py", "e2e/test_ek_lineage.py",
+    "e2e/parallel_a/lifecycle_connected.py", CI,
+}
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
@@ -245,6 +258,24 @@ def progress_ancestry(head):
     return paths
 
 
+def carry_ancestry(head):
+    progress_ancestry(EK04)
+    require(git("rev-parse", EK04 + "^") == "b265060b89fae462a5cae0923e5009adbeba0714" and
+            all(git("rev-parse", EK04 + suffix) == EK04_TREE for suffix in ("^{tree}", "^^{tree}")),
+            "EK04 differs from the tested tree")
+    previous, paths = EK04, set()
+    for index, row in enumerate(git("rev-list", "--reverse", "--parents", EK04 + ".." + head).splitlines()):
+        current, *parents = row.split()
+        require(parents == [previous], "Nonlinear EK05 history")
+        delta = inspect_change(git("diff", "--raw", "--no-renames", previous, current), CARRY_PATHS)
+        if not index:
+            require(current == CARRY_TEST and delta == CARRY_PUBLIC, "Public transfer regression must come first")
+        paths.update(delta)
+        previous = current
+    require(previous == head and paths, "Empty EK05 history")
+    return paths
+
+
 def marker(before, after, parent, stage="EK01"):
     needle = f"# {stage} source: pending\n"
     require(before.count(needle) == 1 and after == before.replace(needle, f"# {stage} source: " + parent + "\n"),
@@ -261,7 +292,8 @@ def event():
     """Called from the inherited gates. No environment variable can opt an arbitrary tree into joint mode."""
     head = git("rev-parse", "HEAD")
     stages = {REF: ("EK01", EK00, ancestry), ADDRESS_REF: ("EK02", PREVIOUS, address_ancestry),
-              MOVEMENT_REF: ("EK03", EK02, movement_ancestry), PROGRESS_REF: ("EK04", EK03, progress_ancestry)}
+              MOVEMENT_REF: ("EK03", EK02, movement_ancestry), PROGRESS_REF: ("EK04", EK03, progress_ancestry),
+              CARRY_REF: ("EK05", EK04, carry_ancestry)}
     ref = os.environ.get("GITHUB_REF")
     require(ref in stages and os.environ.get("GITHUB_SHA") == head, "Wrong EK qualification event or checkout")
     stage, predecessor, verify = stages[ref]
@@ -271,7 +303,7 @@ def event():
     require(git("diff", "--name-only", parent, head) == CI, "Expected only the launch marker")
     marker(git("show", parent + ":" + CI), git("show", head + ":" + CI), parent, stage)
     verify(head)
-    if ref == PROGRESS_REF:
+    if ref in (PROGRESS_REF, CARRY_REF):
         check_review_history()
     return J06
 
@@ -281,6 +313,6 @@ if __name__ == "__main__":
     parser.add_argument("--preflight", action="store_true", help="inspect local history without accepting an event")
     if parser.parse_args().preflight:
         print("Separate reviewer commit:", check_review_history())
-        print("EK04 staging paths checked:", len(progress_ancestry(git("rev-parse", "HEAD"))))
+        print("EK05 staging paths checked:", len(carry_ancestry(git("rev-parse", "HEAD"))))
     else:
         print(event())

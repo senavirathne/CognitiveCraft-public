@@ -114,3 +114,16 @@ class Ownership(unittest.TestCase):
         for path in ("e2e/ek03.py", "e2e/ek_evidence.py", "e2e/test_ek_evidence.py", "e2e/ek/review/oracle.py"):
             with self.assertRaises(ValueError):
                 lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.PROGRESS_PATHS)
+
+    def test_courier_keeps_every_previous_lane_and_existing_writers(self):
+        self.assertEqual(profiles(True, "ek04", True, True, True, True), [("ek05-public", "carry")])
+        for lane in ("ek03", "ek02", "ek01", "ek00"):
+            self.assertEqual(profiles(True,lane,True,True,True,True), profiles(True,lane,True,True,True))
+        self.assertEqual(profiles(True,"candidate",True,True,True,True), profiles(True,"candidate",True,True,True)
+                         + [("ek05-public","carry"), ("ek05-trials","carry-trials")])
+        with self.assertRaises(ValueError):
+            profiles(True,"candidate",True,True,False,True)
+        for path in ("e2e/ek04.py","e2e/ek_evidence.py","e2e/ek/review/oracle.py",
+                     "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java"):
+            with self.assertRaises(ValueError):
+                lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.CARRY_PATHS)

@@ -858,6 +858,7 @@ jobs:
   # EK02 source: 8e48777269d46d7ea610bb8f657c01365e31be90
   # EK03 source: 208b041e57f8f66db8cdd8d2c3052bac0b64a337
   # EK04 source: 24b3250b0bdd3a95f8974ddd5bb67ed1f9f61fa3
+  # EK05 source: pending
   ek-source:
     name: Check EK ancestry and select the grouped run
     if: >-
@@ -872,7 +873,9 @@ jobs:
       (github.ref == 'refs/heads/work/ek03-movement-owner' &&
        github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK03 ')) ||
       (github.ref == 'refs/heads/work/ek04-progress-budget' &&
-       github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK04 '))
+       github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK04 ')) ||
+      (github.ref == 'refs/heads/work/ek05-carry-stock' &&
+       github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Qualify EK05 '))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -881,7 +884,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Require the exact EK event and accepted predecessor
-        if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work' || github.ref == 'refs/heads/work/ek03-movement-owner' || github.ref == 'refs/heads/work/ek04-progress-budget'
+        if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work' || github.ref == 'refs/heads/work/ek03-movement-owner' || github.ref == 'refs/heads/work/ek04-progress-budget' || github.ref == 'refs/heads/work/ek05-carry-stock'
         run: python3 e2e/ek/lineage.py
       - name: Require the exact EK00 predecessor
         if: github.ref == 'refs/heads/work/ek00-first-harvest'
@@ -896,6 +899,7 @@ jobs:
     needs: [ek-source, verify]
     runs-on: ubuntu-latest
     # W04 adds paired saved worlds and two sets of six historical controls.
+    # W05 adds 25 server starts to qualify the two public pairs and the seven blind cases.
     # Preserve each individual gameplay timeout.
     timeout-minutes: 180
     permissions:
@@ -916,7 +920,7 @@ jobs:
           name: cognitivecraft-imp008-${{ github.sha }}-${{ github.run_id }}
           path: build/ek-candidate
       - name: Fetch the accepted EK00 release for the public comparison
-        if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work' || github.ref == 'refs/heads/work/ek03-movement-owner' || github.ref == 'refs/heads/work/ek04-progress-budget'
+        if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work' || github.ref == 'refs/heads/work/ek03-movement-owner' || github.ref == 'refs/heads/work/ek04-progress-budget' || github.ref == 'refs/heads/work/ek05-carry-stock'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -972,6 +976,21 @@ jobs:
           python3 e2e/ek/qualify.py --archive build/ek-base.zip --candidate build/ek-candidate \
             --ek02 build/ek01-gameplay.zip --ek03 build/ek02-gameplay.zip --ek04 build/ek03-gameplay.zip \
             --axe build/axe.zip --wheat build/wheat.zip
+      - name: Compare existing stock on EK04 and the candidate and verify W00 through W05
+        if: github.ref == 'refs/heads/work/ek05-carry-stock'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17004548289/zip" > build/ek01-gameplay.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17394257494/zip" > build/ek02-gameplay.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17467701668/zip" > build/ek03-gameplay.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17463202598/zip" > build/axe.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/12567668955/zip" > build/wheat.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17532227834/zip" > build/ek04-release.zip
+          unset GH_TOKEN
+          python3 e2e/ek/qualify.py --archive build/ek-base.zip --candidate build/ek-candidate \
+            --ek02 build/ek01-gameplay.zip --ek03 build/ek02-gameplay.zip --ek04 build/ek03-gameplay.zip \
+            --ek05 build/ek04-release.zip --axe build/axe.zip --wheat build/wheat.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -987,7 +1006,7 @@ jobs:
 
   ek-owners:
     needs: [ek-source, verify]
-    if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work' || github.ref == 'refs/heads/work/ek03-movement-owner' || github.ref == 'refs/heads/work/ek04-progress-budget'
+    if: github.ref == 'refs/heads/work/ek01-learn-procedure' || github.ref == 'refs/heads/work/ek02-address-learned-work' || github.ref == 'refs/heads/work/ek03-movement-owner' || github.ref == 'refs/heads/work/ek04-progress-budget' || github.ref == 'refs/heads/work/ek05-carry-stock'
     permissions:
       contents: read
       actions: read
