@@ -901,8 +901,12 @@ public final class KernelSession implements AutoCloseable {
         }
         dispatcher.jobResolver((job,request,observation)->{
             var scoped=resolver.withEligibility(access.policyForJob(job.id()));
-            if(productionActivities!=null && job.activity()!=null && job.activity().current().exactChoice())
-                return scoped.resolveForPrerequisite(request,productionActivities.routingObservation(job,request,observation));
+            if(productionActivities!=null && job.activity()!=null && job.activity().current().exactChoice()) {
+                var decision=scoped.resolveForPrerequisite(request,productionActivities.routingObservation(job,request,observation));
+                if (InstalledCraft.ID.equals(request.request().capability()) && decision.routing().reason()==Reason.STALE_OBSERVATION)
+                    productionActivities.awaitCraftChange(job);
+                return decision;
+            }
             return scoped.resolve(request,observation);
         });
 
@@ -2410,6 +2414,8 @@ public final class KernelSession implements AutoCloseable {
         if(job.activity()!=null && !activityRuntimeEnabled)return false;
         if(job.activity()!=null && job.activity().production()!=null && productionActivities==null)return false;
         if(stagingSubmissions.containsKey(job.submissionId()))return false;
+        if(productionActivities!=null && job.activity()!=null && InstalledCraft.ID.equals(job.request().request().capability())
+                && !productionActivities.craftReady(job))return false;
         if(!controller.ownsSubmission(job.submissionId()))return true;
         if(controller.liveSubmission(job.submissionId()))return false;
         if(dispatcher!=null && dispatcher.ownsAttempt(job))return true;

@@ -56,8 +56,19 @@ public final class DepositParticipantState {
         if(!active || !valid)return;
         try{bindStacks(slots);}catch(RuntimeException unsupported){valid=false;quarantined=true;restored=false;}
     }
+    // One disposable notification per native inventory. Observing this event never
+    // activates tracking, changes the saved marker or holds a reference to a job.
+    private volatile java.util.concurrent.atomic.AtomicBoolean nextMutation;
+    public java.util.function.BooleanSupplier onNextMutation() {
+        var notice = nextMutation;
+        if (notice == null || notice.get()) nextMutation = notice = new java.util.concurrent.atomic.AtomicBoolean();
+        return notice::get;
+    }
     public void mutation() {
-        if(!active || metadataDepth!=0)return;
+        if(metadataDepth!=0)return;
+        var notice = nextMutation;
+        if(notice!=null)notice.set(true);
+        if(!active)return;
         if(gameThread==null)gameThread=Thread.currentThread();
         restored=false;
         if(!valid || gameThread!=Thread.currentThread() || revision==Long.MAX_VALUE){valid=false;quarantined=true;return;}

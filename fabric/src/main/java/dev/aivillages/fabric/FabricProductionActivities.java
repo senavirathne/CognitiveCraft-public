@@ -29,7 +29,34 @@ final class FabricProductionActivities {
     private final java.util.function.Predicate<Jobs.Job> registeredStorageCurrent;
     private final ProductionActivityPlanner planner=new ProductionActivityPlanner();
     private final Map<UUID,String> waitingObservations=new HashMap<>();
+    private final CraftWakeups wakeups = new CraftWakeups();
     private int cursor;
+
+    /** The assignment policy fixes one citizen for a prepared production step. */
+    boolean craftReady(Jobs.Job job) {
+        if (job.state().terminal() || job.cancellationOutcome()!=null
+                || clock.millis() >= job.allowance().deadlineEpochMillis()) return false;
+        if (job.activity().current()==null || job.activity().current().attempt()!=null) return true;
+        return wakeups.eligible(job.id(), job.guard(), job.state()==Jobs.State.WAITING
+                        && job.reason()==Outcomes.Reason.STALE_OBSERVATION,
+                level.getGameTime(), jobs.snapshot().revision(),
+                () -> jobs.workerAvailable(job.responsible(),job.origin()));
+    }
+
+    void awaitCraftChange(Jobs.Job job) {
+        var notices = new ArrayList<java.util.function.BooleanSupplier>();
+        var request = job.request();
+        var boxes = new ArrayList<>(installedSources(request.request()).containers());
+        var to = ResourceDelivery.destinationAddress(request.request());
+        boxes.add(to);
+        for (var box : boxes) {
+            var effect = box.equals(to) ? Effect.TRANSFER : Effect.WITHDRAW;
+            if (allowed(request,effect,box) && world.discoverable(job.responsible(),pos(box),Effect.OBSERVE)
+                    && world.recipeContainer(box) instanceof dev.aivillages.fabric.runtime.evidence.DepositParticipant nativeBox)
+                notices.add(nativeBox.cognitivecraft$depositParticipant().onNextMutation());
+        }
+        wakeups.stale(job.id(), job.guard(), level.getGameTime(), notices);
+    }
 
     FabricProductionActivities(ServerLevel level,FabricGatewayWorld world,JobLifecycleStore jobs,
                                ResourceLeaseService leases,VersionedSkillRepository repository,
