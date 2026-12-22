@@ -892,7 +892,12 @@ public final class KernelSession implements AutoCloseable {
                         }),
                 WorkerDispatcher.leasedClaims(dispatchGateway),
                 job->ResourceDelivery.isDelivery(job.request().request().capability())
-                        && !Procedure.is(job.request().request().capability()) && dispatchableSubmission(job),clock,()->server.overworld().getGameTime(),
+                        && !Procedure.is(job.request().request().capability()) && dispatchableSubmission(job)
+                        // A native change can wake a job without a Jobs publication. Check notifications
+                        // on the live dispatcher page, never in the revision-cached list of principals.
+                        && (job.activity()==null || !InstalledCraft.ID.equals(job.request().request().capability())
+                            || productionActivities!=null && productionActivities.craftReady(job)),
+                clock,()->server.overworld().getGameTime(),
                 WorkerDispatcher.Settings.production());
         if (logisticsEnabled && loaded.exactRecipes() != null) {
             logistics = new FabricLogisticsRuntime(server, jobs, citizens, leases, loaded.exactRecipes(),
@@ -2414,8 +2419,6 @@ public final class KernelSession implements AutoCloseable {
         if(job.activity()!=null && !activityRuntimeEnabled)return false;
         if(job.activity()!=null && job.activity().production()!=null && productionActivities==null)return false;
         if(stagingSubmissions.containsKey(job.submissionId()))return false;
-        if(productionActivities!=null && job.activity()!=null && InstalledCraft.ID.equals(job.request().request().capability())
-                && !productionActivities.craftReady(job))return false;
         if(!controller.ownsSubmission(job.submissionId()))return true;
         if(controller.liveSubmission(job.submissionId()))return false;
         if(dispatcher!=null && dispatcher.ownsAttempt(job))return true;
