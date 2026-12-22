@@ -217,3 +217,36 @@ after restart. Repeat these controls for the drawn item alongside the following 
 * Fill all 27 slots through the recipient menu. Reconcile any retained cargo. Require zero delivery.
 * Grant both owners access and request eight each. Require one eight-unit debit and one delivery
   through its own carrier. The other order cannot debit or settle the same stock.
+
+## W06 ordinary craft
+
+Start from the immutable EK05 receipt, its ingot refusal and the retained W00–W05 witnesses.
+Before sampling, verify one live gold decompression lesson, its actual proposed cycle,
+independent native result, actor, authority, admission, stopped inventory and service trace.
+Freeze that entire lesson world and the software, instruments and inputs. Reject additional,
+unavailable or changed methods. Report the observed number of variants against eight slots
+and the 16-entry production lookup.
+
+Draw independently from two populations with fresh 256-bit openings after the freeze.
+Use the W01 rejection sampler with separate domains for each stratum and reserve.
+Exclude all previously exposed products. Keep a sealed pair with different products.
+There is no replacement after exposure. Record every failure and take fresh cases on any
+new freeze. There is no verdict if either population lacks a reserve.
+
+* For the table, use the shipped three-row tool recipes for diamond, copper or gold
+  with an unambiguous single-item material tag, one stick type and one unstackable result.
+  Read the exact JSON and tag from the pinned server. Exclude historical wooden products.
+* For the inventory, choose two distinct ordinary building materials, one twice and one
+  once, and a glazed terracotta color. Give the new shapeless recipe an independent
+  unpredictable key. Yield three through eight and request one short of two batches.
+  Both cases must fit a vanilla grid and return no items. The read-only game observer
+  independently asks the installed manager to resolve each grid and assemble its output.
+
+Use two stopped copies with the same owner, citizen, inventory and current stock. Compare
+direct and planned requests offline. For each, require the matching saved pin, every native
+withdrawal, transformation and delivery, exact actor and chest residuals, reach, synchronized
+menu packets, saved chunks, terminal credit and no provider connections. Challenge missing
+station, absent ingredients, honey bottles with glass remainders, competing orders on one
+supply, and a changed bread yield at the legacy crafting step. Preserve the original positive
+legacy player suite. The driver may supply player starting materials outside measurement.
+Only actual players stock the chests and place the station.
