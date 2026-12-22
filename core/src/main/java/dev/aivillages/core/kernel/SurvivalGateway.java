@@ -211,6 +211,10 @@ public final class SurvivalGateway implements GatewayPort {
         boolean holds(ActorRef actor, UUID runId);
         void release(ActorRef actor, UUID runId);
         void stopMovement(ActorRef actor, UUID runId);
+        /** Consume one crossing already observed by actor(). Synchronous worlds report it in move(). */
+        default long takeObservedTravel(ActorRef actor, UUID runId) { return 0; }
+        /** Stop driving the path while retaining any arrival/settling checks for the next poll. */
+        default void brakeMovement(ActorRef actor, UUID runId) { stopMovement(actor, runId); }
         /** Null means permitted; includes current claim/game-rule/target-scope checks. */
         Reason permit(ValidatedRequest request, Effect effect, Cell target);
         CropState crop(Cell cell);
@@ -309,6 +313,7 @@ public final class SurvivalGateway implements GatewayPort {
         int inputsWithdrawn,outputsProduced,batchOutputs;
         boolean inputPending;
         Cell expectedNextCrop;
+        Active moving;
         final ResourceDelivery.ItemIdentity item;
         final RunCorrelation correlation;
         long expectedItems;
@@ -653,6 +658,25 @@ public final class SurvivalGateway implements GatewayPort {
                     || !world.holds(run.actor, run.id)
                     || world.tick() - run.lastTick > limits.maxActionTicks())
                 releaseRun(run.id);
+            else if (run.moving != null) accountNativeTravel(run.moving);
+        }
+    }
+
+    // A path continues on the game thread while the dispatcher awaits a save.
+    // Drain the same native samples as move(), without advancing the action,
+    // starting a route, publishing effects or refreshing any clock.
+    private void accountNativeTravel(Active action) {
+        Run run = action.run;
+        long blocks = world.takeObservedTravel(run.actor, run.id);
+        if (blocks == 0) return;
+        try {
+            if (blocks != 1 || action.travel >= limits.maxTravelBlocks()) throw new Budgets.Exhausted();
+            action.usage.debit(Kind.TRAVEL_BLOCKS, blocks);
+            action.travel += blocks;
+            if (!canTravel(action)) world.brakeMovement(run.actor, run.id);
+        } catch (Budgets.Exhausted exhausted) {
+            action.terminalBound = "observed-travel";
+            finish(action, Reason.BUDGET_EXHAUSTED, null, null);
         }
     }
 
@@ -991,9 +1015,12 @@ public final class SurvivalGateway implements GatewayPort {
         return null;
     }
 
-    private boolean outOfReach(Active action, Cell target) {
-        return (action.travel == limits.maxTravelBlocks() || !action.usage.canDebit(Kind.TRAVEL_BLOCKS, 1))
-                && action.selectedDrop == null && world.requiresAnotherBlock(action.run.actor, target);
+    private boolean canTravel(Active action) {
+        return action.travel < limits.maxTravelBlocks() && action.usage.canDebit(Kind.TRAVEL_BLOCKS, 1);
+    }
+
+    private boolean outsideCell(Active action, Cell target) {
+        return action.selectedDrop == null && world.requiresAnotherBlock(action.run.actor, target);
     }
 
     private void move(Active action, Cell target) {
@@ -1013,26 +1040,28 @@ public final class SurvivalGateway implements GatewayPort {
                 if(denied!=null) {finish(action,denied,null,null);return;}
             }
         }
-        if (outOfReach(action, target)) {
+        int navigation = canTravel(action) ? limits.navigationCallsPerPoll() : 0;
+        if (navigation == 0 && outsideCell(action, target)) {
             action.terminalBound = "travel-exhausted-outside-reach";
             finish(action, Reason.BUDGET_EXHAUSTED, null, null); return;
         }
         action.movementStarted = true;
+        action.run.moving = action;
         Movement movement = additional!=null
-                ? world.moveRecipeInputs(action.run.actor,target,additional,limits.navigationCallsPerPoll())
+                ? world.moveRecipeInputs(action.run.actor,target,additional,navigation)
                 : action.selectedDrop!=null
-                ? world.approachResourceDrop(action.run.actor,action.selectedDrop,action.selectedDropQuantity,limits.navigationCallsPerPoll(),action.run.item)
+                ? world.approachResourceDrop(action.run.actor,action.selectedDrop,action.selectedDropQuantity,navigation,action.run.item)
                 : action.operation==Operation.APPROACH_OAK_LOG
-                ? world.approachResource(action.run.actor,target,limits.navigationCallsPerPoll(),action.run.item)
+                ? world.approachResource(action.run.actor,target,navigation,action.run.item)
                 : action.operation == Operation.MOVE_TO_SOURCE
-                ? world.moveToSource(action.run.actor,target,limits.navigationCallsPerPoll())
+                ? world.moveToSource(action.run.actor,target,navigation)
                 : CraftingTablePlacement.is(action.run.request.request().capability())
-                ? world.movePlacement(action.run.actor,target,action.run.placement.target(),limits.navigationCallsPerPoll())
+                ? world.movePlacement(action.run.actor,target,action.run.placement.target(),navigation)
                 : RecipeProduction.is(action.run.request.request().capability())
                         || LogAcquisition.is(action.run.request.request().capability())
-                ? world.moveRecipe(action.run.actor,target,limits.navigationCallsPerPoll())
-                : world.move(action.run.actor, target, limits.navigationCallsPerPoll());
-        if (movement.chargedWork() > limits.navigationCallsPerPoll()
+                ? world.moveRecipe(action.run.actor,target,navigation)
+                : world.move(action.run.actor, target, navigation);
+        if (movement.chargedWork() > navigation
                 || movement.travelBlocks() > 1
                 || movement.travelBlocks() > limits.maxTravelBlocks() - action.travel
                 || !action.usage.canDebit(Kind.TRAVEL_BLOCKS, movement.travelBlocks())) {
@@ -1042,12 +1071,16 @@ public final class SurvivalGateway implements GatewayPort {
         action.usage.debit(Kind.INSTRUCTIONS, movement.chargedWork());
         action.usage.debit(Kind.TRAVEL_BLOCKS, movement.travelBlocks());
         action.travel += movement.travelBlocks();
-        if (movement.impossible()) finish(action, Reason.TARGET_UNAVAILABLE, null, null);
-        else if (movement.reached()) finish(action, null, new BoolValue(true), null);
-        else if (outOfReach(action, target)) {
-            // Stop the live path before another server tick could cross an unpaid block.
-            action.terminalBound = "travel-exhausted-outside-reach";
+        if (movement.impossible() && navigation == 0) {
+            action.terminalBound = "travel-exhausted-no-arrival";
             finish(action, Reason.BUDGET_EXHAUSTED, null, null);
+        } else if (movement.impossible()) finish(action, Reason.TARGET_UNAVAILABLE, null, null);
+        else if (movement.reached()) finish(action, null, new BoolValue(true), null);
+        else if (navigation != 0 && !canTravel(action)) {
+            if (outsideCell(action, target)) {
+                action.terminalBound = "travel-exhausted-outside-reach";
+                finish(action, Reason.BUDGET_EXHAUSTED, null, null);
+            } else world.brakeMovement(action.run.actor, action.run.id);
         }
     }
 
@@ -1582,6 +1615,7 @@ public final class SurvivalGateway implements GatewayPort {
                 || action.operation == Operation.APPROACH_OAK_LOG
                 || action.operation == Operation.MOVE_TO_DESTINATION || action.operation==Operation.MOVE_TO_INPUT || action.operation==Operation.MOVE_TO_TABLE || action.operation==Operation.MOVE_TO_PLACEMENT)
                 && action.movementStarted && action.run != null) {
+            if (action.run.moving == action) action.run.moving = null;
             stopMovement(action.run);
             if (Boolean.getBoolean("cognitivecraft.gametest.trace")
                     || Boolean.getBoolean("cognitivecraft.navigation.trace"))

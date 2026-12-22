@@ -318,6 +318,15 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         routes.remove(actor.entityId());
         recipeSettled.remove(actor.entityId());
     }
+    @Override public void brakeMovement(ActorRef actor, UUID runId) {
+        Villager v = villager(actor);
+        if (v != null) GatewayControl.stopInputs(v, runId);
+    }
+    @Override public long takeObservedTravel(ActorRef actor, UUID runId) {
+        if (!holds(actor, runId)) return 0;
+        MovementTravel measured = movementTravel.get(actor.entityId());
+        return measured == null ? 0 : measured.charge();
+    }
     @Override public void stopMovement(ActorRef actor, UUID runId) {
         Villager v = villager(actor);
         if (v == null || !GatewayControl.holds(v, runId)) return;
@@ -579,6 +588,9 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
             }
             return terminal(v, routes.get(v.getUUID()), "physical-reach-and-los", 0, travel);
         }
+        // No path continuation or endpoint refinement may cross another cell
+        // after the last paid block. Confirm physical arrival above as usual.
+        if (maxNavigationCalls < 1) return terminal(v, route, "navigation-work-exhausted", 0, travel);
         if(route!=null)route.settledSince=-1;
         if (!loaded(targetPos) || !level.mayInteract(v, targetPos)
                 || additional!=null && (!loaded(additional) || !level.mayInteract(v,additional)))
@@ -610,7 +622,6 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
             return route.policy.hasRemaining() ? new Movement(false, false, 0, travel)
                     : terminal(v, route, "approaches-exhausted", 0, travel);
         }
-        if (maxNavigationCalls < 1) return terminal(v, route, "navigation-work-exhausted", 0, travel);
         NavigationRoute.Approach approach;
         while ((approach = route.policy.select(new NavigationRoute.Position(
                 v.getX(), v.getY(), v.getZ()))) != null) {
