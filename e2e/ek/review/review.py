@@ -183,6 +183,16 @@ def git(*args):
     return subprocess.check_output(["git", "--no-optional-locks", *args], cwd=REPO, text=True).strip()
 
 
+def reviewer_commit(source):
+    """Require an earlier review-only commit before preparing the game or selecting cases."""
+    review = git("log", "-1", "--format=%H", source, "--", "e2e/ek/review")
+    need(review and review != source and all(p.startswith("e2e/ek/review/") for p in
+         git("diff", "--name-only", review+"^", review).splitlines()), "missing separate reviewer commit")
+    git("merge-base", "--is-ancestor", PREDECESSOR, review)
+    git("merge-base", "--is-ancestor", review, source)
+    return review
+
+
 def software(root):
     master = root.parents[1] / "freeze.json"
     lock = read(master)
@@ -193,11 +203,7 @@ def software(root):
          and lock["predecessor"] == PREDECESSOR and lock["predecessorTree"] == TREE
          and git("rev-parse", PREDECESSOR + "^{tree}") == TREE and not meta["dirty"]
          and not git("status", "--porcelain", "--untracked-files=no"), "unfrozen source or wrong base")
-    review = git("log", "-1", "--format=%H", "--", "e2e/ek/review")
-    need(review and review != source and all(p.startswith("e2e/ek/review/") for p in
-         git("diff", "--name-only", review+"^", review).splitlines()), "missing separate reviewer commit")
-    git("merge-base", "--is-ancestor", PREDECESSOR, review)
-    git("merge-base", "--is-ancestor", review, source)
+    review = reviewer_commit(source)
     need(meta["topology"] == "compose" and meta["minecraft"] == "26.3" and meta["loader"] == "0.19.5"
          and meta["releaseSha256"] == lock["runs"]["candidate"]["sha256"] and len(lock["images"]) >= 3,
          "unsupported installation")
@@ -345,11 +351,14 @@ def verify(root, audit=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["draw", "verify", "audit"])
+    parser.add_argument("operation", choices=["draw", "verify", "audit", "preflight"])
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
     folder = args.root.resolve(strict=True)
-    if args.operation == "draw":
+    if args.operation == "preflight":
+        need(folder == REPO, "review preflight requires the checkout root")
+        print(reviewer_commit(git("rev-parse", "HEAD")))
+    elif args.operation == "draw":
         draw(folder)
     else:
         sys.exit(verify(folder, audit=args.operation == "audit"))

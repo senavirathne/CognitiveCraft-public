@@ -39,6 +39,22 @@ class Selection(unittest.TestCase):
         self.assertEqual((a, None), r.choose(options, synthetic, bytes(32)))
         self.assertTrue({r.ask_id(a), r.ask_id(a["reuse"])}.isdisjoint({r.ask_id(b), r.ask_id(b["reuse"])}))
 
+    def test_review_history_preflight_rejects_a_mixed_commit_before_selection(self):
+        review = "e2e/ek/review/review.py"
+        with patch.object(r.secrets, "token_bytes") as entropy:
+            for paths in (review + "\n.github/workflows/ci.yml", "e2e/ek/lineage.py\n" + review):
+                with patch.object(r, "git", side_effect=["plan", paths]):
+                    with self.assertRaisesRegex(o.Violation, "separate reviewer commit"):
+                        r.reviewer_commit("candidate")
+            with patch.object(r, "git", return_value="candidate"):
+                with self.assertRaises(o.Violation):
+                    r.reviewer_commit("candidate")
+            with patch.object(r, "git", side_effect=["plan", review, "", ""]) as git:
+                self.assertEqual(r.reviewer_commit("candidate"), "plan")
+                git.assert_any_call("merge-base", "--is-ancestor", r.PREDECESSOR, "plan")
+                git.assert_any_call("merge-base", "--is-ancestor", "plan", "candidate")
+            entropy.assert_not_called()
+
     def test_prerequisite_error_cannot_draw(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(r.secrets, "token_bytes") as entropy:
             root = Path(tmp)
