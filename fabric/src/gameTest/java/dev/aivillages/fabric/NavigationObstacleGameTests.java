@@ -14,18 +14,24 @@ import net.minecraft.world.level.block.Blocks;
 public final class NavigationObstacleGameTests {
     @GameTest(maxTicks=630, padding=8)
     public void aBlockedWaypointHasAnOpenSide(GameTestHelper h) {
-        occupiedWaypoint(h, false);
+        occupiedWaypoint(h, Lane.OPEN);
     }
 
     @GameTest(maxTicks=630, padding=8)
     public void aCrowdedSingleLaneStopsEvenWhenPushesKeepMovingTheFeet(GameTestHelper h) {
-        occupiedWaypoint(h, true);
+        occupiedWaypoint(h, Lane.SEALED);
     }
 
-    private static void occupiedWaypoint(GameTestHelper h, boolean narrow) {
+    @GameTest(maxTicks=630, padding=8)
+    public void aShorterRemainingAllowancePreventsAnUnfundedDetour(GameTestHelper h) {
+        occupiedWaypoint(h, Lane.LIMITED);
+    }
+
+    private enum Lane { OPEN, SEALED, LIMITED }
+    private static void occupiedWaypoint(GameTestHelper h, Lane lane) {
         for (int x=0; x<8; x++) for (int z=0; z<8; z++) h.setBlock(x,0,z,Blocks.STONE);
         h.setBlock(3,1,3,Blocks.CHEST);
-        if (narrow) for (int x=0; x<8; x++) for (int y=1; y<=3; y++) {
+        if (lane==Lane.SEALED) for (int x=0; x<8; x++) for (int y=1; y<=3; y++) {
             h.setBlock(x,y,2,Blocks.STONE);
             h.setBlock(x,y,4,Blocks.STONE);
         }
@@ -51,7 +57,9 @@ public final class NavigationObstacleGameTests {
                 if (route==null) {
                     deadline=level.getGameTime()+600;
                     route=new MinecraftNavigationAdapter(level,carrier,(key,tick) ->
-                            new MinecraftNavigationAdapter.Control(identity,true,MobilityPolicy.Limits.maximum(),deadline))
+                            new MinecraftNavigationAdapter.Control(identity,true,
+                                    lane==Lane.LIMITED && encountered ? new MobilityPolicy.Limits(600,2.5,1.5,8,10)
+                                            : MobilityPolicy.Limits.maximum(),deadline))
                             .comeCaptured(identity,endpoint);
                 }
                 var step=route.step(move -> {
@@ -69,7 +77,14 @@ public final class NavigationObstacleGameTests {
                 if (!step.terminal()) return;
                 h.assertTrue(encountered, "must meet the other villager before arriving");
                 h.assertTrue(step.elapsedTicks()<600 && carrier.getNavigation().isDone(), "finite route must stop: "+step);
-                if (narrow) {
+                if (lane==Lane.LIMITED) {
+                    h.assertTrue(!turned && starts==1 && step.repathProposals()==2
+                            && step.blocker()==MobilityObservation.Blocker.TRAVEL_LIMIT,
+                            "a detour cannot spend travel needed for arrival: "+step);
+                    h.succeed();
+                    return;
+                }
+                if (lane==Lane.SEALED) {
                     h.assertTrue(!turned && step.blocker()==MobilityObservation.Blocker.NO_PROGRESS
                             && step.elapsedTicks()<200, "pushes in a sealed lane must fail promptly: "+step);
                     h.succeed();
