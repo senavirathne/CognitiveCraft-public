@@ -1,7 +1,12 @@
 package dev.aivillages.core.kernel;
 
 import dev.aivillages.core.kernel.production.*;
-import dev.aivillages.core.kernel.runtime.activity.ActivityRecipeEvidence;
+import dev.aivillages.core.kernel.runtime.activity.*;
+import dev.aivillages.core.kernel.production.planning.PlanningModel;
+import java.nio.file.Path;
+import java.time.*;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.io.TempDir;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 
@@ -85,5 +90,61 @@ class InstalledCraftTest {
         rows.set(5,last);
         Collections.swap(rows,0,1);
         assertFalse(ResourceDelivery.completed(bound,run,List.of(),rows));
+    }
+
+    @Test void planCheckpointRestoresTheExactCommitmentAndOriginalBudget(@TempDir Path world) throws Exception {
+        var clock=Clock.fixed(Instant.ofEpochMilli(100),ZoneOffset.UTC);
+        var limits=OakPlankProduction.executionLimits(clock.millis()).total();
+        var bound=bound();
+        try(var journal=JobJournal.open(world,owner.scope().worldId())) {
+            var store=new JobLifecycleStore(journal.snapshot(),(before,after)->{
+                try {return CompletableFuture.completedFuture(journal.replace(before,after));}
+                catch(java.io.IOException failure){return CompletableFuture.failedFuture(failure);}
+            },JobLifecycleStore.privateJobs((actor,caller)->worker.equals(actor) && caller.equals(owner)),
+                    cancellation->fail("Unexpected cancellation"),PlanningGoals.catalog(),new RequestEnvironment() {
+                        public boolean enrolled(ActorRef actor,TrustedContext caller){return worker.equals(actor) && caller.equals(owner);}
+                        public boolean loaded(Cuboid bounds,ObservationRef witness){return true;}
+                        public boolean available(ContainerRef address,ObservationRef witness){return true;}
+                    },clock,Jobs.Settings.defaults(),false);
+            var admitted=store.createProductionActivity(root,bound.request(),owner,bound.observation(),limits,
+                    ActivityPayload.MAX_STEPS,null,null,null,true,false,null);
+            assertTrue(admitted.accepted(),admitted.toString());
+            store.tick();
+            var job=store.query(root,owner);
+            var pin=new PlanningModel.MethodPin(InstalledCraft.CHOICE,"2".repeat(64),choice().semanticFingerprint(),true);
+            var decision=new ProductionActivityPlanner().installed(job,choice(),pin,
+                    new PlanningModel.Cost(10,3,100),store.remainingAllowance(root,owner));
+            var control=job.activity().production();
+            var next=control.prepared(control.memory(),decision.plan(),decision.proposal().id(),decision.coveredActions());
+            assertEquals(Outcomes.Reason.UNSUPPORTED_PRIMITIVE,store.prepareActivity(decision.proposal(),owner,next).reason());
+            store.activityAdapter(new ActivityRuntime.SemanticAdapter() {
+                public ActivityRuntime.Validation validate(ActivityPayload.Choice c,ActivityPayload.Quantities q,CapabilityRequest r) {
+                    throw new AssertionError("Wrong admission path");
+                }
+                public ActivityRuntime.Validation validate(Jobs.Job original,ValidatedRequest invocation,
+                        ActivityPayload.Choice c,ActivityPayload.Quantities q) {
+                    assertEquals(job,original);
+                    assertEquals(bound,invocation);
+                    assertEquals(choice(),c.recipe());
+                    return ActivityRuntime.Validation.VALID;
+                }
+                public Jobs.StoppedObservation observeStopped(Jobs.StoppedContext original,ActivityPayload.Choice c) {
+                    throw new AssertionError("Unstarted activity");
+                }
+            });
+            var change=store.prepareActivity(decision.proposal(),owner,next);
+            assertTrue(change.accepted(),change.toString());
+            store.tick();
+        }
+        try(var journal=JobJournal.open(world,owner.scope().worldId())) {
+            assertFalse(journal.readOnly());
+            var job=journal.snapshot().jobs().getFirst();
+            assertEquals(root,job.id());
+            assertEquals(bound,job.request());
+            assertEquals(limits,job.allowance());
+            assertEquals(2,job.activity().production().plan().actions().size());
+            assertEquals(0,job.fulfilled());
+            assertEquals(choice(),job.activity().current().choice().recipe());
+        }
     }
 }

@@ -2489,6 +2489,7 @@ public final class KernelSession implements AutoCloseable {
         var axes=repository.page(WoodenAxeProduction.ID,"",8);
         var tables=repository.page(CraftingTableProduction.ID,"",8);
         var placement=repository.page(CraftingTablePlacement.ID,"",8);
+        var craft=repository.page(InstalledCraft.ID,"",8);
         return "catalog=" + catalogPage(page, known)
                 + " birchCatalog=" + catalogPage(birch, known)
                 + " birchPlankCatalog=" + catalogPage(birchPlanks, known)
@@ -2498,6 +2499,7 @@ public final class KernelSession implements AutoCloseable {
                 + " axeCatalog=" + catalogPage(axes, known)
                 + " tableItemCatalog=" + catalogPage(tables, known)
                 + " placementCatalog=" + catalogPage(placement, known)
+                + " craftCatalog=" + (craft.complete() ? catalogPage(craft,known) : "incomplete")
                 + " revision=" + page.revision();
     }
 
