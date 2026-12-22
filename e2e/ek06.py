@@ -305,6 +305,7 @@ def craft(h):
         donate(h, TRAIN_SOURCE, {"minecraft:gold_block":1})
         installed = h.snapshot()["installedRecipes"]
         learned = deliver(h, LESSON, False, lesson=True)
+        atomic(directory/"live-result.json", learned)
         admitted, report = finish_world(h, "lesson")
         stop_service(h)
         require(len(monitor.chats) == report["requests"], "Service and observed requests differ")
