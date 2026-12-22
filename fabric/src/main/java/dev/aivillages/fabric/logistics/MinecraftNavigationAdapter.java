@@ -9,6 +9,8 @@ import dev.aivillages.fabric.storage.MinecraftStorageAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.*;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.item.*;
 import net.minecraft.world.phys.*;
 import net.minecraft.world.level.pathfinder.Path;
@@ -89,9 +91,35 @@ public final class MinecraftNavigationAdapter {
     private boolean nativeIdentity(Actor key){return actor.isAlive() && actor.level()==level && actor.getUUID().equals(key.entity()) && level.dimension().identifier().toString().equals(key.dimension());}
     public final class Route {
         private final Session session;private final java.util.function.BooleanSupplier storageCurrent;private Blocker targetChanged=Blocker.STALE_STORAGE;private Path ownedPath;private long lastStep=-1;private int checkedChunks,pathNodes;private double pathLength;private String diagnostic="";
+        // Every push still costs travel. A path reset or repeated small pushes do not clear a jam.
+        private Point anchor;
+        private long anchorTick, nextContactCheck;
+        private boolean sidestepped;
         private Route(Goal goal,StorageAccessPolicy.Scope scope,StorageBindingRules.Binding binding,java.util.function.BooleanSupplier storageCurrent){session=new Session(goal,feet());this.storageCurrent=storageCurrent;}
         public Goal goal(){return session.goal();}public MobilityObservation observation(){return session.observation();}
         public String diagnostic(){return diagnostic;}public int checkedChunks(){return checkedChunks;}public int pathNodes(){return pathNodes;}public double pathLength(){return pathLength;}
+        private BlockPos sideStep(Point from, long now) {
+            if (anchor==null || from.distance(anchor)>=.25) {
+                anchor=from;
+                anchorTick=now;
+            }
+            if (sidestepped || now-anchorTick<20 || now<nextContactCheck || !actor.onGround()) return null;
+            nextContactCheck=now+MobilityPolicy.MIN_REPATH_TICKS;
+            var contacts=new ArrayList<LivingEntity>(1);
+            level.getEntities(EntityTypeTest.forClass(LivingEntity.class),actor.getBoundingBox().inflate(.25),
+                    e -> e!=actor && e.isAlive() && e.isPushable(),contacts,1);
+            if (contacts.isEmpty()) return null;
+            // At most one intermediate waypoint, on the preferred side of the original heading.
+            double dx=goal().endpoint().x()-from.x(), dz=goal().endpoint().z()-from.z();
+            boolean eastWest=Math.abs(dx)>=Math.abs(dz);
+            int side=(eastWest?dz:dx)<0?-1:1;
+            for (int offset : new int[]{side,-side}) {
+                BlockPos b=actor.blockPosition().offset(eastWest?0:offset,0,eastWest?offset:0);
+                Point candidate=point(b.getX()+.5,b.getY(),b.getZ()+.5);
+                if (safe(candidate) && !contacts.getFirst().getBoundingBox().intersects(new AABB(b))) return b;
+            }
+            return null;
+        }
         /** Must be called by the exclusive native movement owner every tick. Repeated same-tick calls are inert. */
         public MobilityObservation step(){return step(java.util.function.BooleanSupplier::getAsBoolean);}
         public MobilityObservation step(java.util.function.Predicate<java.util.function.BooleanSupplier> execute){thread();long now=level.getGameTime();if(session.observation().terminal())return session.observation();if(now==lastStep)return session.observation();if(lastStep>=0 && now-lastStep>1)return stop(Blocker.CLOCK_INVALID);lastStep=now;
@@ -100,25 +128,37 @@ public final class MinecraftNavigationAdapter {
                 if(!c.identity.equals(identity))return stop(Blocker.IDENTITY_CHANGED);
                 if(!actor.getNavigation().isDone() && (ownedPath==null || actor.getNavigation().getPath()!=ownedPath))return stop(Blocker.NAVIGATION_CHANGED);
                 if(storageCurrent!=null && !storageCurrent.getAsBoolean())return stop(targetChanged);
-                boolean loaded=loaded(feet()) && loaded(goal().endpoint());
-                var result=session.advance(new Facts(now,c.identity,feet(),c.authorized,loaded,loaded && clear(feet()) && safe(goal().endpoint()),c.remaining,c.deadline),actor.getNavigation().isDone());
+                Point from=feet();
+                boolean loaded=loaded(from) && loaded(goal().endpoint());
+                boolean clear=loaded && clear(from) && safe(goal().endpoint());
+                BlockPos side=c.authorized && clear ? sideStep(from,now) : null;
+                var result=session.advance(new Facts(now,c.identity,from,c.authorized,loaded,clear,c.remaining,c.deadline),
+                        actor.getNavigation().isDone() || side!=null);
                 if(result.terminal())return stopOwned();
+                if(now-anchorTick>=100)return stop(Blocker.NO_PROGRESS);
                 if(result.status()!=Status.PROPOSE_ROUTE)return result;
                 double distance = result.feet().distance(goal().endpoint());
                 if (beyondReach(distance, session.remainingTravel(), goal().limits().arrivalRadius()))
                     return stop(Blocker.TRAVEL_LIMIT);
                 int search=(int)Math.ceil(Math.min(session.remainingTravel(),Math.max(16,distance*2+8)));
                 boolean completeSearch=regionLoaded(search+8);
-                Path path=actor.getNavigation().createPath(BlockPos.containing(goal().endpoint().x(),goal().endpoint().y(),goal().endpoint().z()),0,search);
+                Point end=goal().endpoint();
+                BlockPos target=side!=null ? side : BlockPos.containing(end.x(),end.y(),end.z());
+                Path path=actor.getNavigation().createPath(target,0,search);
                 // Vanilla ground navigation returns no path while airborne; retry after landing, within the same allowance.
                 if(path==null && pathDeferred(actor.onGround(),actor.isInLiquid(),actor.isPassenger())){diagnostic="native_path=deferred,on_ground=false";return result;}
                 if(path==null || !path.canReach() || path.getNodeCount()<1){diagnostic="native_path="+(path==null?"null":path.toString())+",on_ground="+actor.onGround()+",entity_ticks="+actor.tickCount;return stop(completeSearch?Blocker.UNREACHABLE:Blocker.UNLOADED);}
                 pathNodes=path.getNodeCount();if(pathNodes>256)return stop(Blocker.TRAVEL_LIMIT);pathLength=0;Point previous=feet();
                 for(int i=0;i<pathNodes;i++){BlockPos p=path.getNodePos(i);Point node=point(p.getX()+.5,p.getY(),p.getZ()+.5);if(!loaded(node))return stop(Blocker.UNLOADED);if(!safe(node))return stop(Blocker.COLLISION);pathLength+=previous.distance(node);previous=node;}
                 if(pathLength>session.remainingTravel())return stop(Blocker.TRAVEL_LIMIT);
+                if(side!=null && beyondReach(previous.distance(end),session.remainingTravel()-pathLength,
+                        Math.min(c.remaining.arrivalRadius(),goal().limits().arrivalRadius())))return stop(Blocker.TRAVEL_LIMIT);
                 // Revalidate authority, current feet and endpoint immediately at the native call boundary.
                 Control fresh=authority.observe(identity,now);if(fresh==null || !fresh.authorized || !fresh.identity.equals(identity) || !fresh.equals(c) || !nativeIdentity(identity) || !feet().equals(result.feet()) || !safe(goal().endpoint()) || storageCurrent!=null && !storageCurrent.getAsBoolean())return stop(Blocker.UNAUTHORIZED);
-                if(!execute.test(()->actor.getNavigation().moveTo(path,.3)))return stop(Blocker.UNREACHABLE);ownedPath=path;return result;
+                if(!execute.test(()->actor.getNavigation().moveTo(path,.3)))return stop(Blocker.UNREACHABLE);
+                ownedPath=path;
+                if(side!=null)sidestepped=true;
+                return result;
             }catch(RuntimeException unavailable){diagnostic=unavailable.toString();return stop(Blocker.UNREACHABLE);}
         }
         public MobilityObservation cancel(){thread();return stop(Blocker.CANCELLED);}
