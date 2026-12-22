@@ -161,6 +161,7 @@ CARRY_READBACK = {
     "fabric/src/main/java/dev/aivillages/fabric/SettlementReadbacks.java": "3344435ee13f62f617762052e84807407f377d11",
 }
 CARRY_PATHS = {
+    "e2e/parallel_i00/endurance.py", "e2e/parallel_i00/test_endurance_setup.py",
     *classes("fabric", "test", "SettlementReadbacksTest"),
     "e2e/parallel_c/ownership.py", "e2e/parallel_c/test_ownership.py",
     *CARRY_PUBLIC, "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/address.py",

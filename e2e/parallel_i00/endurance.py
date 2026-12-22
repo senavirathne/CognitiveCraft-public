@@ -217,6 +217,44 @@ class EnduranceHarness(JobHarness):
         require(self.entities["PlayerA"] == work["uuid"], "Unresolved reference reused a prelude actor")
         return work
 
+    def pin_separated(self, frame):
+        actors = {a["uuid"]: a for a in frame["actors"]}
+        worker = actors.get(self.entities["PlayerA"])
+        if not worker or worker["pos"][0] >= 82:
+            return False
+        for entity, z in zip(self.prelude_workers, (64, 68), strict=True):
+            actor = actors.get(entity)
+            if not actor or not actor["alive"] or actor["noAI"] or actor["baby"] or actor["controlled"]:
+                return False
+            x, y, depth = actor["pos"]
+            if not (83 <= x < 84 and 208 <= y < 209 and z <= depth < z + 1):
+                return False
+            if any("minecraft:glass" not in frame["blocks"].get(key((x, 208, depth)), "")
+                   for x in range(82, 85) for depth in range(z-1, z+2) if x != 83 or depth != z):
+                return False
+        return True
+
+    def prepare_unrelated(self):
+        from .walkthrough import idle_enclosure
+
+        # The pin uses a third worker. Keep both ordinary idle villagers off the
+        # two-log path before the original interruption request. The second
+        # player still uses their own villager in the subsequent shared work.
+        worker = self.entities["PlayerA"]
+        require(not self.actions_active and self.family == "pinned-original"
+                and self.prelude_workers[1] == self.entities["PlayerB"]
+                and len({worker, *self.prelude_workers}) == 3, "Invalid idle actors for the original pin")
+        idle = {a["uuid"] for a in self.snapshot()["actors"] if a["alive"] and not a["controlled"]
+                and not a["noAI"] and not a["baby"]}
+        require(set(self.prelude_workers) <= idle, "Inactive native admission workers required")
+        self.console([cmd for entity, z in zip(self.prelude_workers, (64, 68), strict=True)
+                      for cmd in idle_enclosure(entity, 83, z)])
+        frame = self.wait(lambda: state if self.pin_separated(state := self.snapshot()) else None,
+                          "Idle workers outside the original interruption route", 10)
+        self.event("i00-endurance-pin-setup", {"worker": worker, "idle": self.prelude_workers,
+                   "gameTick": frame["gameTick"]})
+        super().prepare_unrelated()
+
     def prepare_continuous_world(self):
         from campaigns.crafting.oracle import candidates
         atomic(self.root / "oracle-candidates.json", candidates(SDK / "minecraft-client.jar"))
@@ -228,6 +266,7 @@ class EnduranceHarness(JobHarness):
         folder.mkdir()
         self.family = "I00-pinned-original"
         # A genuine retained original is deliberately outside the 1,000 count.
+        self.prelude_workers = self.entities["PlayerA"], self.entities["PlayerB"]
         pinned_worker = self.enroll_pinned_worker()
         original = interruption(self, False, folder)
         self.companion_region()
