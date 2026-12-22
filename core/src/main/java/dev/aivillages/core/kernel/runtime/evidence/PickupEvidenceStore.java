@@ -26,6 +26,8 @@ public final class PickupEvidenceStore {
     public static final class Prepared {
         private final PickupEvidenceStore owner;private final UUID process;private final Intent intent;
         private final HarvestEvidenceStore.Acknowledged harvest;
+        // One process-local result per preparation. Only the game-thread owner can validate or expose it.
+        private Acknowledged resultLink;
         private Prepared(PickupEvidenceStore owner,Intent intent,HarvestEvidenceStore.Acknowledged harvest){this.owner=owner;process=owner.process;this.intent=intent;this.harvest=harvest;}
         public Intent intent(){return intent;}
     }
@@ -55,7 +57,7 @@ public final class PickupEvidenceStore {
     private final HarvestEvidenceStore harvest;private final Storage storage;private final NativePort port;private final Clock clock;private final long timeoutMillis;
     private final ConcurrentLinkedQueue<Written> completed=new ConcurrentLinkedQueue<>();
     private final Map<Key,Prepared> created=new HashMap<>();private final Set<Key> started=new HashSet<>();
-    private final Map<Key,Acknowledged> acknowledged=new HashMap<>();private final ArrayDeque<Long> acknowledgementNanos=new ArrayDeque<>();
+    private final ArrayDeque<Long> acknowledgementNanos=new ArrayDeque<>();
     private Snapshot state,pending;private long deadline;private boolean fenced;
     private DepositEvidenceStore successor;
     public void attachDeposit(DepositEvidenceStore successor){thread();if(this.successor!=null)throw new IllegalStateException("Pickup successor already attached");this.successor=Objects.requireNonNull(successor);}
@@ -151,8 +153,11 @@ public final class PickupEvidenceStore {
     public Acknowledged acknowledged(Key key) {
         thread();Objects.requireNonNull(key);if(fenced||pending!=null)return null;Entry entry=find(state,key);
         if(entry==null||entry.verification()!=null||entry.result()==null
-                ||entry.result().live()!=Live.COMPLETE||entry.result().receipt()==null||!created.containsKey(key)||!ancestry(entry))return null;
-        return acknowledged.computeIfAbsent(key,ignored->new Acknowledged(this,entry));
+                ||entry.result().live()!=Live.COMPLETE||entry.result().receipt()==null)return null;
+        var prepared=created.get(key);
+        if(prepared==null || !ancestry(entry))return null;
+        if(prepared.resultLink==null)prepared.resultLink=new Acknowledged(this,entry);
+        return prepared.resultLink.entry==entry ? prepared.resultLink : null;
     }
     public boolean owns(Acknowledged proof) {
         thread();return proof!=null&&proof.owner==this&&proof.process.equals(process)&&!fenced&&pending==null
