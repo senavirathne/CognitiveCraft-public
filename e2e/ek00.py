@@ -280,7 +280,7 @@ def no_research(h):
             "Known work changed persisted generation counts or dispatched inference")
 
 
-def restart(h, source, lane, enable, *, prepare_copy=None):
+def restart(h, source, lane, enable, *, prepare_copy=None, owners=(A, B)):
     world = h.root/"server/game/world"
     require(not h.booted and not world.exists(), "Restart requires a clean, stopped installation")
     shutil.copytree(source,world)
@@ -295,7 +295,7 @@ def restart(h, source, lane, enable, *, prepare_copy=None):
         h.wait(lambda: all("minecraft:melon" in h.snapshot()["blocks"].get(f"{x},201,11","")
                            for x in range(12,21)), "Melon supply")
     check_identity(h)
-    for p in (A,B):
+    for p in owners:
         require(h.citizens[p] in h.command(p,"/aivillage kernel citizens","citizens="), "Lost citizen")
     if enable:
         h.console(["op PlayerA"], lifecycle=True)

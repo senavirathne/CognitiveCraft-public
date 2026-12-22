@@ -69,7 +69,8 @@ PROFILES["ek04-boundary"] = ["W04-BOUNDARY"]
 PROFILES["ek05-public"] = ["W05-PUBLIC"]
 PROFILES["ek05-trials"] = ["W05-TRIALS"]
 PROFILES["ek06-base"] = ["W06-PUBLIC"]
-EK_COMPOSE = {"ek06-base", "ek05-trials", "ek05-public", "ek04-boundary", "ek04-wheat", "ek04-base", "ek04-progress", "ek03-public", "ek03-trials", "ek02-address", "ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
+PROFILES["ek06-craft"] = ["W06-CRAFT"]
+EK_COMPOSE = {"ek06-craft", "ek06-base", "ek05-trials", "ek05-public", "ek04-boundary", "ek04-wheat", "ek04-base", "ek04-progress", "ek03-public", "ek03-trials", "ek02-address", "ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -1783,7 +1784,8 @@ def main():
                 "W00-ENROLLMENT": ek00_enrollment, "W00-HARVEST-INGRESS": ek00_harvest_ingress}
     from ek00 import scenario as first_harvest
     registry["W00-LIVE"] = first_harvest
-    from ek06 import public_predecessor
+    from ek06 import public_predecessor, craft
+    registry["W06-CRAFT"] = craft
     registry["W06-PUBLIC"] = public_predecessor
     from ek05 import public as carry_public, trials as carry_trials
     registry["W05-TRIALS"] = lambda h: carry_trials(h, read(h.root.parent/"carry-selection.json")["selected"])

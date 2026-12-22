@@ -11,6 +11,9 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.metadata.pack.PackMetadataSection;
 import net.minecraft.util.InclusiveRange;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.Recipe;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -106,6 +109,45 @@ public final class E2EObserver implements ModInitializer {
         return result;
     }
 
+    /** Resolve independently supplied grids via the native manager, without consulting the worker. */
+    private JsonArray observeGrids(MinecraftServer server, Path path) throws IOException {
+        if (Files.size(path) > 4096) throw new IllegalArgumentException("Grid observation too large");
+        var grids = JsonParser.parseString(Files.readString(path)).getAsJsonArray();
+        if (grids.isEmpty() || grids.size() > 8) throw new IllegalArgumentException("Grid count");
+        var matches = new JsonArray();
+        for (var row : grids) {
+            var grid = row.getAsJsonArray();
+            int width = switch (grid.size()) {
+                case 4 -> 2;
+                case 9 -> 3;
+                default -> throw new IllegalArgumentException("Not a legal grid");
+            };
+            var values = new ArrayList<ItemStack>();
+            for (var cell : grid) {
+                String item = cell.getAsString();
+                values.add(item.isEmpty() ? ItemStack.EMPTY
+                        : new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(item))));
+            }
+            var input = CraftingInput.of(width, width, values);
+            var holder = server.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, server.overworld()).orElseThrow();
+            var recipe = holder.value();
+            if (!recipe.matches(input, server.overworld())) throw new IllegalStateException("Native match changed");
+            var result = recipe.assemble(input);
+            var observed = new JsonObject();
+            observed.add("grid", grid);
+            observed.addProperty("key", holder.id().identifier().toString());
+            observed.addProperty("output", BuiltInRegistries.ITEM.getKey(result.getItem()).toString());
+            observed.addProperty("count", result.getCount());
+            observed.addProperty("stack", result.getMaxStackSize());
+            var remains = new JsonArray();
+            for (var stack : recipe.getRemainingItems(input))
+                if (!stack.isEmpty()) remains.add(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+            observed.add("remainders", remains);
+            matches.add(observed);
+        }
+        return matches;
+    }
+
     /** Read the live registry through the game's codec. No pack installation or reload here. */
     private JsonObject installedRecipes(MinecraftServer server) {
         try {
@@ -118,6 +160,8 @@ public final class E2EObserver implements ModInitializer {
             var data = new JsonObject();
             data.add("pack", PackMetadataSection.SERVER_TYPE.codec().encodeStart(JsonOps.INSTANCE, metadata).getOrThrow());
             data.add("selected", JSON.toJsonTree(server.getPackRepository().getSelectedIds()));
+            var grids = root.resolve("ek-observe-grids.json");
+            if (Files.isRegularFile(grids)) data.add("grids", observeGrids(server, grids));
             var ops = RegistryOps.create(JsonOps.INSTANCE, server.overworld().registryAccess());
             for (var id : ids) {
                 var key = ResourceKey.create(Registries.RECIPE, Identifier.parse(id.getAsString()));

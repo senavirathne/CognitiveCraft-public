@@ -24,7 +24,21 @@ def project(request, response, status):
            "outputSha256": sha(response), "inputBytes": len(request), "outputBytes": len(response)}
     try:
         wire = json.loads(request, object_pairs_hook=unique)
-        if "calls" not in wire["format"]["properties"]:
+        properties = wire["format"]["properties"]
+        if properties.get("capability", {}).get("enum") == ["cognitivecraft:craft_installed"]:
+            shape = properties["body"]["properties"]
+            options = shape["cycle"]["items"]["enum"]
+            check(len(options) == len(set(options)) == 6 and all(re.fullmatch("cognitivecraft:[a-z_]+", name)
+                  for name in options), "Bad craft vocabulary")
+            content = json.loads(response, object_pairs_hook=unique)["message"]["content"]
+            body = json.loads(content, object_pairs_hook=unique)["body"]
+            check(body["preflight"] in shape["preflight"]["enum"] and len(body["cycle"]) == 6
+                  and all(step in options for step in body["cycle"])
+                  and body["result"] == {"param":"amount"}, "Invalid cycle")
+            row.update(choices=options, proposalSha256=sha(content.encode()), preflight=body["preflight"],
+                       cycle=body["cycle"])
+            return row
+        if "calls" not in properties:
             return row
         prompt = json.loads(wire["messages"][-1]["content"], object_pairs_hook=unique)
         choices = prompt["methods"]
