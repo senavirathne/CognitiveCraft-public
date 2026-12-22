@@ -29,6 +29,16 @@ class Selection(unittest.TestCase):
         with self.assertRaises(o.Violation):
             self.toys(set(map(r.ask_id, toys)))
 
+    def test_extra_stores_preserve_all_prior_bindings_and_freshness(self):
+        eligible = ["c", "d", "e", "f", "g", "h"]
+        choices = r.population(["a", "b"], eligible, "base", ("red", "blue"), frozenset())
+        self.assertEqual(len(choices), 2880)
+        self.assertTrue(set(map(o.canonical, self.toys())).issubset(set(map(o.canonical, choices))))
+        excluded = set(map(r.ask_id, self.toys()))
+        for case in r.population(["a", "b"], eligible, "base", ("red", "blue"), excluded):
+            self.assertEqual(len({row[key][1] for row in (case, case["reuse"]) for key in ("left", "right")}), 4)
+            self.assertFalse({r.ask_id(case), r.ask_id(case["reuse"])} & excluded)
+
     def test_uniform_rejection_and_domain_separation(self):
         with patch.object(r.hmac, "digest", side_effect=[b"\xff"*32, bytes(32)]) as mock:
             self.assertEqual(r.pick(["x", "y", "z"], bytes(32), b"synthetic"), "x")

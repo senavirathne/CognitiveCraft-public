@@ -17,7 +17,7 @@ RECIPES = {
     TABLE: (BOARD, 4, 1, "cognitivecraft:produce_crafting_tables", "make-tables"),
 }
 SOURCES = [[2, 201, 12], [12, 201, 12]]
-DESTINATIONS = [[4, 201, 12], [9, 201, 10], [9, 201, 12], [14, 201, 12]]
+DESTINATIONS = [[4, 201, 12], [9, 201, 10], [9, 201, 12], [14, 201, 12], [14, 201, 9], [16, 201, 12]]
 LEAF = [[2, 201, 7], [4, 201, 7], [4, 201, 9], [2, 201, 9]]
 CASES = "cases/W01-BLIND"
 DIGEST = r"[0-9a-f]{64}"

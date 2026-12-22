@@ -20,6 +20,9 @@ TREE = "b22a1bed7399744bdc0d86859bbffc79c9f6ffa7"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
 # Runs 49274878266 and 49315594390 exposed both asks of their drawn cases.
 EXCLUDED = frozenset({
+    # Run 51128157012
+    "8fbcf5a1d0b21de9b219c97ee7da7e445578cffceb0502ac1ee5af6a06ed7ac4",
+    "c3539da1107bb03398357ba0c6bd864597c7c4c74c0529a143923ba31d1e4022",
     # Run 51091937487
     "2aa8808b224b766ccdda6e14d03b8ceda08973d286a0452432d38afa979545aa",
     "d9113566c92730d61aa155e16f742f87d42b878c10ada83f905f3c26ee7c7cd9",
@@ -151,7 +154,7 @@ def population(sources, destinations, intermediate, outcomes, excluded):
     for final in outcomes:
         for names in itertools.permutations([intermediate, final]):
             for start, end in itertools.permutations(sources):
-                for a, b, c, d in itertools.permutations(destinations):
+                for a, b, c, d in itertools.permutations(destinations, 4):
                     ask = pair(start, a, b, names)
                     reuse = pair(end, c, d, names[::-1])
                     if not {ask_id(ask), ask_id(reuse)} & excluded:
