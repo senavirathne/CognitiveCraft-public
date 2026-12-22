@@ -27,6 +27,7 @@ services:
     <<: *runtime
     environment:
       <<: *runtime-environment
+      COGNITIVECRAFT_LOGISTICS_SAVE_SETTLEMENT: ${EK_SAVED_COURIER:-false}
       COGNITIVECRAFT_I00_PRODUCTION: ${EK_ACTIVITY:-false}
       COGNITIVECRAFT_ACTIVITY_RUNTIME: ${EK_ACTIVITY:-false}
       COGNITIVECRAFT_ACTIVITY_VIEW: ${EK_ACTIVITY:-false}
