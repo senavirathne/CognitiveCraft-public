@@ -78,6 +78,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         BlockPos approachTarget;
         BlockPos settledCell;
         long settledSince = -1;
+        long brakedAt = -1;
         boolean endpointRefined;
         Route(BlockPos target, UUID runId, boolean sourceApproach, boolean solidApproach, boolean dropApproach,BlockPos reserved,BlockPos additional,
               List<NavigationRoute.Approach> resourceApproaches) {
@@ -320,7 +321,10 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
     }
     @Override public void brakeMovement(ActorRef actor, UUID runId) {
         Villager v = villager(actor);
-        if (v != null) GatewayControl.stopInputs(v, runId);
+        if (v == null || !GatewayControl.holds(v, runId)) return;
+        Route route = routes.get(actor.entityId());
+        if (route != null && route.runId.equals(runId)) route.brakedAt = tick();
+        GatewayControl.stopInputs(v, runId);
     }
     @Override public long takeObservedTravel(ActorRef actor, UUID runId) {
         if (!holds(actor, runId)) return 0;
@@ -588,9 +592,19 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
             }
             return terminal(v, routes.get(v.getUUID()), "physical-reach-and-los", 0, travel);
         }
-        // No path continuation or endpoint refinement may cross another cell
-        // after the last paid block. Confirm physical arrival above as usual.
-        if (maxNavigationCalls < 1) return terminal(v, route, "navigation-work-exhausted", 0, travel);
+        if (maxNavigationCalls < 1) {
+            // The last crossing can precede the end of a stride. On the braking
+            // tick only, allow inertial movement toward the target in this cell.
+            // No path, refinement or interaction until actual reach is observed.
+            if (route != null && route.brakedAt == tick() && route.target.equals(targetPos)
+                    && GatewayControl.holds(v, route.runId) && v.getNavigation().isDone()) {
+                var motion = v.getDeltaMovement();
+                var coast = v.position().add(motion.x, 0, motion.z);
+                if (BlockPos.containing(coast).equals(now) && coast.distanceToSqr(point) < v.distanceToSqr(point))
+                    return new Movement(false, false, 0, travel);
+            }
+            return terminal(v, route, "navigation-work-exhausted", 0, travel);
+        }
         if(route!=null)route.settledSince=-1;
         if (!loaded(targetPos) || !level.mayInteract(v, targetPos)
                 || additional!=null && (!loaded(additional) || !level.mayInteract(v,additional)))
