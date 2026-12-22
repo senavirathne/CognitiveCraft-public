@@ -127,3 +127,15 @@ class Ownership(unittest.TestCase):
                      "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java"):
             with self.assertRaises(ValueError):
                 lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.CARRY_PATHS)
+
+    def test_craft_preserves_all_lanes_and_original_logistics_boundaries(self):
+        self.assertEqual(profiles(True, "ek05", True, True, True, True, True), [("ek06-base","base")])
+        for lane in ("ek04", "ek03", "ek02", "ek01", "ek00", "candidate"):
+            self.assertEqual(profiles(True, lane, True, True, True, True, True),
+                             profiles(True, lane, True, True, True, True)
+                             + ([("ek06-craft", "craft")] if lane == "candidate" else []))
+        with self.assertRaises(ValueError):
+            profiles(True, "candidate", True, True, True, False, True)
+        for path in ("e2e/ek05.py","e2e/ek_evidence.py",*lineage.CARRY_READBACK):
+            with self.assertRaises(ValueError):
+                lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.CRAFT_PATHS)

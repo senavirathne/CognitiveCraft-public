@@ -27,6 +27,10 @@ EK04 = "9020b24ab326fe117b04190c9c469b7e9bce300d"
 EK04_TREE = "b22a1bed7399744bdc0d86859bbffc79c9f6ffa7"
 CARRY_REF = "refs/heads/work/ek05-carry-stock"
 CARRY_TEST = "c1151e34e9b79e555f94303aec8a66725f9d45f0"
+EK05 = "ab5693e8250c460ce39c64f807906e90228a7b3e"
+EK05_TREE = "13c96f5eaff28b13681f26906023797f5a87432f"
+CRAFT_REF = "refs/heads/work/ek06-installed-recipe"
+CRAFT_TEST = "45782b547ec73ae5c880e61b16e069ecd61697eb"
 CI = ".github/workflows/ci.yml"
 INTEGRATION = "refs/remotes/origin/integration/ek-executable-knowledge"
 HISTORY = {
@@ -171,6 +175,26 @@ CARRY_PATHS = {
 }
 
 
+CRAFT_PUBLIC = {"e2e/ek06.py", "e2e/suite.py"}
+CRAFT_PATHS = {
+    *classes("core", "main", """CapabilityResolver Contracts CraftFixture CropFixtureRunner GatewayPrimitives
+            InstalledCraft JobCodec JobLifecycleStore LeasedGateway RecipeActivityContinuation RecipeProduction
+            RequestCodec RequestValidator ResearchAdmissionController ResourceDelivery SkillCompiler SurvivalGateway
+            production/RecipeChoice production/RecipeChoicePlan production/planning/PlanningModel
+            runtime/activity/ActivityPayload runtime/activity/ActivityRecipeEvidence runtime/activity/ProductionActivityPlanner"""),
+    *classes("core", "test", "InstalledCraftTest"),
+    *classes("fabric", "main", """FabricActivityRecipeEffects FabricConcreteRecipeChoices FabricProductionActivities
+            FabricRecipeTransactions FarmPort InstalledRecipes KernelCommands KernelSession"""),
+    *classes("providers", "main", "LocalGenerationAdapter"),
+    *CRAFT_PUBLIC, "e2e/ek00.py", "e2e/ek01.py", "e2e/ek/owners.py", "e2e/ek/transport.py",
+    "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
+    "e2e/ek/review/PLAN.md", "e2e/ek/review/address.py", "e2e/ek/review/carry.py", "e2e/ek/review/movement.py",
+    "e2e/ek/review/oracle.py", "e2e/ek/review/progress.py", "e2e/ek/review/review.py", "e2e/ek/review/test_review.py",
+    "e2e/ek/review/craft.py", "e2e/ek/review/test_craft.py", "e2e/ek/lineage.py", "e2e/ek/qualify.py",
+    "e2e/test_ek_lineage.py", "e2e/parallel_a/lifecycle_connected.py", CI,
+}
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
@@ -290,6 +314,24 @@ def carry_ancestry(head):
     return paths
 
 
+def craft_ancestry(head):
+    carry_ancestry(EK05)
+    require(git("rev-parse", EK05 + "^") == "553655df5adbf90bb66e0f4ff5d5dbd817de59ac" and
+            all(git("rev-parse", EK05 + suffix) == EK05_TREE for suffix in ("^{tree}", "^^{tree}")),
+            "EK05 differs from its tested tree")
+    previous, paths = EK05, set()
+    for index, row in enumerate(git("rev-list", "--parents", "--reverse", EK05+".."+head).splitlines()):
+        current, *parents = row.split()
+        require(parents == [previous], "Nonlinear EK06 history")
+        delta = inspect_change(git("diff","--raw","--no-renames",previous,current), CRAFT_PATHS)
+        if not index:
+            require(current == CRAFT_TEST and delta == CRAFT_PUBLIC, "Public crafting regression must come first")
+        paths.update(delta)
+        previous = current
+    require(previous == head and paths, "Empty EK06 history")
+    return paths
+
+
 def marker(before, after, parent, stage="EK01"):
     needle = f"# {stage} source: pending\n"
     require(before.count(needle) == 1 and after == before.replace(needle, f"# {stage} source: " + parent + "\n"),
@@ -307,7 +349,7 @@ def event():
     head = git("rev-parse", "HEAD")
     stages = {REF: ("EK01", EK00, ancestry), ADDRESS_REF: ("EK02", PREVIOUS, address_ancestry),
               MOVEMENT_REF: ("EK03", EK02, movement_ancestry), PROGRESS_REF: ("EK04", EK03, progress_ancestry),
-              CARRY_REF: ("EK05", EK04, carry_ancestry)}
+              CARRY_REF: ("EK05", EK04, carry_ancestry), CRAFT_REF: ("EK06", EK05, craft_ancestry)}
     ref = os.environ.get("GITHUB_REF")
     require(ref in stages and os.environ.get("GITHUB_SHA") == head, "Wrong EK qualification event or checkout")
     stage, predecessor, verify = stages[ref]
@@ -317,7 +359,7 @@ def event():
     require(git("diff", "--name-only", parent, head) == CI, "Expected only the launch marker")
     marker(git("show", parent + ":" + CI), git("show", head + ":" + CI), parent, stage)
     verify(head)
-    if ref in (PROGRESS_REF, CARRY_REF):
+    if ref in (PROGRESS_REF, CARRY_REF, CRAFT_REF):
         check_review_history()
     return J06
 
@@ -327,6 +369,6 @@ if __name__ == "__main__":
     parser.add_argument("--preflight", action="store_true", help="inspect local history without accepting an event")
     if parser.parse_args().preflight:
         print("Separate reviewer commit:", check_review_history())
-        print("EK05 staging paths checked:", len(carry_ancestry(git("rev-parse", "HEAD"))))
+        print("EK06 staging paths checked:", len(craft_ancestry(git("rev-parse", "HEAD"))))
     else:
         print(event())

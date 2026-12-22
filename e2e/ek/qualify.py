@@ -31,7 +31,12 @@ def command(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
 
 
-def identify(jar, folder):
+CRAFT_CATALOG = "68716798be3798042f4c20f00c45452d79c8d12bc85b3b90b47621d3184e2a7c"
+CRAFT_ADDITIONS = {"cognitivecraft:"+name for name in (
+        "observe_recipe", "withdraw_ingredients", "move_to_worksite", "craft_batch", "transfer_output")}
+
+
+def identify(jar, folder, craft=False):
     classes = folder/"p0-classes"
     classes.mkdir(parents=True)
     cp = os.pathsep.join([str(jar), str(ROOT/"build/server-sdk/libs/*")])
@@ -39,8 +44,11 @@ def identify(jar, folder):
     rows = json.loads(command(java("java"), "-cp", str(classes)+os.pathsep+cp,
                               "dev.aivillages.core.kernel.Inventory"))
     atomic(folder/"p0-signatures.json", rows)
-    check(sha(canonical(rows)) == CATALOG, "Installed gateway or native signatures changed")
-    return {"catalog":CATALOG, "bytes":jar.stat().st_size, "sha256":digest(jar),
+    inherited = [r for r in rows if r["id"] not in CRAFT_ADDITIONS]
+    check(sha(canonical(inherited)) == CATALOG and len(inherited) == 59, "Inherited signatures changed")
+    expected = CRAFT_CATALOG if craft else CATALOG
+    check(sha(canonical(rows)) == expected, "Installed gateway or native signatures changed")
+    return {"catalog":expected, "bytes":jar.stat().st_size, "sha256":digest(jar),
             "gateway":sum(row["origin"] == "gateway" for row in rows),
             "nativeLogistics":sum(row["origin"] == "native-logistics" for row in rows)}
 
@@ -116,7 +124,26 @@ def carry_predecessor(archive):
     return original
 
 
-def profiles(public, lane, address=False, movement=False, progress=False, carry=False):
+def craft_predecessor(archive):
+    check(digest(archive) == "1413ffd1a3b2ea30816010be5c3f80f104e39548bed36b05e79556c12dbc4d3a",
+          "Unrecognized EK05 release evidence")
+    with ZipFile(archive) as source:
+        data = source.read("libs/"+MOD.name)
+        evidence = json.loads(source.read("release-audit.json"))
+    check(sha(data) == evidence["sha256"] == "83cdea6c6083a4f366057dae10451e58d7a3b77eceb0335fba8a5cde6d75238d"
+          and len(data) == evidence["bytes"], "Wrong installed EK05 binary")
+    original = OUT/"ek05"/MOD.name
+    original.parent.mkdir()
+    original.write_bytes(data)
+    return original
+
+
+def profiles(public, lane, address=False, movement=False, progress=False, carry=False, craft=False):
+    if craft:
+        check(public and address and movement and progress and carry, "Missing inherited profiles")
+        if lane == "ek05":
+            return [("ek06-base", "base")]
+        return profiles(True, lane, True, True, True, True) + ([("ek06-craft", "craft")] if lane == "candidate" else [])
     if carry:
         check(public and address and movement and progress, "Missing inherited profiles")
         if lane == "ek04":
@@ -178,9 +205,11 @@ def main():
     parser.add_argument("--ek03", type=Path, help="Accepted EK02 archive for the cumulative W03 run.")
     parser.add_argument("--ek04", type=Path, help="Accepted EK03 installation.")
     parser.add_argument("--ek05", type=Path, help="Accepted EK04 release for existing stock.")
+    parser.add_argument("--ek06", type=Path, help="Accepted EK05 release for ordinary craft.")
     parser.add_argument("--axe", type=Path, help="Unchanged saved offline I00 acquisition.")
     parser.add_argument("--wheat", type=Path, help="W1-001 historical three-plant controls.")
     args = parser.parse_args()
+    check(not args.ek06 or args.ek05, "EK06 requires all EK05 controls")
     check(not args.ek05 or args.ek04, "EK05 requires all EK04 controls")
     check(not args.ek04 or args.ek03 and args.axe and args.wheat, "EK04 requires both saved worlds and EK03")
     check(not args.ek03 or args.ek02, "EK03 requires the EK01 and EK02 archives")
@@ -189,7 +218,7 @@ def main():
     head = command("git","rev-parse","HEAD")
     check(head == os.environ.get("GITHUB_SHA",head) and not command("git","status","--porcelain"),
           "Qualification requires a clean pinned source")
-    base = (lineage.EK04 if args.ek05 else lineage.EK03 if args.ek04 else lineage.EK02 if args.ek03
+    base = (lineage.EK05 if args.ek06 else lineage.EK04 if args.ek05 else lineage.EK03 if args.ek04 else lineage.EK02 if args.ek03
             else lineage.PREVIOUS if args.ek02 else lineage.EK00 if args.ek01 else BASE)
     command("git","merge-base","--is-ancestor",base,head)
     changed = command("git","diff","--name-only",BASE,head).splitlines()
@@ -219,6 +248,10 @@ def main():
     if args.ek05:
         jars = {"ek04": carry_predecessor(args.ek05), **jars}
         lock.update(scope="public comparisons and cumulative W00 through W05", ek04Archive=digest(args.ek05))
+    if args.ek06:
+        jars = {"ek05":craft_predecessor(args.ek06), **jars}
+        lock.update(scope="public comparisons and cumulative W00 through W06", ek05Archive=digest(args.ek06))
+        atomic(OUT/"source-audit.json",audit())
     atomic(OUT/"freeze.json",lock)
     tests = sorted(p.stem for p in (ROOT/"e2e").glob("test_*.py"))
     subprocess.run([sys.executable,"-m","unittest",*tests],cwd=ROOT/"e2e",check=True)
@@ -230,7 +263,7 @@ def main():
     for lane, jar in jars.items():
         print("Qualifying", lane, digest(jar), flush=True)
         folder = OUT/lane
-        lock["runs"][lane] = identify(jar,folder)
+        lock["runs"][lane] = identify(jar,folder, bool(args.ek06) and lane == "candidate")
         atomic(OUT/"freeze.json",lock)
         shutil.copyfile(jar,MOD)
         if "instruments" not in lock:
@@ -239,12 +272,14 @@ def main():
             lock["instruments"] = {name:digest(ROOT/"build/e2e-driver"/name) for name in ("client.jar","observer.jar")}
             atomic(OUT/"freeze.json",lock)
         for profile, directory in profiles(args.ek01, lane, bool(args.ek02), bool(args.ek03),
-                                           bool(args.ek04), bool(args.ek05)):
+                                           bool(args.ek04), bool(args.ek05), bool(args.ek06)):
             reviewer = [sys.executable, "e2e/ek/review/" + ("movement.py" if profile.startswith("ek03-") else "address.py")]
             if profile.startswith("ek04-"):
                 reviewer = [sys.executable, "e2e/ek/review/progress.py"]
             if profile.startswith("ek05-"):
                 reviewer = [sys.executable, "e2e/ek/review/carry.py"]
+            if profile.startswith("ek06-"):
+                reviewer = [sys.executable, "e2e/ek/review/craft.py"]
             seed = {"progress":args.axe, "wheat":args.wheat, "boundary":args.wheat}.get(directory)
             fixture = ["--seed", str(seed)] if seed else []
             if profile in ("ek02-address", "ek03-trials", "ek04-boundary", "ek05-trials"):
@@ -254,7 +289,7 @@ def main():
                                 "--root",str(folder/directory),*fixture],cwd=ROOT,check=True,env=env)
             finally:
                 # The reviewer records all dispositions, including failures after a draw.
-                if profile.startswith(("ek04-", "ek05-")):
+                if profile.startswith(("ek04-", "ek05-", "ek06-")):
                     subprocess.run([*reviewer, directory, str(folder)], cwd=ROOT, check=True)
                 if profile == "ek03-public":
                     subprocess.run([*reviewer, "public", str(folder)], cwd=ROOT, check=True)
