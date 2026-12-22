@@ -6,12 +6,14 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "e2e"))
 from campaigns.crafting.generator import AXE, STICK, COMMANDS
 from campaigns.crafting.harness import CraftingHarness, coord
 from suite import atomic, read, require
+from fetch import retried
 
 from .identity import event_branch
 
@@ -96,10 +98,42 @@ class NativeGameplay(CraftingHarness):
 
     def compose(self, *args):
         command = ["docker", "compose", "-p", self.project, "-f", str(ROOT / "e2e/compose.yml"),
-                   "-f", str(QUALIFICATION_COMPOSE), *args]
-        result = subprocess.run(command, cwd=ROOT, env=self.env, text=True, capture_output=True, timeout=400)
-        with (self.root / "docker.log").open("a") as log:
-            log.write(result.stdout + result.stderr)
+                   "-f", str(QUALIFICATION_COMPOSE)]
+        deadline = time.monotonic() + 400
+
+        def remaining(delay=0):
+            seconds = deadline - time.monotonic()
+            if seconds <= delay:
+                raise subprocess.TimeoutExpired([*command, *args], 400)
+            return seconds
+
+        def invoke(*operation):
+            result = subprocess.run([*command, *operation], cwd=ROOT, env=self.env, text=True,
+                                    capture_output=True, timeout=remaining())
+            if result.returncode:
+                # Registry errors can include temporary, signed download URLs.
+                result.stderr = re.sub(r'https?://[^"\s]+', '[registry]', result.stderr)
+            with (self.root / "docker.log").open("a") as log:
+                log.write(result.stdout + result.stderr)
+            return result
+
+        if args == ("up", "-d", "ollama"):
+            # Retry only the image download, before a service, model or world starts.
+            def pull():
+                result = invoke("pull", "--policy", "missing", "ollama")
+                if result.returncode and re.search(r"connection reset by peer|unexpected EOF|i/o timeout",
+                                                   result.stderr, re.I):
+                    raise RuntimeError("I00 image download failed: " + result.stderr[-600:])
+                return result
+
+            def pause(delay):
+                remaining(delay)
+                time.sleep(delay)
+
+            image = retried(pull, sleep=pause)
+            if image.returncode:
+                raise RuntimeError("I00 image download failed: " + image.stderr[-2000:])
+        result = invoke(*args)
         if result.returncode:
             raise RuntimeError("Native I00 Compose command failed: " + " ".join(args[:3]) + ": " + result.stderr[-2000:])
         return result
