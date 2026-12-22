@@ -93,6 +93,51 @@ class OakLogGatewayTest {
         assertEquals(Reason.BUDGET_EXHAUSTED,short_.action(APPROACH_OAK_LOG).reason());
         assertEquals(2,short_.world.moves);
     }
+    @ParameterizedTest @ValueSource(ints={2,3})
+    void asynchronousMovementCannotOutrunTheRemainingAllowance(int blocks) {
+        var s=new GatewayScene(1,0,0);
+        s.world.nativeWalking=true;
+        var travel=Budgets.Kind.TRAVEL_BLOCKS;
+        s.budget.debit(travel,s.budget.remaining(travel)-blocks);
+        var move=s.start(APPROACH_OAK_LOG);
+        assertFalse(s.gateway.poll(move).terminal());
+        // The dispatcher waits for a journal acknowledgement. Native physics and
+        // the ordinary per-tick gateway sweep continue without additional polls.
+        for(int i=0;i<8;i++) {
+            s.world.nativeTick();
+            s.gateway.tick();
+            s.gateway.tick();
+        }
+        assertEquals(blocks,s.world.actorPosition.x());
+        assertEquals(0,s.world.pending);
+        assertEquals(0,s.budget.remaining(travel));
+        assertEquals(1,s.world.moves);
+        var result=s.gateway.poll(move);
+        assertTrue(result.terminal());
+        assertEquals(blocks==3 ? null : Reason.BUDGET_EXHAUSTED,result.reason());
+        assertEquals(8,s.budget.snapshot().get(Budgets.Kind.ELAPSED_TICKS));
+        assertEquals(0,result.committedEffects());
+        assertFalse(s.world.walking);
+        assertEquals(result,s.gateway.poll(move));
+        assertEquals(0,s.budget.remaining(travel));
+    }
+    @Test void cancellationCannotEraseAnObservedCrossingOrBillALaterOwner() {
+        var s=new GatewayScene(1,0,0);
+        s.world.nativeWalking=true;
+        var travel=Budgets.Kind.TRAVEL_BLOCKS;
+        long before=s.budget.remaining(travel);
+        var move=s.start(APPROACH_OAK_LOG);
+        assertFalse(s.gateway.poll(move).terminal());
+        s.world.nativeTick();
+        s.gateway.tick();
+        assertEquals(Reason.CANCELLED,s.gateway.cancel(move).reason());
+        s.world.held=UUID.randomUUID();
+        s.world.nativeTick();
+        s.gateway.tick();
+        assertEquals(1,s.world.actorPosition.x());
+        assertEquals(before-1,s.budget.remaining(travel));
+        assertEquals(0,s.world.pending);
+    }
     @Test void exhaustedAllowanceIsNotRefilledByFailedActionOrNewHandle() {
         var s=new GatewayScene(1,0,0);
         s.budget.debit(Budgets.Kind.OBSERVATIONS,4096);

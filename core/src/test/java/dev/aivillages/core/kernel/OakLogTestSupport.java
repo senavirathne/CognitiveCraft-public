@@ -67,7 +67,7 @@ final class OakLogTestSupport {
         public boolean acquire(ActorRef actor,UUID run) { if(held!=null)return false; held=run;return true; }
         public boolean holds(ActorRef actor,UUID run) { return run.equals(held); }
         public void release(ActorRef actor,UUID run) { if(run.equals(held))held=null; }
-        public void stopMovement(ActorRef actor, UUID runId) { stops++; }
+        public void stopMovement(ActorRef actor, UUID runId) { stops++;walking=false; }
         public Reason permit(ValidatedRequest request,Effect effect,Cell target) { return authorized ? null : Reason.AUTHORITY_DENIED; }
         public CropState crop(Cell cell) { return new CropState(ObservationStatus.ABSENT,false,cell.identity()); }
         public StockState inventory(ActorRef actor) { return new StockState(ObservationStatus.PRESENT,"actor",0,0); }
@@ -79,7 +79,28 @@ final class OakLogTestSupport {
         public boolean requiresAnotherBlock(ActorRef actor,Cell target) {
             return actorPosition.x()!=target.x()-1;
         }
+        boolean nativeWalking, walking;
+        long pending;
+        void nativeTick() {
+            tick++;
+            if(walking) {
+                actorPosition=new Cell(ACTOR.dimension(),actorPosition.x()+1,0,0);
+                pending++;
+            }
+        }
+        public long takeObservedTravel(ActorRef actor,UUID run) {
+            if(!holds(actor,run))throw new AssertionError("Wrong route owner");
+            if(pending==0)return 0;
+            pending--;return 1;
+        }
         public Movement move(ActorRef actor,Cell target,int maximum) {
+            if(nativeWalking) {
+                moves++;
+                boolean arrived=actorPosition.x()==target.x()-1;
+                walking=!arrived;
+                long charge=takeObservedTravel(actor,held);
+                return new Movement(arrived && pending==0,false,0,charge);
+            }
             moves++; if(unreachable) return new Movement(false,true,1,0);
             int desired=target.x()-1;
             if(actorPosition.x()==desired)return new Movement(true,false,0,0);
