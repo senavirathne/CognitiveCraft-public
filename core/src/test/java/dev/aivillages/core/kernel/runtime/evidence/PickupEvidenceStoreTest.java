@@ -85,6 +85,27 @@ final class PickupEvidenceStoreTest {
             s.store.tick();assertTrue(s.store.fenced());assertSame(before,s.store.snapshot());assertEquals(0,s.port.calls);assertFalse(s.store.protectedJobs().isEmpty());
         }
     }
+    @Test void repeatedDepositLookupsShareOnlyTheCurrentPublishedPickup() {
+        var scene = new Scene();
+        var key = scene.intent.key();
+        var prepared = scene.prepare();
+        assertEquals(PickupEvidenceStore.Code.PENDING, scene.store.perform(prepared).code());
+        assertNull(scene.store.acknowledged(key));
+        scene.ack();
+        var link = scene.store.acknowledged(key);
+        assertNotNull(link);
+        assertSame(scene.store.snapshot().entries().getFirst(), link.entry());
+        assertSame(link, scene.store.acknowledged(key));
+        assertTrue(scene.store.owns(link));
+        scene.port.restored = true;
+        assertEquals(PickupEvidenceStore.Code.PENDING, scene.store.verify(scene.store.reconcile(key)));
+        assertNull(scene.store.acknowledged(key));
+        assertFalse(scene.store.owns(link));
+        scene.ack();
+        assertNull(scene.store.acknowledged(key));
+        assertFalse(scene.store.owns(link));
+        assertEquals(1, scene.port.calls);
+    }
     @Test void completeSavedCohortIsReobservedAndReleaseWaitsForVerificationAck() {
         var s=new Scene();s.complete();assertEquals(Reconciliation.WAIT_WORLD,s.store.reconcile(s.intent.key()).result());
         var linkage=s.store.acknowledged(s.intent.key());s.port.restored=true;var proof=s.store.reconcile(s.intent.key());assertEquals(Reconciliation.SAVED_COMPLETE,proof.result());
