@@ -113,6 +113,7 @@ MOVEMENT_PATHS = {
 
 PROGRESS_PUBLIC = {"e2e/compose.yml", "e2e/ek04.py", "e2e/suite.py"}
 PROGRESS_PATHS = {
+    "e2e/parallel_d/native/storage/DComeScene.java", "e2e/parallel_d/native/storage/DVillagerHandoffScene.java",
     "e2e/parallel_i00/gameplay.py", "e2e/parallel_i00/test_native_gameplay_review.py",
     *PROGRESS_PUBLIC,
     "e2e/ek/review/test_review.py",

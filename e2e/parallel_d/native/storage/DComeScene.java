@@ -38,5 +38,21 @@ final class DComeScene {
         var path=actor.getNavigation().getPath();var nodes=new ArrayList<List<Integer>>();if(path!=null)for(int i=0;i<path.getNodeCount();i++){var p=path.getNodePos(i);nodes.add(List.of(p.getX(),p.getY(),p.getZ()));}out.put("native_path",nodes);out.put("path_nodes",route==null?0:route.pathNodes());out.put("diagnostic",route==null?"":route.diagnostic());out.put("entity_ticks",actor.tickCount);out.put("on_ground",actor.onGround());out.put("path_length",route==null?0:route.pathLength());out.put("checked_chunks",route==null?0:route.checkedChunks());String file=route!=null && route.goal().mode()==MobilityPolicy.Mode.GO_NAMED_STORAGE?"storage-movement.jsonl":"movement.jsonl";String line=JSON.toJson(out)+"\n";rawFrames.computeIfAbsent(file,k->new ArrayList<>()).add(line);System.out.println("CC_D06_FRAME "+line.stripTrailing());}
     void finishEvidence(){try{for(var e:rawFrames.entrySet()){Path target=evidence.resolve(e.getKey()),temporary=evidence.resolve(e.getKey()+".complete");byte[] bytes=String.join("",e.getValue()).getBytes(java.nio.charset.StandardCharsets.UTF_8);try(var c=FileChannel.open(temporary,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)){var b=ByteBuffer.wrap(bytes);while(b.hasRemaining())c.write(b);c.force(true);}Files.move(temporary,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);if(!Arrays.equals(bytes,Files.readAllBytes(target)))throw new IllegalStateException("raw native frame commit mismatch");}}catch(Exception e){throw new RuntimeException(e);}}
     static void write(Path path,Object value){try{Files.createDirectories(path.getParent());Files.writeString(path,JSON.toJson(value)+"\n");try(var c=FileChannel.open(path,StandardOpenOption.WRITE)){c.force(true);}}catch(Exception e){throw new RuntimeException(e);}}
-    static void writeLine(Path path,Object value){try{Files.createDirectories(path.getParent());try(var c=FileChannel.open(path,StandardOpenOption.CREATE,StandardOpenOption.WRITE,StandardOpenOption.APPEND)){var b=ByteBuffer.wrap((JSON.toJson(value)+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));while(b.hasRemaining())c.write(b);c.force(true);}}catch(Exception e){throw new RuntimeException(e);}}
+    static void writeLine(Path path, Object value) {
+        appendLine(path, JSON.toJson(value));
+    }
+
+    static void appendLine(Path path, String line) {
+        try {
+            if (!Files.isDirectory(path.getParent())) Files.createDirectories(path.getParent());
+            try (var channel = FileChannel.open(path, StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
+                var bytes = ByteBuffer.wrap((line + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                while (bytes.hasRemaining()) channel.write(bytes);
+                channel.force(true);
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
 }
