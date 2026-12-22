@@ -20,6 +20,9 @@ TREE = "cf0fadc5c45b1c55a5a88a3306169208be55efd5"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
 # Runs 49274878266 and 49315594390 exposed both asks of their drawn cases.
 EXCLUDED = frozenset({
+    # Run 50931186584
+    "a85efcdc14ce0d057a1a051035798fac882b9e4992f2233970837a0deb85549e",
+    "fbe7ace78040e53657ee9467795f23326d7bbc6482edcba36acbcfbff65595bf",
     # Run 50883348419
     "4fa7dd70aae7ce0949d21b28d147484d68a8b5c84fa47f5ebf4415f6942b0d34",
     "99ab4bfb29e88c34f667ee4b064e8c44ef07cdbaba776f69a4d86132b019d10e",

@@ -125,6 +125,8 @@ PROGRESS_PATHS = {
                                 interaction/ProductionBudgetTest"""),
     *classes("fabric", "main", "FabricGatewayWorld FabricActivityRecipeEffects NavigationRoute"),
     *classes("fabric", "test", "NavigationRouteTest"),
+    *classes("fabric", "main", "logistics/FollowObservationAdapter"),
+    *classes("fabric", "gameTest", "FollowRouteGameTests"),
     "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
     "e2e/ek/movement/ek-movement.mixins.json",
     "e2e/ek/movement/java/dev/aivillages/e2e/motion/QuoteMixin.java",
