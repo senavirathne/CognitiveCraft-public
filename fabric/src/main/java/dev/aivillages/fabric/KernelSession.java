@@ -896,7 +896,10 @@ public final class KernelSession implements AutoCloseable {
                         // A native change can wake a job without a Jobs publication. Check notifications
                         // on the live dispatcher page, never in the revision-cached list of principals.
                         && (job.activity()==null || !InstalledCraft.ID.equals(job.request().request().capability())
-                            || productionActivities!=null && productionActivities.craftReady(job)),
+                            // On restart the citizen owner verifies the entity before publishing LOADED.
+                            // An unknown worker has no eligible assignment to budget or reconsider.
+                            || productionActivities!=null && citizens.available(job.responsible())
+                                && productionActivities.craftReady(job)),
                 clock,()->server.overworld().getGameTime(),
                 WorkerDispatcher.Settings.production());
         if (logisticsEnabled && loaded.exactRecipes() != null) {
