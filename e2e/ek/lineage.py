@@ -130,7 +130,7 @@ PROGRESS_PATHS = {
     *classes("fabric", "main", "FabricGatewayWorld FabricActivityRecipeEffects NavigationRoute"),
     *classes("fabric", "test", "NavigationRouteTest"),
     *classes("fabric", "main", "logistics/FollowObservationAdapter"),
-    *classes("fabric", "gameTest", "FollowRouteGameTests NavigationObstacleGameTests"),
+    *classes("fabric", "gameTest", "FollowRouteGameTests NavigationObstacleGameTests TravelLimitGameTests"),
     "fabric/src/gameTest/resources/fabric.mod.json",
     *classes("fabric", "main", "logistics/MinecraftNavigationAdapter"),
     "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",

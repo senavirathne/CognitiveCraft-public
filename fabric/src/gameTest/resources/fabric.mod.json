@@ -9,6 +9,7 @@
       "dev.aivillages.fabric.FarmingGameTests",
       "dev.aivillages.fabric.FollowRouteGameTests",
       "dev.aivillages.fabric.NavigationObstacleGameTests",
+      "dev.aivillages.fabric.TravelLimitGameTests",
       "dev.aivillages.fabric.GatewayGameTests",
       "dev.aivillages.fabric.ResearchGameTests",
       "dev.aivillages.fabric.BootstrapGameTests",
