@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 J06 = "033f8bc101c6d4d3e2ca9770a1ae60b26028e552"
@@ -113,6 +114,7 @@ MOVEMENT_PATHS = {
 PROGRESS_PUBLIC = {"e2e/compose.yml", "e2e/ek04.py", "e2e/suite.py"}
 PROGRESS_PATHS = {
     *PROGRESS_PUBLIC,
+    "e2e/ek/review/test_review.py",
     *classes("core", "main", "runtime/evidence/PickupEvidenceStore"),
     *classes("core", "test", "runtime/evidence/PickupEvidenceStoreTest"),
     "e2e/test_setup_snapshot.py", "e2e/test_a07_memory.py",
@@ -246,6 +248,12 @@ def marker(before, after, parent, stage="EK01"):
             "Only the exact source pin may change at launch")
 
 
+def check_review_history():
+    # Run the draw owner's Git check in its own interpreter. No world, inventory or entropy is used.
+    return subprocess.check_output([sys.executable, "-B", ROOT / "e2e/ek/review/review.py", "preflight", ROOT],
+                                   cwd=ROOT, text=True).strip()
+
+
 def event():
     """Called from the inherited gates. No environment variable can opt an arbitrary tree into joint mode."""
     head = git("rev-parse", "HEAD")
@@ -260,6 +268,8 @@ def event():
     require(git("diff", "--name-only", parent, head) == CI, "Expected only the launch marker")
     marker(git("show", parent + ":" + CI), git("show", head + ":" + CI), parent, stage)
     verify(head)
+    if ref == PROGRESS_REF:
+        check_review_history()
     return J06
 
 
@@ -267,6 +277,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true", help="inspect local history without accepting an event")
     if parser.parse_args().preflight:
+        print("Separate reviewer commit:", check_review_history())
         print("EK04 staging paths checked:", len(progress_ancestry(git("rev-parse", "HEAD"))))
     else:
         print(event())
