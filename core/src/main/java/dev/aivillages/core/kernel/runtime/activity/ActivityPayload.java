@@ -192,10 +192,10 @@ public record ActivityPayload(GoalMode mode, Policy policy, int plannedSteps, UU
                     || (goalCredit!=0 && goalCredit!=quantity) || invocation==null && goalCredit!=quantity
                     || invocation!=null && (!artifact.capability().equals(invocation.capability())
                         || !(invocation.arguments().get("amount") instanceof IntValue amount) || amount.value()!=quantity)
-                    || (choice!=null && choice.exactRecipe())!=(invocation!=null && RecipeProduction.is(artifact.capability()))
+                    || (choice!=null && choice.exactRecipe())!=(invocation!=null && RecipeProduction.executable(artifact.capability()))
                     || assignmentExpiresTick!=null && (assignmentExpiresTick<1 || attempt==null || invocation==null)
                     || savedPrefixEffects!=null && (assignmentExpiresTick==null || savedPrefixEffects<2 || savedPrefixEffects>=64
-                        || !RecipeProduction.is(artifact.capability()) && !(LogAcquisition.is(artifact.capability()) && savedPrefixEffects==2 && quantity==1)))
+                        || !RecipeProduction.executable(artifact.capability()) && !(LogAcquisition.is(artifact.capability()) && savedPrefixEffects==2 && quantity==1)))
                 throw new IllegalArgumentException("Bounded activity preparation");
         }
         public boolean integrated(){return invocation!=null;}
@@ -233,7 +233,7 @@ public record ActivityPayload(GoalMode mode, Policy policy, int plannedSteps, UU
             throw new IllegalArgumentException("Finite activity history");
     }
     public static ActivityPayload initial(CapabilityId capability,int planned) {
-        GoalMode mode=RecipeProduction.is(capability)||CraftingTablePlacement.is(capability)?GoalMode.MAKE_NEW:GoalMode.ACQUIRE_NEW;
+        GoalMode mode=RecipeProduction.executable(capability)||CraftingTablePlacement.is(capability)?GoalMode.MAKE_NEW:GoalMode.ACQUIRE_NEW;
         return new ActivityPayload(mode,Policy.ORIGINAL_ACTOR_SETTLED_EFFECTS,planned,null,List.of(),List.of(),Blocker.AWAITING_PROPOSAL);
     }
     public Step current(){return currentStep==null?null:steps.stream().filter(s->s.id().equals(currentStep)).findFirst().orElseThrow();}
@@ -293,8 +293,10 @@ public record ActivityPayload(GoalMode mode, Policy policy, int plannedSteps, UU
             var budget=ProductionActivityPlanner.budget(job);
             var additional=production.additionalSource();
             var capability=job.request().request().capability();
-            if(additional!=null && (!RecipeProduction.is(capability)
-                    || RecipeProduction.of(capability).axe()!=production.allowsSeparateSticks()
+            if(InstalledCraft.ID.equals(capability) && (!Objects.equals(additional,InstalledCraft.order(job.request().request()).second())
+                    || production.acquisition()!=null)) throw new IllegalArgumentException("Installed source policy");
+            if(additional!=null && (!RecipeProduction.executable(capability)
+                    || WoodenAxeProduction.ID.equals(capability)!=production.allowsSeparateSticks()
                     || !production.allowsSeparateSticks() && production.acquisition()!=null
                     || !(job.request().request().arguments().get("source") instanceof ContainerValue source)
                     || !source.value().dimension().equals(additional.dimension()) || source.value().equals(additional)

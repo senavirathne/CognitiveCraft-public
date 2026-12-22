@@ -181,9 +181,11 @@ final class FabricRecipeTransactions {
         if(reach && !world.recipeReach(v,pos))return Reason.TARGET_UNAVAILABLE;return null;
     }
     private boolean validResult(CraftingRecipe recipe,CraftingInput input,RecipeProduction.Definition d) {
-        if(!recipe.matches(input,level))return false;
-        ItemStack actual=recipe.assemble(input);var remainders=recipe.getRemainingItems(input);
-        return plain(actual,outputItem(d)) && actual.getCount()==d.outputPerBatch() && actual.getMaxStackSize()==(d.axe() ? 1 : 64) && remainders.size()<=(d.axe() ? 9 : 4) && remainders.stream().allMatch(ItemStack::isEmpty);
+        var actual=InstalledRecipes.assemble(level,recipe,input,d.axe()?9:4);
+        return projected(actual,d);
+    }
+    private boolean projected(ItemStack actual,RecipeProduction.Definition d) {
+        return plain(actual,outputItem(d)) && actual.getCount()==d.outputPerBatch() && actual.getMaxStackSize()==(d.axe() ? 1 : 64);
     }
     RecipeTransaction.Preflight preflight(ValidatedRequest bound) {
         return preflight(bound,false);
@@ -264,8 +266,9 @@ final class FabricRecipeTransactions {
         var next=copy(v.getInventory());var actual=next.stream().filter(s->plain(s,inputItem(d))).findFirst().orElse(ItemStack.EMPTY);
         if(actual.isEmpty() || !remove(next,inputItem(d),d.inputPerBatch()))return denied(actor,captured,"held-input",Reason.RESOURCE_MISSING);
         if(d.axe() && !remove(next,Items.STICK,2))return denied(actor,captured,"held-secondary",Reason.RESOURCE_MISSING);
-        var input=input(actual,d);if(!validResult(recipe.recipe(),input,d))return denied(actor,captured,"recipe-result",Reason.UNSUPPORTED_PRIMITIVE);
-        var output=recipe.recipe().assemble(input);int outputSlot=-1;
+        var output=InstalledRecipes.assemble(level,recipe.recipe(),input(actual,d),d.axe()?9:4);
+        if(!projected(output,d))return denied(actor,captured,"recipe-result",Reason.UNSUPPORTED_PRIMITIVE);
+        int outputSlot=-1;
         if(d.axe()) {
             if(!axeCustody.containsKey(actor) && axeCustody.size()>=64)return denied(actor,captured,"custody-limit",Reason.BUDGET_EXHAUSTED);
             for(int i=0;i<next.size();i++)if(next.get(i).isEmpty() && v.getInventory().canPlaceItem(i,output)) {outputSlot=i;break;}

@@ -92,6 +92,13 @@ public final class GatewayPrimitives implements PrimitiveCatalog {
         WITHDRAW_BIRCH_LOG("withdraw_birch_log",Type.INT,Effect.WITHDRAW,actor(),new Parameter("source",Type.CONTAINER,0,0)),
         CRAFT_BIRCH_PLANKS("craft_birch_planks",Type.INT,Effect.CRAFT,actor()),
         TRANSFER_BIRCH_PLANKS("transfer_birch_planks",Type.INT,Effect.TRANSFER,actor(),new Parameter("destination",Type.CONTAINER,0,0),new Parameter("amount",Type.INT,1,64)),
+        OBSERVE_RECIPE("observe_recipe",Type.BOOL,Effect.OBSERVE,actor(),
+                new Parameter("source",Type.CONTAINER,0,0),new Parameter("amount",Type.INT,1,64)),
+        WITHDRAW_INGREDIENTS("withdraw_ingredients",Type.INT,Effect.WITHDRAW,actor(),new Parameter("source",Type.CONTAINER,0,0)),
+        MOVE_TO_WORKSITE("move_to_worksite",Type.BOOL,Effect.MOVE,actor(),new Parameter("worksite",Type.FACILITY,0,0)),
+        CRAFT_BATCH("craft_batch",Type.INT,Effect.CRAFT,actor(),new Parameter("worksite",Type.FACILITY,0,0)),
+        TRANSFER_OUTPUT("transfer_output",Type.INT,Effect.TRANSFER,actor(),
+                new Parameter("destination",Type.CONTAINER,0,0),new Parameter("amount",Type.INT,1,64)),
         // These select the registered additional plank capability of the bound invocation.
         // Neither an item ID nor a native recipe selector is supplied by the method.
         OBSERVE_PLANK_VARIANT_INPUTS("observe_plank_variant_inputs",Type.BOOL,Effect.OBSERVE,actor(),
@@ -110,6 +117,8 @@ public final class GatewayPrimitives implements PrimitiveCatalog {
             signature = new PrimitiveSignature(id, VERSION, sha256(canonical), args, result, Set.of(effect));
         }
         public PrimitiveSignature signature() { return signature; }
+        public boolean installed() { return this==OBSERVE_RECIPE || this==WITHDRAW_INGREDIENTS
+                || this==MOVE_TO_WORKSITE || this==CRAFT_BATCH || this==TRANSFER_OUTPUT; }
         public boolean birchPlank() {return this==OBSERVE_BIRCH_PLANK_INPUTS || this==WITHDRAW_BIRCH_LOG || this==CRAFT_BIRCH_PLANKS || this==TRANSFER_BIRCH_PLANKS;}
         public boolean variantPlank() {return this==OBSERVE_PLANK_VARIANT_INPUTS || this==WITHDRAW_PLANK_VARIANT_INPUT
                 || this==CRAFT_PLANK_VARIANT || this==TRANSFER_PLANK_VARIANT;}

@@ -323,7 +323,7 @@ public final class SurvivalGateway implements GatewayPort {
         long lastTick;
         Run(ActorRef actor, ValidatedRequest request, RunCorrelation correlation, long wheat, long tick) {
             this.actor = actor; this.request = request; this.id = correlation.runId();this.correlation=correlation;
-            item=RecipeProduction.is(request.request().capability()) ? RecipeProduction.of(request.request().capability()).output()
+            item=RecipeProduction.executable(request.request().capability()) ? RecipeProduction.output(request.request())
                     : CraftingTablePlacement.is(request.request().capability()) ? ResourceDelivery.CRAFTING_TABLE
                     : LogAcquisition.is(request.request().capability()) ? LogAcquisition.item(request.request().capability()) : ResourceDelivery.WHEAT;
             expectedItems = wheat; lastTick = tick;
@@ -690,6 +690,16 @@ public final class SurvivalGateway implements GatewayPort {
         if(CraftingTablePlacement.is(run.request.request().capability())) {
             stepPlacement(action,effect);run.lastTick=world.tick();return;
         }
+        if(InstalledCraft.ID.equals(run.request.request().capability())) {
+            var target=target(action);
+            var denied=world.permit(run.request,effect,target);
+            if (denied!=null) finish(action,denied,null,null);
+            else if (exactRecipes==null || effect!=Effect.OBSERVE && !exactRecipes.owns(run.id))
+                finish(action,Reason.UNSUPPORTED_PRIMITIVE,null,null);
+            else stepExactRecipe(action,effect,target);
+            run.lastTick=world.tick();
+            return;
+        }
         if(RecipeProduction.is(run.request.request().capability())) {
             stepRecipe(action,effect);run.lastTick=world.tick();return;
         }
@@ -715,7 +725,7 @@ public final class SurvivalGateway implements GatewayPort {
             case PICKUP_WHEAT -> pickup(action, target);
             case PICKUP_TRACKED_WHEAT, PICKUP_TRACKED_OAK_LOGS -> pickupTracked(action);
             case TRANSFER_WHEAT, TRANSFER_OAK_LOGS -> transfer(action, target);
-            case OBSERVE_TABLE_SITE,WITHDRAW_TABLE_ITEM,MOVE_TO_PLACEMENT,PLACE_CRAFTING_TABLE,OBSERVE_TABLE_INPUTS,WITHDRAW_TABLE_PLANKS,CRAFT_CRAFTING_TABLE,TRANSFER_CRAFTING_TABLES,OBSERVE_PLANK_INPUTS,OBSERVE_STICK_INPUTS,OBSERVE_AXE_INPUTS,MOVE_TO_TABLE,WITHDRAW_AXE_INPUTS,CRAFT_WOODEN_AXE,TRANSFER_WOODEN_AXES,MOVE_TO_INPUT,WITHDRAW_OAK_LOG,WITHDRAW_OAK_PLANKS,CRAFT_OAK_PLANKS,CRAFT_STICKS,TRANSFER_OAK_PLANKS,TRANSFER_STICKS -> throw new AssertionError("Resource operation handled above");
+            case OBSERVE_RECIPE,WITHDRAW_INGREDIENTS,MOVE_TO_WORKSITE,CRAFT_BATCH,TRANSFER_OUTPUT,OBSERVE_TABLE_SITE,WITHDRAW_TABLE_ITEM,MOVE_TO_PLACEMENT,PLACE_CRAFTING_TABLE,OBSERVE_TABLE_INPUTS,WITHDRAW_TABLE_PLANKS,CRAFT_CRAFTING_TABLE,TRANSFER_CRAFTING_TABLES,OBSERVE_PLANK_INPUTS,OBSERVE_STICK_INPUTS,OBSERVE_AXE_INPUTS,MOVE_TO_TABLE,WITHDRAW_AXE_INPUTS,CRAFT_WOODEN_AXE,TRANSFER_WOODEN_AXES,MOVE_TO_INPUT,WITHDRAW_OAK_LOG,WITHDRAW_OAK_PLANKS,CRAFT_OAK_PLANKS,CRAFT_STICKS,TRANSFER_OAK_PLANKS,TRANSFER_STICKS -> throw new AssertionError("Resource operation handled above");
         }
         run.lastTick = world.tick();
     }
@@ -1057,7 +1067,7 @@ public final class SurvivalGateway implements GatewayPort {
                 ? world.moveToSource(action.run.actor,target,navigation)
                 : CraftingTablePlacement.is(action.run.request.request().capability())
                 ? world.movePlacement(action.run.actor,target,action.run.placement.target(),navigation)
-                : RecipeProduction.is(action.run.request.request().capability())
+                : RecipeProduction.executable(action.run.request.request().capability())
                         || LogAcquisition.is(action.run.request.request().capability())
                 ? world.moveRecipe(action.run.actor,target,navigation)
                 : world.move(action.run.actor, target, navigation);
@@ -1607,13 +1617,13 @@ public final class SurvivalGateway implements GatewayPort {
                     +" expectedActorStock="+action.run.expectedItems+" tick="+world.tick()
                     +" ledger="+action.usage.snapshot());
         if(reason!=null && action.run!=null && Boolean.getBoolean("cognitivecraft.navigation.trace")
-                && (RecipeProduction.is(action.run.request.request().capability())
+                && (RecipeProduction.executable(action.run.request.request().capability())
                 || CraftingTablePlacement.is(action.run.request.request().capability())))
             System.out.println("CognitiveCraft recipe stopped run="+action.run.id+" operation="+action.operation
                     +" reason="+reason+" effects="+action.effects+" tick="+world.tick());
         if ((action.operation == Operation.MOVE || action.operation == Operation.MOVE_TO_SOURCE
                 || action.operation == Operation.APPROACH_OAK_LOG
-                || action.operation == Operation.MOVE_TO_DESTINATION || action.operation==Operation.MOVE_TO_INPUT || action.operation==Operation.MOVE_TO_TABLE || action.operation==Operation.MOVE_TO_PLACEMENT)
+                || action.operation == Operation.MOVE_TO_DESTINATION || action.operation==Operation.MOVE_TO_INPUT || action.operation==Operation.MOVE_TO_TABLE || action.operation==Operation.MOVE_TO_WORKSITE || action.operation==Operation.MOVE_TO_PLACEMENT)
                 && action.movementStarted && action.run != null) {
             if (action.run.moving == action) action.run.moving = null;
             stopMovement(action.run);
@@ -1649,6 +1659,10 @@ public final class SurvivalGateway implements GatewayPort {
         if(placement && (!CraftingTablePlacement.valid(request.request()) || !CraftingTablePlacement.permits(op)
                 || args.containsKey("target") && !Objects.equals(args.get("target"),request.request().arguments().get("target"))))return Reason.REQUEST_INVALID;
         boolean plank=RecipeProduction.is(request.request().capability());
+        boolean installed=InstalledCraft.ID.equals(request.request().capability());
+        if(installed && (!InstalledCraft.valid(request.request()) || !InstalledCraft.operations().contains(op)
+                || args.entrySet().stream().anyMatch(e -> !e.getValue().equals(request.request().arguments().get(e.getKey())))))
+            return Reason.REQUEST_INVALID;
         if(plank) {
             var values=request.request().arguments();
             if(values.size()!=RecipeProduction.of(request.request().capability()).spec().parameters().size() || !(values.get("amount") instanceof IntValue amount) || amount.value()<1 || amount.value()>RecipeProduction.of(request.request().capability()).maximumAmount()
@@ -1668,9 +1682,9 @@ public final class SurvivalGateway implements GatewayPort {
             } catch(ArithmeticException overflow) { return Reason.REQUEST_INVALID; }
         }
         if (!ResourceDelivery.isDelivery(request.request().capability())
-                || !placement && op!=Operation.MOVE_TO_DESTINATION && (plank ? !RecipeProduction.permits(request.request().capability(),op)
+                || !placement && op!=Operation.MOVE_TO_DESTINATION && (plank || installed ? !RecipeProduction.permits(request.request().capability(),op)
                 : LogAcquisition.is(request.request().capability()) ? !LogAcquisition.permits(request.request().capability(),op)
-                : op.placement() || op.plank() || op.birchPlank() || op.variantPlank() || op.birchLog() || op.stick() || op.axe() || op.table() || op.oak())
+                : op.installed() || op.placement() || op.plank() || op.birchPlank() || op.variantPlank() || op.birchLog() || op.stick() || op.axe() || op.table() || op.oak())
                 || !args.keySet().equals(op.signature().parameters().stream()
                 .map(Parameter::name).collect(java.util.stream.Collectors.toSet())))
             return Reason.REQUEST_INVALID;
@@ -1711,6 +1725,16 @@ public final class SurvivalGateway implements GatewayPort {
                 new EffectTarget(target.dimension(), target.x(), target.y(), target.z()));
     }
     private Cell target(Active action) {
+        if(InstalledCraft.ID.equals(action.run.request.request().capability())) {
+            var request=action.run.request.request();
+            if(action.operation==Operation.MOVE_TO_WORKSITE || action.operation==Operation.CRAFT_BATCH) {
+                var site=InstalledCraft.worksite(request);
+                return new Cell(site.dimension(),site.x(),site.y(),site.z());
+            }
+            var box=action.operation==Operation.MOVE_TO_DESTINATION || action.operation==Operation.TRANSFER_OUTPUT
+                    ? destination(action.run.request) : ((ContainerValue)request.arguments().get("source")).value();
+            return new Cell(box.dimension(),box.x(),box.y(),box.z());
+        }
         if (action.operation == Operation.OBSERVE_SOURCE || action.operation==Operation.OBSERVE_OAK_SOURCE
                 || action.operation==Operation.APPROACH_OAK_LOG || action.operation==Operation.HARVEST_NEXT_OAK_LOG
                 || action.operation == Operation.HARVEST_NEXT_WHEAT) {

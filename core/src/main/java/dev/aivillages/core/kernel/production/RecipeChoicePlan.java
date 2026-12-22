@@ -21,8 +21,13 @@ public record RecipeChoicePlan(UUID root,long revision,ValidatedRequest request,
                 || choice.batches().stream().flatMap(b->b.bindings().stream()).anyMatch(b->!b.dimension().equals(actor.value().dimension())))
             throw new IllegalArgumentException("Bound native actor/source/destination dimensions required");
         Objects.requireNonNull(sources);sources.validate(request);var expected=proposals(request,choice,sources);
-        if(choice.facility()!=null && (!(request.request().arguments().get("table") instanceof FacilityValue table)
+        if(choice.facility()!=null && (!(request.request().arguments().get(InstalledCraft.CHOICE.equals(choice.capability())?"worksite":"table") instanceof FacilityValue table)
                 || !table.value().equals(choice.facility().reference())))throw new IllegalArgumentException("Selected facility differs from the admitted request");
+        if(InstalledCraft.CHOICE.equals(choice.capability())) {
+            var order=InstalledCraft.order(request.request());
+            if(order==null || !order.equals(InstalledCraft.Order.of(choice,order.second())))
+                throw new IllegalArgumentException("Installed selection changed");
+        }
         if(!expected.equals(stock))throw new IllegalArgumentException("Stock proposal must derive from the selected grid");
     }
     public static RecipeChoicePlan propose(UUID root,long revision,ValidatedRequest request,RecipeChoice choice) {

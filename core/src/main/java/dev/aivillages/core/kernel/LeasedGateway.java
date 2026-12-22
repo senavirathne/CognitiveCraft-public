@@ -74,7 +74,7 @@ public final class LeasedGateway implements Procedure.Gateway {
             var job=owners.execution(request,run);
             return new Binding(new Owner(job.id(),job.generation()),placementDemands(request,durablePlacement(job,request)));
         }
-        if(RecipeProduction.is(request.request().capability()))return recipeWorkspaces(owners,request,run);
+        if(RecipeProduction.executable(request.request().capability()))return recipeWorkspaces(owners,request,run);
         return acquisitionWorkspaces(owners.byRun(request,run),request,null);
     }
     private static Binding acquisitionWorkspaces(Owner owner, ValidatedRequest request, Long assignmentExpiresTick) {
@@ -99,7 +99,7 @@ public final class LeasedGateway implements Procedure.Gateway {
     }
     public static Binding cropWorkspaces(JobLeaseOwners owners,ValidatedRequest request,RunCorrelation run) {
         if(CraftingTablePlacement.is(request.request().capability()))return workspaces(owners,request,run);
-        if(RecipeProduction.is(request.request().capability()))return recipeWorkspaces(owners,request,run);
+        if(RecipeProduction.executable(request.request().capability()))return recipeWorkspaces(owners,request,run);
         Binding spaces;
         if (LogAcquisition.is(request.request().capability())) {
             var job = owners.execution(request, run);
@@ -115,6 +115,8 @@ public final class LeasedGateway implements Procedure.Gateway {
     }
     private static Binding recipeWorkspaces(JobLeaseOwners owners,ValidatedRequest request,RunCorrelation run) {
         var job=owners.execution(request,run);
+        if (InstalledCraft.ID.equals(request.request().capability()) && job.activity()==null)
+            return new Binding(new Owner(job.id(),job.generation()),installedDemands(request));
         var exact=exactRecipe(job,request);
         if(exact!=null)return new Binding(new Owner(job.id(),job.generation()),exactRecipeDemands(request,exact),
                 job.activity().current().assignmentExpiresTick());
@@ -140,6 +142,18 @@ public final class LeasedGateway implements Procedure.Gateway {
         return step!=null && step.integrated() && step.invocation().equals(request.request())
                 && job.origin().equals(request.context());
     }
+    private static List<Demand> installedDemands(ValidatedRequest bound) {
+        var request=bound.request();
+        if(!InstalledCraft.valid(request))throw new IllegalArgumentException("Installed lease binding");
+        var order=InstalledCraft.order(request);
+        var world=bound.context().scope().worldId();
+        var demands=new ArrayList<Demand>();
+        demands.add(new Demand(Resource.recipeSource(world,((ContainerValue)request.arguments().get("source")).value()),1));
+        if(order.second()!=null)demands.add(new Demand(Resource.recipeSource(world,order.second()),1));
+        demands.add(new Demand(Resource.facility(world,ResourceDelivery.destinationAddress(request)),1));
+        if(order.table())demands.add(new Demand(Resource.table(world,InstalledCraft.worksite(request)),1));
+        return List.copyOf(demands);
+    }
     private static List<Demand> exactRecipeDemands(ValidatedRequest request,RecipeChoice choice) {
         UUID world=request.context().scope().worldId();
         var destination=((ContainerValue)request.request().arguments().get("destination")).value();
@@ -160,8 +174,8 @@ public final class LeasedGateway implements Procedure.Gateway {
             return new Result(Code.VALID,null,null,List.of(),0,0);
         Cuboid source=ResourceDelivery.sourceArea(request.request());
         ContainerRef destination=ResourceDelivery.destinationAddress(request.request());
-        var exact=RecipeProduction.is(request.request().capability())?exactRecipe(job,request):null;
-        var demands=exact!=null?exactRecipeDemands(request,exact):CraftingTablePlacement.is(request.request().capability()) ? placementDemands(request,durablePlacement(job,request)) : RecipeProduction.is(request.request().capability())
+        var exact=RecipeProduction.executable(request.request().capability())?exactRecipe(job,request):null;
+        var demands=exact!=null?exactRecipeDemands(request,exact):InstalledCraft.ID.equals(request.request().capability()) ? installedDemands(request) :CraftingTablePlacement.is(request.request().capability()) ? placementDemands(request,durablePlacement(job,request)) : RecipeProduction.executable(request.request().capability())
                 ? recipeDemands(world,request) : List.of(new Demand(sourceResource(world,request),((IntValue)request.request().arguments().get("amount")).value()),
                 new Demand(Resource.space(world,source),1),new Demand(Resource.facility(world,destination),1));
         int inspected=0;
@@ -309,7 +323,7 @@ public final class LeasedGateway implements Procedure.Gateway {
         action.accounted=ticks.getAsLong();
         action.current=map(answer,handle,answer.terminal(),answer.reason());
         if(answer.terminal() && answer.reason()==null && (operation.shared()==GatewayPrimitives.Operation.WITHDRAW_OAK_LOG
-                || operation==GatewayPrimitives.Operation.WITHDRAW_OAK_PLANKS || operation==GatewayPrimitives.Operation.WITHDRAW_AXE_INPUTS
+                || operation==GatewayPrimitives.Operation.WITHDRAW_INGREDIENTS || operation==GatewayPrimitives.Operation.WITHDRAW_OAK_PLANKS || operation==GatewayPrimitives.Operation.WITHDRAW_AXE_INPUTS
                 || operation==GatewayPrimitives.Operation.WITHDRAW_TABLE_PLANKS || operation==GatewayPrimitives.Operation.WITHDRAW_TABLE_ITEM)) {
             for(var receipt:answer.resourceReceipts())if(receipt.stage()==ResourceDelivery.Stage.WITHDRAW) {
                 boolean exclusive=run.binding.demands().stream().anyMatch(d->d.resource().recipeSource());
@@ -456,7 +470,9 @@ public final class LeasedGateway implements Procedure.Gateway {
     public static Resource sourceResource(UUID world,ValidatedRequest request) {
         if(CraftingTablePlacement.is(request.request().capability()))return new Resource(world,Kind.STOCK,
                 ResourceLeases.point(((ContainerValue)request.request().arguments().get("source")).value()),ResourceDelivery.CRAFTING_TABLE.id(),-1);
-        if(RecipeProduction.is(request.request().capability()))
+        if(InstalledCraft.ID.equals(request.request().capability()))
+            return Resource.recipeSource(world,((ContainerValue)request.request().arguments().get("source")).value());
+        if(RecipeProduction.executable(request.request().capability()))
             return RecipeProduction.of(request.request().capability()).stock(world,((ContainerValue)request.request().arguments().get("source")).value());
         Cuboid source=ResourceDelivery.sourceArea(request.request());
         return LogAcquisition.is(request.request().capability()) ? LogAcquisition.blocks(world,request.request().capability(),source) : Resource.crops(world,source);

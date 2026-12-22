@@ -52,6 +52,16 @@ final class FabricConcreteRecipeChoices {
     private static Refused refuse(Reason reason){return new Refused(reason);}
     private void thread(){if(!level.getServer().isSameThread())throw new IllegalStateException("Native recipe host requires the server thread");}
 
+    private View view(RecipeChoice choice) {
+        if (!InstalledCraft.CHOICE.equals(choice.capability())) return view(choice.capability());
+        var manager=level.getServer().getRecipeManager();
+        // Reopen a previously discovered key, never infer a key from the requested output.
+        var holder=manager.byKey(ResourceKey.create(Registries.RECIPE, Identifier.parse(choice.recipe())))
+                .filter(h -> InstalledRecipes.ordinary(h.value())).orElseThrow(() -> refuse(Reason.ARTIFACT_INCOMPATIBLE));
+        var recipe=(CraftingRecipe)holder.value();
+        return new View(recipe,manager,InstalledRecipes.semantic(level,choice.recipe(),recipe,choice.width()),0);
+    }
+
     private View view(CapabilityId capability) {
         var d=RecipeProduction.choiceDefinition(capability);
         boolean planks=d.output().id().endsWith("_planks");
@@ -127,12 +137,12 @@ final class FabricConcreteRecipeChoices {
     /** Proposal snapshots may read a current, scoped actor before any exclusive native run exists. */
     void validateProposal(ValidatedRequest request,RecipeChoice choice,ChoiceAuthority authority,RecipeSources sources) {
         thread();
-        if(view(choice.capability()).epoch()!=choice.reloadEpoch())throw refuse(Reason.STALE_OBSERVATION);
+        if(view(choice).epoch()!=choice.reloadEpoch())throw refuse(Reason.STALE_OBSERVATION);
         validateChoice(request,choice,authority,sources,presentActor(request));
     }
 
     private void validateChoice(ValidatedRequest request,RecipeChoice choice,ChoiceAuthority authority,RecipeSources sources,Villager villager) {
-        sources.validate(request);checkRequest(request,choice);var current=view(choice.capability());
+        sources.validate(request);checkRequest(request,choice);var current=view(choice);
         requireBoundInputs(request,choice,authority,sources,ChoicePhase.PREPARE);
         facility(request,authority,ChoicePhase.PREPARE,choice.facility(),false);
         wholeChoiceCapacity(request,authority,choice,current,sources,villager,ChoicePhase.PREPARE);
@@ -151,6 +161,15 @@ final class FabricConcreteRecipeChoices {
     }
     private void nativeMatch(RecipeChoice choice,int index,View view) {
         if(!choice.semanticFingerprint().equals(view.semantic()) || !RecipeChoice.RUNTIME.equals(choice.runtimeCompatibility()))throw refuse(Reason.ARTIFACT_INCOMPATIBLE);
+        if(InstalledCraft.CHOICE.equals(choice.capability())) {
+            var grid=input(choice,index);
+            var result=InstalledRecipes.assemble(level,view.recipe(),grid,choice.width()*choice.height());
+            if(result.isEmpty() || result.getCount()!=choice.resultCount() || !itemKey(level,result).equals(choice.result())
+                    || view.manager().getRecipeFor(RecipeType.CRAFTING,grid,level)
+                        .filter(h -> h.id().identifier().toString().equals(choice.recipe())).isEmpty())
+                throw refuse(Reason.ARTIFACT_INCOMPATIBLE);
+            return;
+        }
         var d=RecipeProduction.choiceDefinition(choice.capability());var grid=input(choice,index);int size=d.axe()?3:2;
         if(choice.width()!=size || choice.height()!=size || !choice.remainders().isEmpty())throw refuse(Reason.UNSUPPORTED_PRIMITIVE);
         if(choice.batch(index).grid().stream().filter(i->!i.empty()).count()!=d.totalInputs()
@@ -182,8 +201,9 @@ final class FabricConcreteRecipeChoices {
     }
     private RecipeChoice.FacilityBinding facility(ValidatedRequest request,ChoiceAuthority authority,ChoicePhase phase,
                                                  RecipeChoice.FacilityBinding expected,boolean reach) {
-        if(!RecipeProduction.choiceDefinition(request.request().capability()).axe())return null;
-        if(!(request.request().arguments().get("table") instanceof FacilityValue f))throw refuse(Reason.FACILITY_MISSING);
+        boolean installed=InstalledCraft.CHOICE.equals(request.request().capability());
+        if(installed ? !InstalledCraft.order(request.request()).table() : !RecipeProduction.choiceDefinition(request.request().capability()).axe())return null;
+        if(!(request.request().arguments().get(installed?"worksite":"table") instanceof FacilityValue f))throw refuse(Reason.FACILITY_MISSING);
         var ref=f.value();var p=new BlockPos(ref.x(),ref.y(),ref.z());var v=world.recipeActor(actor(request));
         if(authority==null || !authority.permitsFacility(request.context(),actor(request),ref,phase))throw refuse(Reason.AUTHORITY_DENIED);
         if(!ref.dimension().equals(actor(request).dimension()) || !world.loadedForDiscovery(p) || !level.getBlockState(p).is(Blocks.CRAFTING_TABLE))throw refuse(Reason.FACILITY_MISSING);
@@ -212,6 +232,15 @@ final class FabricConcreteRecipeChoices {
 
     private RecipeChoice select(ValidatedRequest request,ChoiceAuthority authority,RecipeSources sources,Villager villager) {
         sources.validate(request);
+        if(InstalledCraft.CHOICE.equals(request.request().capability())) {
+            var order=InstalledCraft.order(request.request());
+            var boxes=sourceContainers(request,authority,sources,ChoicePhase.DISCOVER,false);
+            var site=facility(request,authority,ChoicePhase.DISCOVER,null,false);
+            var choice=InstalledRecipes.discover(level,order.output(),
+                    ((IntValue)request.request().arguments().get("amount")).value(),copies(boxes),site);
+            validateChoice(request,choice,authority,sources,villager);
+            return choice;
+        }
         var cap=request.request().capability();var d=RecipeProduction.choiceDefinition(cap);var recipe=view(cap);
         if(!(request.request().arguments().get("amount") instanceof IntValue amount))throw refuse(Reason.REQUEST_INVALID);
         var quantities=d.quantities(amount.value(),BatchQuantities.Role.ROOT);
@@ -266,7 +295,7 @@ final class FabricConcreteRecipeChoices {
     Context prepare(ValidatedRequest request,RecipeChoice choice,int batch,UUID run,ChoiceAuthority authority,
                     RecipeSources sources,ContainerRef physicalSource) {
         thread();sources.validate(request);
-        var v=nativeActor(request,run);checkRequest(request,choice);var recipe=view(choice.capability());matchPhase(choice,batch,recipe);
+        var v=nativeActor(request,run);checkRequest(request,choice);var recipe=view(choice);matchPhase(choice,batch,recipe);
         requireBoundInputs(request,choice,authority,sources,ChoicePhase.PREPARE);
         facility(request,authority,ChoicePhase.PREPARE,choice.facility(),false);
         var target=container(request,"destination");
@@ -296,7 +325,7 @@ final class FabricConcreteRecipeChoices {
         if ((choice.facility() == null) != (restoredFacility == null)
                 || choice.facility() != null && !choice.facility().reference().equals(restoredFacility.reference()))
             throw refuse(Reason.STALE_OBSERVATION);
-        var recipe = view(choice.capability());
+        var recipe = view(choice);
         matchPhase(choice, batch, recipe);
         facility(request, authority, ChoicePhase.DEPOSIT, restoredFacility, false);
         var target = container(request, "destination");
@@ -307,6 +336,11 @@ final class FabricConcreteRecipeChoices {
                 ChoicePhase.DEPOSIT, actor, boxes, destination, restoredFacility);
     }
     private void checkRequest(ValidatedRequest request,RecipeChoice choice) {
+        if(InstalledCraft.CHOICE.equals(choice.capability())) {
+            var order=InstalledCraft.order(request.request());
+            if(order==null || !order.equals(InstalledCraft.Order.of(choice,order.second())))
+                throw refuse(Reason.STALE_OBSERVATION);
+        }
         if(!request.request().capability().equals(choice.capability()) || !(request.request().arguments().get("amount") instanceof IntValue amount)
                 || amount.value()!=choice.demand())throw refuse(Reason.REQUEST_INVALID);
     }
@@ -331,7 +365,9 @@ final class FabricConcreteRecipeChoices {
         var outputs=new ArrayList<ItemStack>(count);
         for(int batch=first;batch<first+count;batch++) {
             held=consumeHeld(held,choice,batch);
-            var result=recipe.recipe().assemble(input(choice,batch));
+            var result=InstalledRecipes.assemble(level,recipe.recipe(),input(choice,batch),choice.width()*choice.height());
+            if(result.isEmpty() || result.getCount()!=choice.resultCount() || !itemKey(level,result).equals(choice.result()))
+                throw refuse(Reason.ARTIFACT_INCOMPATIBLE);
             held=FabricRecipeTransactions.insert(held,inventory,result.copy());
             if(held==null)throw refuse(Reason.TARGET_UNAVAILABLE);
             outputs.add(result);
@@ -425,7 +461,7 @@ final class FabricConcreteRecipeChoices {
             var v=nativeActor(c.request,c.run);checkRequest(c.request,c.choice);
             if(v!=c.nativeActor)throw refuse(Reason.STALE_OBSERVATION);
             before=state(c);
-            var current=view(c.choice.capability());matchPhase(c.choice,c.batch,current);
+            var current=view(c.choice);matchPhase(c.choice,c.batch,current);
             facility(c.request,c.authority,phase,c.currentFacility,phase==ChoicePhase.CRAFT);
             if(current.manager()!=c.recipe.manager() || current.recipe()!=c.recipe.recipe())throw refuse(Reason.ARTIFACT_INCOMPATIBLE);
             if(!fingerprint(v.getInventory()).equals(c.custody))throw refuse(Reason.STALE_OBSERVATION);

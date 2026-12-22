@@ -89,21 +89,31 @@ public record RecipeChoice(CapabilityId capability,String recipe,String semantic
     public RecipeChoice {
         Objects.requireNonNull(capability);Objects.requireNonNull(result);
         identifier(recipe);
-        var definition=RecipeProduction.choiceDefinition(capability);
-        var quantities=definition.quantities(demand,BatchQuantities.Role.ROOT);
+        boolean installed=InstalledCraft.CHOICE.equals(capability);
+        var definition=installed ? null : RecipeProduction.choiceDefinition(capability);
+        var quantities=installed ? BatchQuantities.project(demand,resultCount,64,InstalledCraft.MAX_BATCHES,BatchQuantities.Role.ROOT)
+                : definition.quantities(demand,BatchQuantities.Role.ROOT);
         batches=List.copyOf(batches);remainders=List.copyOf(remainders);
         if(!RecipeTransaction.hash(semanticFingerprint) || !RUNTIME.equals(runtimeCompatibility) || reloadEpoch<0
                 || width<1 || height<1 || width>3 || height>3 || batches.size()!=quantities.batches()
-                || !recipe.equals(definition.recipe()) || !result.id().equals(definition.output().id())
-                || resultCount!=definition.outputPerBatch() || remainders.size()>9)
+                || !installed && (!recipe.equals(definition.recipe()) || !result.id().equals(definition.output().id())
+                    || resultCount!=definition.outputPerBatch()) || remainders.size()>9)
             throw new IllegalArgumentException("Unsupported concrete recipe choice contract");
         if(batches.stream().anyMatch(b->b.grid().size()!=width*height))throw new IllegalArgumentException("Ordered grid shape mismatch");
         var dimensions=batches.stream().flatMap(b->b.bindings().stream()).map(Binding::dimension).distinct().toList();
         if(dimensions.size()!=1)throw new IllegalArgumentException("Cross-dimension recipe inputs");
         if(batches.stream().anyMatch(batch->batch.withdrawals().isEmpty()
-                || !definition.axe() && batch.bindings().size()!=batch.withdrawals().size()))
+                || (installed || !definition.axe()) && batch.bindings().size()!=batch.withdrawals().size()))
             throw new IllegalArgumentException("Each supported batch needs actual stock withdrawal");
-        if(definition.axe() ? facility==null || width!=3 || height!=3 || !facility.reference().dimension().equals(dimensions.getFirst()) : facility!=null)
+        if(installed) {
+            int size=facility==null ? 2 : 3;
+            int inputs=batches.getFirst().bindings().size();
+            if(width!=size || height!=size || resultCount>64 || result.empty() || groupedPlanks || !remainders.isEmpty()
+                    || facility!=null && !facility.reference().dimension().equals(dimensions.getFirst())
+                    || batches.stream().anyMatch(b -> b.bindings().size()!=inputs)
+                    || batches.stream().flatMap(b -> b.withdrawals().stream()).map(Binding::source).distinct().count()>2)
+                throw new IllegalArgumentException("Ordinary grid, result and facility required");
+        } else if(definition.axe() ? facility==null || width!=3 || height!=3 || !facility.reference().dimension().equals(dimensions.getFirst()) : facility!=null)
             throw new IllegalArgumentException("Exact native facility context required only for axes");
         if(groupedPlanks && (!capability.name().equals(BirchPlankProduction.ID.name()) || capability.version()!=2
                 || batches.size()<2 || batches.size()>4 || !remainders.isEmpty()
@@ -114,7 +124,7 @@ public record RecipeChoice(CapabilityId capability,String recipe,String semantic
         String canonical=canonicalValue(capability,recipe,semanticFingerprint,runtimeCompatibility,reloadEpoch,width,height,batches,result,resultCount,demand,remainders,facility,groupedPlanks);
         if(canonical.getBytes(StandardCharsets.UTF_8).length>MAX_BYTES)throw new IllegalArgumentException("Choice byte bound");
     }
-    public BatchQuantities quantities(){return RecipeProduction.choiceDefinition(capability).quantities(demand,BatchQuantities.Role.ROOT);}
+    public BatchQuantities quantities(){return InstalledCraft.CHOICE.equals(capability) ? BatchQuantities.project(demand,resultCount,64,InstalledCraft.MAX_BATCHES,BatchQuantities.Role.ROOT) : RecipeProduction.choiceDefinition(capability).quantities(demand,BatchQuantities.Role.ROOT);}
     public long deliveryForBatch(int index){batch(index);return Math.min(resultCount,Math.subtractExact(demand,Math.multiplyExact((long)index,resultCount)));}
     public Batch batch(int index){return batches.get(index);}
     public int phaseBatchCount(){return groupedPlanks?1:batches.size();}

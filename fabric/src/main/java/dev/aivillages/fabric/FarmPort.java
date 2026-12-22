@@ -8,6 +8,8 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.*;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.*;
@@ -100,22 +102,39 @@ public final class FarmPort implements WorldPort {
             if(usable(p) && world.getBlockState(p).is(Blocks.CRAFTING_TABLE)){table=p.immutable();break;}
         if(table==null)return Outcome.BLOCKED;
         var movement=approach(table);if(movement!=Outcome.DONE)return movement;
-        var bread=new ItemStack(Items.BREAD,1);if(!villager.getInventory().canAddItem(bread))return Outcome.BLOCKED;
-        remove(Items.WHEAT,3);var leftover=villager.getInventory().addItem(bread);
-        if(!leftover.isEmpty())Block.popResource(world,villager.blockPosition(),leftover);
+        // Legacy farming promises exactly three plain wheat for one loaf at a table.
+        if (!world.getBlockState(table).is(Blocks.CRAFTING_TABLE) || !world.mayInteract(villager,table))return Outcome.BLOCKED;
+        var inventory=villager.getInventory();
+        var slots=FabricRecipeTransactions.copy(inventory);
+        var cells=new ArrayList<>(Collections.nCopies(9,ItemStack.EMPTY));
+        int filled=0;
+        for (var slot:slots) {
+            if (!FabricRecipeTransactions.plain(slot,Items.WHEAT))continue;
+            while (!slot.isEmpty() && filled<3) cells.set(filled++,slot.split(1));
+        }
+        if (filled!=3)return Outcome.BLOCKED;
+        var input=CraftingInput.of(3,3,cells);
+        var bread=world.getServer().getRecipeManager().getRecipeFor(RecipeType.CRAFTING,input,world)
+                .map(h -> InstalledRecipes.assemble(world,h.value(),input,9)).orElse(ItemStack.EMPTY);
+        if(!FabricRecipeTransactions.plain(bread,Items.BREAD) || bread.getCount()!=1)return Outcome.BLOCKED;
+        var next=FabricRecipeTransactions.insert(slots,inventory,bread.copy());
+        if (next==null)return Outcome.BLOCKED;
+        FabricRecipeTransactions.apply(inventory,next);
+        bread.onCraftedBySystem(world);
         crafted++;return Outcome.DONE;
     }
     private Outcome deliver() {
         if(count(Items.BREAD)==0)return Outcome.EXHAUSTED;var storage=storage();if(storage==null)return Outcome.EXHAUSTED;
         var movement=approach(home);if(movement!=Outcome.DONE)return movement;
-        for(int slot=0;slot<storage.getContainerSize();slot++) {
-            var existing=storage.getItem(slot);var bread=new ItemStack(Items.BREAD,1);if(!storage.canPlaceItem(slot,bread))continue;
-            if(existing.isEmpty()){storage.setItem(slot,bread);remove(Items.BREAD,1);storage.setChanged();return Outcome.DONE;}
-            if(ItemStack.isSameItemSameComponents(existing,bread) && existing.getCount()<Math.min(existing.getMaxStackSize(),storage.getMaxStackSize(existing))) {
-                existing.grow(1);remove(Items.BREAD,1);storage.setChanged();return Outcome.DONE;
-            }
-        }
-        return Outcome.EXHAUSTED;
+        var inventory=villager.getInventory();
+        var slots=FabricRecipeTransactions.copy(inventory);
+        var held=slots.stream().filter(s -> FabricRecipeTransactions.plain(s,Items.BREAD)).findFirst().orElse(ItemStack.EMPTY);
+        if(held.isEmpty())return Outcome.EXHAUSTED;
+        var next=FabricRecipeTransactions.insert(FabricRecipeTransactions.copy(storage),storage,held.split(1));
+        if(next==null)return Outcome.EXHAUSTED;
+        FabricRecipeTransactions.apply(inventory,slots);
+        FabricRecipeTransactions.apply(storage,next);
+        return Outcome.DONE;
     }
     private Container storage() {
         if(!usable(home))return null;var e=world.getBlockEntity(home);

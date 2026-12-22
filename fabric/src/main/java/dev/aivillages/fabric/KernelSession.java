@@ -819,13 +819,13 @@ public final class KernelSession implements AutoCloseable {
                     public Budgets.ResearchLimits issue(long now) { return researchLimits(now); }
                     public Budgets.ResearchLimits issue(CapabilityId capability,long now) {
                         var base=researchLimits(now);
-                        return (Procedure.is(capability) || RecipeProduction.is(capability) || CraftingTablePlacement.is(capability)) ? OakPlankProduction.researchLimits(now,base)
+                        return (Procedure.is(capability) || RecipeProduction.executable(capability) || CraftingTablePlacement.is(capability)) ? OakPlankProduction.researchLimits(now,base)
                                 : LogAcquisition.is(capability) ? OakLogDelivery.researchLimits(now,base) : base;
                     }
                 },new BootstrapController.ExecutionBudget() {
                     public Budgets.ExecutionLimits issue(long now) { return executionLimits(now); }
                     public Budgets.ExecutionLimits issue(CapabilityId capability,long now) {
-                        return (Procedure.is(capability) || RecipeProduction.is(capability) || CraftingTablePlacement.is(capability)) ? OakPlankProduction.executionLimits(now)
+                        return (Procedure.is(capability) || RecipeProduction.executable(capability) || CraftingTablePlacement.is(capability)) ? OakPlankProduction.executionLimits(now)
                                 : LogAcquisition.is(capability) ? OakLogDelivery.executionLimits(now) : executionLimits(now);
                     }
                 },clock,citizens,jobs);
@@ -1099,6 +1099,19 @@ public final class KernelSession implements AutoCloseable {
     }
 
     private ObservationSnapshot observe(CapabilityRequest request, ActorRef actor) {
+        if (InstalledCraft.ID.equals(request.capability())) {
+            long tick=server.overworld().getGameTime();
+            var ref=new ObservationRef(UUID.randomUUID(),tick,actor.dimension());
+            var bound=new ValidatedRequest(request,citizens.find(actor.citizenId()).owner(),ref);
+            var target="source:"+UUID.nameUUIDFromBytes(ResourceDelivery.sourceArea(request).toString().getBytes(StandardCharsets.UTF_8));
+            try {
+                var choice=productionActivities.inspectInstalled(bound);
+                return new ObservationSnapshot(ref,ObservationStatus.PRESENT,target,tick,1,Map.of(
+                        "recipe_supported",1L,"output_capacity",choice.demand(),"unknown_cells",0L,"missing_inputs",0L));
+            } catch (FabricConcreteRecipeChoices.Refused unavailable) {
+                return new ObservationSnapshot(ref,ObservationStatus.UNKNOWN,target,tick,1,Map.of("unknown_cells",1L));
+            }
+        }
         if (Procedure.is(request.capability())) return observeProcedure(request, actor);
         if(CraftingTablePlacement.is(request.capability())) {
             long tick=server.overworld().getGameTime();var context=citizens.find(actor.citizenId()).owner();var area=ResourceDelivery.sourceArea(request);
@@ -2116,6 +2129,27 @@ public final class KernelSession implements AutoCloseable {
         return new BootstrapController.Submission(id,change.accepted(),change.reason());
     }
     public Jobs.Job queuedJob(ServerPlayer player,UUID id){ready();return jobs.query(id,caller(player));}
+    BootstrapController.Submission requestCraft(ServerPlayer player,UUID citizenId,String output,int quantity,int[] at,boolean planned) {
+        ready();
+        var caller=caller(player);
+        var actor=citizens.query(citizenId,caller).actor();
+        if(productionActivities==null)return new BootstrapController.Submission(UUID.randomUUID(),false,Reason.UNSUPPORTED_PRIMITIVE);
+        if(!controls(actor,caller) || villager(actor)==null || villager(actor).level()!=player.level())
+            return new BootstrapController.Submission(UUID.randomUUID(),false,Reason.AUTHORITY_DENIED);
+        if(quantity<1 || quantity>64 || at.length!=6 && at.length!=9 && at.length!=12)
+            return new BootstrapController.Submission(UUID.randomUUID(),false,Reason.REQUEST_INVALID);
+        try {
+            var request=productionActivities.installed(actor,caller,output,quantity,at);
+            var page=loaded.repository().page(InstalledCraft.ID,"",16);
+            if(!page.complete())return new BootstrapController.Submission(UUID.randomUUID(),false,Reason.STALE_OBSERVATION);
+            if(planned)return submitProduction(request,caller,player,false,InstalledCraft.order(request).second());
+            return submitRequest(request,caller,player,false,null);
+        } catch(FabricConcreteRecipeChoices.Refused denied) {
+            return new BootstrapController.Submission(UUID.randomUUID(),false,denied.reason);
+        } catch(IllegalArgumentException invalid) {
+            return new BootstrapController.Submission(UUID.randomUUID(),false,Reason.REQUEST_INVALID);
+        }
+    }
     BootstrapController.Submission queueProduction(ServerPlayer player,UUID citizenId,String recipe,int quantity,int[] at) {
         ready();var owner=caller(player);var citizen=citizens.query(citizenId,owner);var actor=citizen.actor();
         var cap=switch(recipe) {
@@ -2125,7 +2159,8 @@ public final class KernelSession implements AutoCloseable {
             default->RecipeProduction.PlankMaterial.forOutput("minecraft:"+recipe.replace('-','_'))
                     .map(m->m.capability(1)).orElse(null);
         };
-        if(cap==null || (at.length!=6 && at.length!=9) || cap.equals(WoodenAxeProduction.ID) && at.length!=9)
+        if(cap==null)return requestCraft(player,citizenId,recipe,quantity,at,true);
+        if((at.length!=6 && at.length!=9) || cap.equals(WoodenAxeProduction.ID) && at.length!=9)
             return new BootstrapController.Submission(UUID.randomUUID(),false,Reason.REQUEST_INVALID);
         var dim=actor.dimension();
         var args=new java.util.HashMap<String,Value>();
@@ -2234,7 +2269,7 @@ public final class KernelSession implements AutoCloseable {
         Cuboid acquisition=null;
         if(gather && activityCheckpoints!=null)acquisition=new Cuboid(source.dimension(),source.x()-4,source.y()-1,source.z()-4,
                 source.x()+4,source.y()+1,source.z()+4);
-        boolean observedDestination=worldAccess.inspectRecipeContainer(destination,RecipeProduction.of(request.capability()).output())
+        boolean observedDestination=InstalledCraft.ID.equals(request.capability()) || worldAccess.inspectRecipeContainer(destination,RecipeProduction.of(request.capability()).output())
                 .status()==ObservationStatus.PRESENT;
         boolean grouped=!gather && additionalSource==null && request.capability().equals(BirchPlankProduction.ID)
                 && ((IntValue)request.arguments().get("amount")).value()>32 && !source.equals(destination);
@@ -2299,6 +2334,14 @@ public final class KernelSession implements AutoCloseable {
                 if(!controls(actor,job.origin()) || !citizens.available(actor) || villager(actor)==null
                         || worldAccess.permit(request,Effect.OBSERVE,new SurvivalGateway.Cell(target.dimension(),target.x(),target.y(),target.z()))!=null)
                     return dev.aivillages.core.kernel.runtime.activity.ActivityRuntime.Availability.unavailable();
+                if(InstalledCraft.ID.equals(request.request().capability())) {
+                    var output=InstalledCraft.order(request.request()).output();
+                    var destination=worldAccess.recipeContainer(target);
+                    if(destination==null)return ActivityRuntime.Availability.unavailable();
+                    return new ActivityRuntime.Availability(true,server.overworld().getGameTime(),
+                            InstalledRecipes.stock(destination,output),InstalledRecipes.stock(villager(actor).getInventory(),output),
+                            "Current counts, separate from credited production",settled);
+                }
                 var id=request.request().capability();var item=LogAcquisition.is(id)?LogAcquisition.item(id):RecipeProduction.is(id)?RecipeProduction.of(id).output():ResourceDelivery.WHEAT;
                 var stock=worldAccess.resourceContainer(target,item);var held=worldAccess.resourceInventory(actor,item);
                 if(stock.status()!=ObservationStatus.PRESENT || held.status()!=ObservationStatus.PRESENT || stock.reason()!=null || held.reason()!=null)

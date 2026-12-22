@@ -113,6 +113,12 @@ public final class RecipeProduction {
 
     public static boolean additionalPlank(CapabilityId id) {return id != null && ADDITIONAL_PLANKS.containsKey(id);}
 
+    /** Only fixed v1 projections have a Definition. Ordinary recipe data belongs to the invocation. */
+    public static boolean executable(CapabilityId id) { return InstalledCraft.ID.equals(id) || is(id); }
+    public static CapabilitySpec spec(CapabilityId id) { return InstalledCraft.ID.equals(id) ? InstalledCraft.SPEC : of(id).spec(); }
+    public static ResourceDelivery.ItemIdentity output(CapabilityRequest request) {
+        return InstalledCraft.ID.equals(request.capability()) ? InstalledCraft.order(request).output() : of(request.capability()).output();
+    }
     public static boolean is(CapabilityId id) {return BirchPlankProduction.ID.equals(id) || OakPlankProduction.ID.equals(id) || StickProduction.ID.equals(id) || WoodenAxeProduction.ID.equals(id) || CraftingTableProduction.ID.equals(id) || additionalPlank(id);}
     public static Definition of(CapabilityId id) {
         if(BirchPlankProduction.ID.equals(id))return BIRCH_PLANKS;
@@ -142,6 +148,7 @@ public final class RecipeProduction {
         throw new IllegalArgumentException("Unsupported static recipe");
     }
     public static boolean permits(CapabilityId id,Operation op) {
+        if(InstalledCraft.ID.equals(id))return InstalledCraft.operations().contains(op);
         if(!is(id))return false;
         return op==Operation.MOVE_TO_INPUT || op==Operation.MOVE_TO_DESTINATION
                 || id.equals(WoodenAxeProduction.ID) && op.axe()
@@ -152,6 +159,7 @@ public final class RecipeProduction {
                 || additionalPlank(id) && op.variantPlank();
     }
     public static List<Operation> operations(CapabilityId id) {
+        if(InstalledCraft.ID.equals(id))return InstalledCraft.operations();
         if (additionalPlank(id)) return List.of(Operation.OBSERVE_PLANK_VARIANT_INPUTS, Operation.MOVE_TO_INPUT,
                 Operation.WITHDRAW_PLANK_VARIANT_INPUT, Operation.CRAFT_PLANK_VARIANT, Operation.MOVE_TO_DESTINATION,
                 Operation.TRANSFER_PLANK_VARIANT);

@@ -2,6 +2,7 @@ package dev.aivillages.fabric;
 
 import dev.aivillages.core.kernel.*;
 import dev.aivillages.core.kernel.production.RecipeChoice;
+import dev.aivillages.core.kernel.production.RecipeSources;
 import dev.aivillages.core.kernel.runtime.activity.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -39,8 +40,115 @@ final class FabricProductionActivities {
         this.registeredStorageCurrent=registeredStorageCurrent;
     }
 
+    static RecipeSources installedSources(CapabilityRequest request) {
+        var first=((ContainerValue)request.arguments().get("source")).value();
+        var second=InstalledCraft.order(request).second();
+        return new RecipeSources(second==null?List.of(first):List.of(first,second));
+    }
+
+    static RecipeTransaction.ChoiceAuthority installedAuthority(FabricGatewayWorld world,AuthorityPolicy policy,ValidatedRequest request) {
+        var worker=((ActorValue)request.request().arguments().get("actor")).value();
+        var sources=installedSources(request.request()).containers();
+        var target=ResourceDelivery.destinationAddress(request.request());
+        return new RecipeTransaction.ChoiceAuthority() {
+            private boolean permitted(Effect effect,ContainerRef cell) {
+                return policy.currentlyAllows(worker,effect,request.context())
+                        && world.permit(request,effect,new SurvivalGateway.Cell(cell.dimension(),cell.x(),cell.y(),cell.z()))==null;
+            }
+            public boolean permits(TrustedContext caller,ActorRef actor,ContainerRef box,RecipeTransaction.ChoicePhase phase) {
+                return request.context().equals(caller) && worker.equals(actor)
+                        && (sources.contains(box) && permitted(Effect.WITHDRAW,box)
+                            || target.equals(box) && permitted(Effect.TRANSFER,box));
+            }
+            public boolean permitsFacility(TrustedContext caller,ActorRef actor,FacilityRef site,RecipeTransaction.ChoicePhase phase) {
+                return request.context().equals(caller) && worker.equals(actor)
+                        && InstalledCraft.order(request.request()).table() && InstalledCraft.worksite(request.request()).equals(site)
+                        && permitted(Effect.CRAFT,new ContainerRef(site.dimension(),site.x(),site.y(),site.z()));
+            }
+        };
+    }
+
+    CapabilityRequest installed(ActorRef actor,TrustedContext owner,String target,int quantity,int[] at) {
+        var dimension=actor.dimension();
+        var from=new ContainerRef(dimension,at[0],at[1],at[2]);
+        var to=new ContainerRef(dimension,at[3],at[4],at[5]);
+        var extra=at.length>6?new ContainerRef(dimension,at[6],at[7],at[8]):null;
+        var args=new HashMap<String,Value>();
+        args.put("actor",new ActorValue(actor));args.put("amount",new IntValue(quantity));
+        args.put("source",new ContainerValue(from));args.put("destination",new ContainerValue(to));
+        var ref=new ObservationRef(UUID.randomUUID(),level.getGameTime(),dimension);
+        var scope=new ValidatedRequest(new CapabilityRequest(InstalledCraft.ID,args),owner,ref);
+        if (!allowed(scope,Effect.TRANSFER,to) || !allowed(scope,Effect.WITHDRAW,from)
+                || extra!=null && !allowed(scope,Effect.OBSERVE,extra))
+            throw new FabricConcreteRecipeChoices.Refused(Outcomes.Reason.AUTHORITY_DENIED);
+        boolean table=extra!=null && (at.length==12 || world.loadedForDiscovery(pos(extra))
+                && level.getBlockState(pos(extra)).is(Blocks.CRAFTING_TABLE));
+        ContainerRef second=at.length==12 ? new ContainerRef(dimension,at[9],at[10],at[11]) : table ? null : extra;
+        var site=table?extra:from;
+        var worksite=new FacilityRef(dimension,site.x(),site.y(),site.z());
+        RecipeChoice.FacilityBinding facility=null;
+        if(table) {
+            if (!allowed(scope,Effect.CRAFT,site) || !world.discoverable(actor,pos(site),Effect.CRAFT))
+                throw new FabricConcreteRecipeChoices.Refused(Outcomes.Reason.AUTHORITY_DENIED);
+            if (!level.getBlockState(pos(site)).is(Blocks.CRAFTING_TABLE))
+                throw new FabricConcreteRecipeChoices.Refused(Outcomes.Reason.FACILITY_MISSING);
+            var identity=FabricFacilityIdentity.capture(level,pos(site));
+            if(identity==null)throw new FabricConcreteRecipeChoices.Refused(Outcomes.Reason.BUDGET_EXHAUSTED);
+            facility=new RecipeChoice.FacilityBinding(worksite,identity);
+        }
+        var stock=new LinkedHashMap<ContainerRef,List<net.minecraft.world.item.ItemStack>>();
+        for(var box:second==null?List.of(from):List.of(from,second)) {
+            if(!allowed(scope,Effect.WITHDRAW,box) || !world.discoverable(actor,pos(box),Effect.OBSERVE))
+                throw new FabricConcreteRecipeChoices.Refused(Outcomes.Reason.AUTHORITY_DENIED);
+            var container=world.recipeContainer(box);
+            if(container==null || container.getContainerSize()>128)
+                throw new FabricConcreteRecipeChoices.Refused(Outcomes.Reason.TARGET_UNAVAILABLE);
+            stock.put(box,FabricRecipeTransactions.copy(container));
+        }
+        var output=new ResourceDelivery.ItemIdentity(target.contains(":") ? target : "minecraft:"+target.replace('-','_'),"default");
+        var choice=InstalledRecipes.discover(level,output,quantity,stock,facility);
+        args.put("order",InstalledCraft.Order.of(choice,second));
+        args.put("worksite",new FacilityValue(worksite));
+        args.put("batches",new IntValue(choice.batches().size()));
+        var bound=new ValidatedRequest(new CapabilityRequest(InstalledCraft.ID,args),owner,ref);
+        var failure=world.validateActivityChoice(InstalledCraft.exact(bound),choice,
+                installedAuthority(world,authority,bound),installedSources(bound.request()));
+        if(failure!=null)throw new FabricConcreteRecipeChoices.Refused(failure);
+        return bound.request();
+    }
+
+    RecipeChoice inspectInstalled(ValidatedRequest bound) {
+        return world.selectActivityChoice(InstalledCraft.exact(bound),installedAuthority(world,authority,bound),
+                installedSources(bound.request()));
+    }
+
+    private void planInstalled(Jobs.Job job) {
+        var control=job.activity().production();
+        try {
+            var choice=inspectInstalled(job.request());
+            var method=pin(job,InstalledCraft.ID,choice.semanticFingerprint(),2);
+            if(method==null)throw new FabricConcreteRecipeChoices.Refused(Outcomes.Reason.KNOWLEDGE_REQUIRED);
+            var request=job.request().request();
+            var from=((ContainerValue)request.arguments().get("source")).value();
+            var worker=world.recipeActor(job.responsible());
+            if(worker==null)throw new FabricConcreteRecipeChoices.Refused(Outcomes.Reason.ACTOR_UNAVAILABLE);
+            var travel=FabricProductionTravel.recipe(position(worker),from,ResourceDelivery.destinationAddress(request),
+                    choice.facility()==null?null:choice.facility().reference(),null);
+            var decision=planner.installed(job,choice,method,FabricProductionTravel.recipeQuote(travel),
+                    jobs.remainingAllowance(job.id(),job.origin()));
+            var next=control.prepared(control.memory(),decision.plan(),decision.proposal().id(),decision.coveredActions());
+            var change=jobs.prepareActivity(decision.proposal(),job.origin(),next);
+            if (!change.accepted() && jobs.ready())jobs.transition(job.id(),job.guard(),Jobs.State.FAILED,change.reason(),job.origin());
+        } catch(FabricConcreteRecipeChoices.Refused refusal) {
+            jobs.transition(job.id(),job.guard(),Jobs.State.FAILED,refusal.reason,job.origin());
+        } catch(Budgets.Exhausted exhausted) {
+            jobs.transition(job.id(),job.guard(),Jobs.State.FAILED,Outcomes.Reason.BUDGET_EXHAUSTED,job.origin());
+        }
+    }
+
     /** Reject known unsupported component inputs before admitting a new simple plank goal. */
     Outcomes.Reason intakeFailure(CapabilityRequest request,boolean gather,ContainerRef additionalSource) {
+        if(InstalledCraft.ID.equals(request.capability()))return null;
         var definition=RecipeProduction.of(request.capability());
         var family=RecipeProduction.PlankMaterial.forOutput(definition.output().id());
         if(gather || family.isEmpty())return null;
@@ -103,6 +211,7 @@ final class FabricProductionActivities {
                     || clock.millis()>=job.allowance().deadlineEpochMillis() || !previousCheckpointSettled.test(job)
                     || !authority.currentlyAllows(job.responsible(),Effect.OBSERVE,job.origin()))continue;
             try {
+                if(InstalledCraft.ID.equals(job.request().request().capability())) {planInstalled(job);return;}
                 var frame=observe(job);
                 var observed=dev.aivillages.core.kernel.production.planning.PlanningCoordinator.observationStamp(frame);
                 if(control.nextCheckMillis()==Long.MAX_VALUE && observed.equals(waitingObservations.get(job.id())))continue;
@@ -160,6 +269,7 @@ final class FabricProductionActivities {
     }
 
     RecipeTransaction.ChoiceAuthority choiceAuthority(Jobs.Job root,ValidatedRequest request) {
+        if(InstalledCraft.CHOICE.equals(request.request().capability()))return installedAuthority(world,authority,request);
         var actor=root.responsible();
         var sources=ActivityRecipeEvidence.authorizedSources(root);
         var destination=((ContainerValue)request.request().arguments().get("destination")).value();
@@ -225,6 +335,7 @@ final class FabricProductionActivities {
                     original.observedTick(),original.scannedCells(),original.counts());
         var counts=new HashMap<>(original.counts());
         counts.put("unknown_cells",0L);counts.put("recipe_supported",1L);
+        if(InstalledCraft.ID.equals(invocation.request().capability()))return original;
         var output=RecipeProduction.of(invocation.request().capability()).output();
         counts.put("output_capacity",(long)world.inspectRecipeContainer(ResourceDelivery.destinationAddress(invocation.request()),output).capacity());
         return new ObservationSnapshot(original.reference(),ObservationStatus.PRESENT,original.targetIdentity(),

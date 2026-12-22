@@ -154,7 +154,7 @@ public final class PlanningModel {
     public record Action(Kind kind,String recipe,CapabilityId capability,Map<RecipeChoice.ItemKey,Long> inputs,
                          RecipeChoice.ItemKey result,int yield,long requestedDemand,boolean rootOutput,Cost allowance,String sourceKey) {
         public Action {Objects.requireNonNull(kind);Objects.requireNonNull(capability);inputs=Map.copyOf(inputs);Objects.requireNonNull(result);Objects.requireNonNull(allowance);text(recipe,128);text(sourceKey,128);
-            if(yield<0 || yield>4 || requestedDemand<1 || requestedDemand>64 || inputs.size()>9 || inputs.values().stream().anyMatch(n->n<1 || n>64))throw new IllegalArgumentException("Bounded proposed action required");}
+            if(yield<0 || yield>(InstalledCraft.CHOICE.equals(capability)?64:4) || requestedDemand<1 || requestedDemand>64 || inputs.size()>9 || inputs.values().stream().anyMatch(n->n<1 || n>64))throw new IllegalArgumentException("Bounded proposed action required");}
         public Map<String,Object> value(){return Map.of("kind",kind.name(),"recipe",recipe,"capability",Map.of("name",capability.name(),"version",capability.version()),"inputs",inputs.entrySet().stream().sorted(Comparator.comparing(e->itemOrder(e.getKey()))).map(e->Map.of("item",e.getKey().value(),"units",e.getValue())).toList(),"result",result.value(),"yield",yield,"demand",requestedDemand,"root",rootOutput,"source",sourceKey);}
         public String token(int index){return "proposal-action:"+digest(Map.of("index",index,"action",value()));}
     }

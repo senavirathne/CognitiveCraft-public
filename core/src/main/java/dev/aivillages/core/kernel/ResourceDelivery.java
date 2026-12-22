@@ -94,13 +94,13 @@ public final class ResourceDelivery {
         return CropDelivery.ID.equals(id) || resource(id);
     }
     public static boolean resource(CapabilityId id) {
-        return Procedure.spec(id).isPresent() || LogAcquisition.is(id) || RecipeProduction.is(id) || CraftingTablePlacement.is(id);
+        return Procedure.spec(id).isPresent() || LogAcquisition.is(id) || RecipeProduction.executable(id) || CraftingTablePlacement.is(id);
     }
     public static Optional<CapabilitySpec> spec(CapabilityId id) {
         if (Procedure.is(id)) return Procedure.spec(id);
         return CraftingTablePlacement.is(id) ? Optional.of(CraftingTablePlacement.SPEC) : id.equals(CropDelivery.ID) ? Optional.of(CropDelivery.SPEC)
                 : LogAcquisition.is(id) ? Optional.of(LogAcquisition.spec(id))
-                : RecipeProduction.is(id) ? Optional.of(RecipeProduction.of(id).spec()) : Optional.empty();
+                : RecipeProduction.executable(id) ? Optional.of(RecipeProduction.spec(id)) : Optional.empty();
     }
     public static boolean completed(ValidatedRequest bound, UUID run, List<CropDelivery.CropReceipt> crops,
                                     List<Receipt> resources) {
@@ -111,6 +111,11 @@ public final class ResourceDelivery {
         if(CraftingTablePlacement.is(bound.request().capability()))return crops.isEmpty() && CraftingTablePlacement.completed(bound,run,resources);
         if (bound.request().capability().equals(CropDelivery.ID))
             return resources.isEmpty() && CropDelivery.completed(bound, run, crops);
+        if (InstalledCraft.ID.equals(bound.request().capability())) {
+            try { return crops.isEmpty() && InstalledCraft.quantity(bound,run,resources)
+                    == ((IntValue)bound.request().arguments().get("amount")).value(); }
+            catch (RuntimeException invalid) { return false; }
+        }
         if (RecipeProduction.additionalPlank(bound.request().capability())) {
             if (!crops.isEmpty()) return false;
             try {
@@ -126,6 +131,7 @@ public final class ResourceDelivery {
     }
 
     public static boolean matches(ValidatedRequest bound, UUID run, Receipt r) {
+        if(InstalledCraft.ID.equals(bound.request().capability()))return InstalledCraft.matches(bound,run,r);
         if(r.choice()!=null)return false;
         if (Procedure.is(bound.request().capability())) return Procedure.matches(bound, run, r);
         if(CraftingTablePlacement.is(bound.request().capability()))return CraftingTablePlacement.matches(bound,run,r);
@@ -142,6 +148,7 @@ public final class ResourceDelivery {
     public static long quantity(ValidatedRequest bound, UUID run, List<Receipt> receipts) {
         if (Procedure.is(bound.request().capability())) return Procedure.quantity(bound, run, receipts);
         if(CraftingTablePlacement.is(bound.request().capability()))return CraftingTablePlacement.quantity(bound,run,receipts);
+        if(InstalledCraft.ID.equals(bound.request().capability()))return InstalledCraft.quantity(bound,run,receipts);
         if(RecipeProduction.is(bound.request().capability()))return TransformationDelivery.quantity(bound,run,receipts);
         if (!LogAcquisition.is(bound.request().capability()) || receipts.size() > MAX_RECEIPTS)
             throw new IllegalArgumentException("Unsupported resource evidence");

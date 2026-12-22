@@ -2,6 +2,7 @@ package dev.aivillages.providers;
 
 import dev.aivillages.core.kernel.Budgets;
 import dev.aivillages.core.kernel.Contracts;
+import dev.aivillages.core.kernel.InstalledCraft;
 import dev.aivillages.core.kernel.CropDelivery;
 import dev.aivillages.core.kernel.ResourceDelivery;
 import dev.aivillages.core.kernel.Procedure;
@@ -289,7 +290,8 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
             if (ResourceDelivery.isDelivery(call.request.capability().id())
                     && ir.get("body") instanceof Map<?, ?>) {
                 var normalized = new java.util.HashMap<String, Object>(ir);
-                normalized.put("body",(dev.aivillages.core.kernel.RecipeProduction.is(call.request.capability().id()) || dev.aivillages.core.kernel.CraftingTablePlacement.is(call.request.capability().id()))
+                normalized.put("body",InstalledCraft.ID.equals(call.request.capability().id())
+                        ? craftBody(ir.get("body"),call.request.primitives()) : (dev.aivillages.core.kernel.RecipeProduction.is(call.request.capability().id()) || dev.aivillages.core.kernel.CraftingTablePlacement.is(call.request.capability().id()))
                         ? plankIrBody(ir.get("body"),call.request.primitives(),plankYield(call.request.capability().id()))
                         : cropIrBody(ir.get("body"), call.request.primitives()));
                 ir = normalized;
@@ -518,7 +520,8 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
                 .map(Contracts.PrimitiveSignature::id).toList();
         List<String> fingerprints = request.primitives().stream()
                 .map(Contracts.PrimitiveSignature::fingerprint).distinct().toList();
-        Map<String, Object> bodyShape = (dev.aivillages.core.kernel.RecipeProduction.is(spec.id()) || dev.aivillages.core.kernel.CraftingTablePlacement.is(spec.id()))
+        Map<String, Object> bodyShape = InstalledCraft.ID.equals(spec.id()) ? craftShape(request.primitives())
+                : (dev.aivillages.core.kernel.RecipeProduction.is(spec.id()) || dev.aivillages.core.kernel.CraftingTablePlacement.is(spec.id()))
                 ? plankBodyShape(request.primitives(),plankYield(spec.id())) : ResourceDelivery.isDelivery(spec.id())
                 ? cropBodyShape(request.primitives()) : Map.of("type", "array",
                         "items", nodeShape(2, primitiveIds, fingerprints, true),
@@ -535,7 +538,11 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
         String wire = StrictJson.canonical(Map.of("model", config.model(), "stream", false,
                 "format", shape, "options", Map.of("temperature", 0, "num_predict", config.maxOutputTokens()),
                 "messages", List.of(Map.of("role", "system", "content",
-                        spec.id().equals(dev.aivillages.core.kernel.CraftingTablePlacement.ID)
+                        InstalledCraft.ID.equals(spec.id())
+                                ? "Return JSON only. Select the observation ID for preflight. Select six distinct cycle IDs in causal order. "
+                                + "Movement is required before each physical action. Input supplies ingredients, the worksite supports assembly, "
+                                + "and the destination receives output. Use the runtime batch count. Return result param amount."
+                                :                         spec.id().equals(dev.aivillages.core.kernel.CraftingTablePlacement.ID)
                                 ? "Return JSON proposal only. Preflight cognitivecraft:observe_table_site, batchSize 1, result param amount. Select exactly four cycle IDs in order: cognitivecraft:move_to_input, cognitivecraft:withdraw_table_item, cognitivecraft:move_to_placement, cognitivecraft:place_crafting_table. Runtime actor/source/target/amount. One existing item is consumed to place a real table at the exact approved site. No crafting, harvesting, searching or dependencies."
                                 : spec.id().equals(dev.aivillages.core.kernel.CraftingTableProduction.ID)
                                 ? "Return JSON proposal only. Select cognitivecraft:observe_table_inputs as preflight, batchSize 1 and result param amount. "
@@ -591,6 +598,34 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
         } catch(StrictJson.Invalid invalid) { throw new IllegalArgumentException("Canonical material facts required",invalid); }
     }
 
+    private static Map<String,Object> craftShape(List<Contracts.PrimitiveSignature> primitives) {
+        var cycle=primitives.stream().filter(p -> !p.effects().contains(Contracts.Effect.OBSERVE))
+                .map(Contracts.PrimitiveSignature::id).sorted().toList();
+        var observe=primitives.stream().filter(p -> p.effects().contains(Contracts.Effect.OBSERVE))
+                .map(Contracts.PrimitiveSignature::id).toList();
+        return Map.of("type","object","required",List.of("preflight","cycle","result"),"additionalProperties",false,
+                "properties",Map.of("preflight",Map.of("type","string","enum",observe),
+                        "cycle",Map.of("type","array","minItems",6,"maxItems",6,
+                                "items",Map.of("type","string","enum",cycle)),
+                        "result",Map.of("type","object","required",List.of("param"),"additionalProperties",false,
+                                "properties",Map.of("param",Map.of("type","string","enum",List.of("amount"))))));
+    }
+
+    /** Bind signatures only. Never sort, complete or correct the proposed cycle. */
+    private static List<Object> craftBody(Object proposal,List<Contracts.PrimitiveSignature> primitives) {
+        if (!(proposal instanceof Map<?,?> p) || !p.keySet().equals(java.util.Set.of("preflight","cycle","result"))
+                || !(p.get("preflight") instanceof String first) || !(p.get("cycle") instanceof List<?> cycle)
+                || cycle.size()!=6 || !Map.of("param","amount").equals(p.get("result")))
+            throw new IllegalArgumentException("Craft proposal");
+        var calls=new java.util.ArrayList<Object>();
+        for (var op:cycle) {
+            if (!(op instanceof String id)) throw new IllegalArgumentException("Craft operation");
+            calls.add(plankCall(id,primitives));
+        }
+        return List.of(plankCall(first,primitives),Map.of("op","repeat","count",Map.of("param","batches"),"body",calls),
+                Map.of("op","result","value",p.get("result")));
+    }
+
     private static int plankYield(Contracts.CapabilityId capability) {
         return dev.aivillages.core.kernel.CraftingTablePlacement.is(capability) ? 1
                 : dev.aivillages.core.kernel.RecipeProduction.of(capability).outputPerBatch();
@@ -630,7 +665,7 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
         var primitive=primitives.stream().filter(p->p.id().equals(id)).findFirst().orElseThrow(()->new IllegalArgumentException("Unregistered recipe primitive"));
         var args=new java.util.LinkedHashMap<String,Object>();
         for(var parameter:primitive.parameters()) {
-            if(!List.of("actor","source","destination","amount","table","target").contains(parameter.name()))throw new IllegalArgumentException("Recipe binding");
+            if(!List.of("actor","source","destination","amount","table","target","worksite").contains(parameter.name()))throw new IllegalArgumentException("Recipe binding");
             args.put(parameter.name(),Map.of("param",parameter.name()));
         }
         return Map.of("op","call","kind","primitive","id",id,"version",(long)primitive.version(),"fingerprint",primitive.fingerprint(),

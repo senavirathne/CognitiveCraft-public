@@ -58,6 +58,10 @@ public final class ActivityRecipeEvidence {
         var explicit=((ContainerValue)invocation.request().arguments().get("source")).value();
         var sources=new LinkedHashSet<ContainerRef>();
         sources.add(explicit);
+        if(InstalledCraft.CHOICE.equals(invocation.request().capability()) || InstalledCraft.ID.equals(invocation.request().capability())) {
+            var extra=InstalledCraft.order(invocation.request()).second();
+            if(extra!=null)sources.add(extra);
+        }
         var holders=new LinkedHashSet<ActorRef>();
         for(var batch:choice.batches())for(var binding:batch.bindings()) {
             if(binding.source()!=null)sources.add(binding.source());else holders.add(binding.heldBy());
@@ -99,12 +103,12 @@ public final class ActivityRecipeEvidence {
         var source=((ContainerValue)bound.request().arguments().get("source")).value();
         return new Receipt(id,bound.context(),run,operation,batch,
                 ((ActorValue)bound.request().arguments().get("actor")).value(),ResourceLeases.point(source),
-                ResourceDelivery.destinationAddress(bound.request()),RecipeProduction.of(bound.request().capability()).output(),
+                ResourceDelivery.destinationAddress(bound.request()),RecipeProduction.output(bound.request()),
                 stage,quantity,new BlockPosition(source.dimension(),source.x(),source.y(),source.z()),List.of(),null,null,witness);
     }
 
     public static boolean boundReceipt(ValidatedRequest bound,UUID run,Receipt receipt) {
-        return receipt.choice()!=null && RecipeProduction.is(bound.request().capability()) && run.equals(receipt.runId())
+        return receipt.choice()!=null && RecipeProduction.executable(bound.request().capability()) && run.equals(receipt.runId())
                 && receipt.equals(receipt(bound,receipt.receiptId(),run,receipt.operationId(),receipt.batchId(),
                         receipt.stage(),receipt.quantity(),receipt.choice()));
     }
@@ -137,6 +141,16 @@ public final class ActivityRecipeEvidence {
         if(receipts.isEmpty())return 0;
         RecipeChoice choice=step.choice().recipe();
         if(receipts.size()>choice.phaseBatchCount()*PHASES.size())throw new IllegalArgumentException("Exact-choice receipt bound");
+        return phases(receipts,r -> matches(job,attempt,step,r), (batch,phase) -> switch(phase) {
+            case WITHDRAW -> choice.phaseBatches(batch).stream().mapToLong(plan->plan.withdrawals().size()).sum();
+            case CRAFT -> choice.phaseProduction(batch);
+            case DEPOSIT -> choice.phaseDelivery(batch);
+            default -> throw new IllegalStateException("Exact recipe receipt phase");
+        });
+    }
+
+    public static long phases(List<Receipt> receipts, java.util.function.Predicate<Receipt> valid,
+                              java.util.function.ToLongBiFunction<Integer,Stage> units) {
         var operations=new HashSet<UUID>();
         var tokens=new HashSet<UUID>();
         var batchIds=new HashSet<UUID>();
@@ -146,18 +160,13 @@ public final class ActivityRecipeEvidence {
             Receipt receipt=receipts.get(index);
             int batch=index/PHASES.size();
             Stage phase=PHASES.get(index%PHASES.size());
-            if(!matches(job,attempt,step,receipt) || receipt.choice().batch()!=batch || receipt.stage()!=phase
+            if(!valid.test(receipt) || receipt.choice().batch()!=batch || receipt.stage()!=phase
                     || !operations.add(receipt.operationId()) || !tokens.add(receipt.choice().journalToken())
                     || (phase==Stage.WITHDRAW ? !batchIds.add(receipt.batchId()) :
                             !receipt.batchId().equals(previous.batchId()))
                     || previous!=null && !previous.choice().custodyAfter().equals(receipt.choice().custodyBefore()))
                 throw new IllegalArgumentException("Exact-choice phase lineage");
-            long physical=switch(phase) {
-                case WITHDRAW -> choice.phaseBatches(batch).stream().mapToLong(plan->plan.withdrawals().size()).sum();
-                case CRAFT -> choice.phaseProduction(batch);
-                case DEPOSIT -> choice.phaseDelivery(batch);
-                default -> throw new IllegalStateException("Exact-choice phase");
-            };
+            long physical=units.applyAsLong(batch,phase);
             if(receipt.quantity()!=physical)throw new IllegalArgumentException("Exact-choice physical quantity");
             if(phase==Stage.DEPOSIT)delivered=Math.addExact(delivered,physical);
             previous=receipt;

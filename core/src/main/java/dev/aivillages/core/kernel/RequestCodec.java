@@ -49,6 +49,11 @@ public final class RequestCodec {
                 Map<String, Object> value = map(entry.getValue(), path);
                 String type = Outcomes.string(value, "type", path);
                 Value parsed = switch (type) {
+                    case "CRAFT" -> {
+                        if (!stored || !InstalledCraft.ID.equals(id) || !"order".equals(entry.getKey()))
+                            throw new StrictJson.Invalid(path,"STORED_CRAFT_ONLY");
+                        yield InstalledCraft.Order.read(value);
+                    }
                     case "LOGISTICS" -> {
                         if (!stored || !LogisticsInvocation.registered(id) || !"logistics".equals(entry.getKey()))
                             throw new StrictJson.Invalid(path, "STORED_LOGISTICS_ONLY");
@@ -95,6 +100,8 @@ public final class RequestCodec {
                 typed.put(entry.getKey(), parsed);
             }
             var request = new CapabilityRequest(id, typed, held);
+            if (InstalledCraft.ID.equals(id) && (!stored || !InstalledCraft.valid(request)))
+                throw new StrictJson.Invalid("$.arguments","INVALID_CRAFT_BINDING");
             if (LogisticsInvocation.registered(id) && (!stored || !LogisticsInvocation.valid(request)))
                 throw new StrictJson.Invalid("$.arguments", "INVALID_LOGISTICS_BINDING");
             return new Valid(request);
@@ -111,7 +118,8 @@ public final class RequestCodec {
             Value value = entry.getValue();
             Map<String, Object> fields = new LinkedHashMap<>();
             fields.put("type", value.type().name());
-            if (value instanceof LogisticsInvocation invocation) fields.putAll(invocation.fields());
+            if (value instanceof InstalledCraft.Order order) fields.putAll(order.fields());
+            else if (value instanceof LogisticsInvocation invocation) fields.putAll(invocation.fields());
             else if (value instanceof BlueprintValue blueprint) {
                 fields.put("schema",(long)blueprint.value().schema());fields.put("sha256",blueprint.value().sha256());
             } else if (value instanceof IntValue number) fields.put("value", number.value());

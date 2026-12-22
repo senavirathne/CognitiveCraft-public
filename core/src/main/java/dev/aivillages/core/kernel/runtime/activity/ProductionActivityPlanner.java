@@ -46,6 +46,53 @@ public final class ProductionActivityPlanner {
                 selected.proposal().coveredActionTokens());
     }
 
+    /** One supplied-stock transformation, with one action per verified native batch.
+     * No prerequisites or intermediate effects can be inferred from the name of the output. */
+    public Decision installed(Jobs.Job root,dev.aivillages.core.kernel.production.RecipeChoice choice,
+                              MethodPin method,Cost perBatch,Budgets.Limits remaining) {
+        var bound=root.request();
+        var request=bound.request();
+        var order=InstalledCraft.order(request);
+        var production=root.activity().production();
+        if (!InstalledCraft.valid(request) || !order.equals(InstalledCraft.Order.of(choice,order.second()))
+                || method==null || !method.usable() || !method.capability().equals(choice.capability())
+                || !method.semanticFingerprint().equals(choice.semanticFingerprint())
+                || root.fulfilled()!=0 || !root.activity().steps().isEmpty() || production.plan()!=null
+                || remaining.deadlineEpochMillis()!=root.allowance().deadlineEpochMillis())
+            throw new IllegalArgumentException("Original installed recipe proposal");
+        var budget=budget(root);
+        var total=perBatch.times(choice.batches().size());
+        if (!budget.fits(total)) throw new Budgets.Exhausted();
+        var source=((ContainerValue)request.arguments().get("source")).value();
+        var target=ResourceDelivery.destinationAddress(request);
+        var policy=new Policy(root.responsible(),Set.of(root.responsible()),
+                Set.copyOf(ActivityRecipeEvidence.authorizedSources(root)),Set.of(target),Set.of(),source,
+                order.table()?InstalledCraft.worksite(request):null,false,false,0,64,false,false);
+        var goal=new Goal(Mode.MAKE_NEW,choice.result(),choice.demand(),target,policy);
+        var actions=new ArrayList<Action>();
+        var tokens=new ArrayList<String>();
+        for (int i=0;i<choice.batches().size();i++) {
+            var inputs=new HashMap<dev.aivillages.core.kernel.production.RecipeChoice.ItemKey,Long>();
+            for (var cell:choice.batch(i).bindings())inputs.merge(cell.item(),1L,Math::addExact);
+            var action=new Action(Kind.PRODUCE,choice.recipe(),choice.capability(),inputs,choice.result(),choice.resultCount(),
+                    choice.deliveryForBatch(i),true,perBatch,choice.digest());
+            actions.add(action);
+            tokens.add(action.token(i));
+        }
+        var plan=new ValidatedPlan(root.origin().scope().worldId(),root.id(),root.origin().principal().id(),root.origin(),
+                goal,budget.initialDigest(),budget.absoluteDeadlineMillis(),actions,Map.of(choice.recipe(),method));
+        var q=choice.quantities();
+        var quantities=new ActivityPayload.Quantities(q.demand(),q.yield(),q.batches(),q.physicalOutput(),q.demand(),q.surplus(),0);
+        var limits=new EnumMap<Budgets.Kind,Long>(Budgets.Kind.class);
+        limits.putAll(remaining.maxima());
+        cap(limits,Budgets.Kind.ATTEMPTED_EFFECTS,total.effects());
+        cap(limits,Budgets.Kind.COMMITTED_EFFECTS,total.effects());
+        var proposal=new ActivityRuntime.Proposal(1,UUID.nameUUIDFromBytes(plan.digest().getBytes(StandardCharsets.US_ASCII)),
+                root.id(),root.guard(),plan.digest(),request,new ArtifactRef(InstalledCraft.ID,method.artifactHash()),
+                ActivityPayload.Choice.of(choice),quantities,new Budgets.Limits(limits,remaining.deadlineEpochMillis()),1,true,q.demand());
+        return new Decision(new PlanningModelDecision(production.memory(),"",true,0),proposal,ActivityPlan.of(plan,true),tokens);
+    }
+
     private static void requireOriginal(Jobs.Job root,Snapshot frame,Budgets.Limits remaining) {
         var request=root.request().request();
         if(root.activity()==null || root.activity().production()==null || root.activity().current()!=null || root.current()!=null && root.current().open()

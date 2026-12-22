@@ -63,7 +63,7 @@ public final class RequestValidator {
             if (!environment.available(destination, observation)) return invalid("$.arguments.destination");
         }
         if (spec.completion() == Completion.ATTRIBUTABLE_TRANSFORMATION_DELIVERY) {
-            if(!RecipeProduction.is(spec.id()) || !spec.equals(RecipeProduction.of(spec.id()).spec()) || !(values.get("actor") instanceof ActorValue actor)
+            if(!RecipeProduction.executable(spec.id()) || !spec.equals(RecipeProduction.spec(spec.id())) || !(values.get("actor") instanceof ActorValue actor)
                     || !(values.get("source") instanceof ContainerValue source)
                     || !(values.get("destination") instanceof ContainerValue destination)
                     || !actor.value().dimension().equals(source.value().dimension())
@@ -72,7 +72,9 @@ public final class RequestValidator {
                     || !environment.enrolled(actor.value(),context)
                     || !environment.available(source.value(),observation)
                     || !environment.available(destination.value(),observation)) return invalid("$.arguments");
-            if(RecipeProduction.of(spec.id()).axe() && (!(values.get("table") instanceof FacilityValue table)
+            if(InstalledCraft.ID.equals(spec.id())) {
+                if (!InstalledCraft.valid(input)) return invalid("$.arguments.order");
+            } else if(RecipeProduction.of(spec.id()).axe() && (!(values.get("table") instanceof FacilityValue table)
                     || !actor.value().dimension().equals(table.value().dimension())))return invalid("$.arguments.table");
         }
         if(spec.completion()==Completion.ATTRIBUTABLE_PLACEMENT) {

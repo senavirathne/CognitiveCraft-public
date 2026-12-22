@@ -603,13 +603,13 @@ public final class JobLifecycleStore {
                                            Budgets.Limits allowance,int plannedSteps,Cuboid acquisition,ContainerRef additionalSource,
                                            ActivityPayload.OriginalStock originalStock,boolean observedDestination,boolean groupedOriginalPlanks,
                                            ActivityPayload.RegisteredStock registeredStock) {
-        if(goal==null || !RecipeProduction.is(goal.capability()))return new Change(Code.REJECTED,null,Reason.REQUEST_INVALID,0);
+        if(goal==null || !RecipeProduction.executable(goal.capability()))return new Change(Code.REJECTED,null,Reason.REQUEST_INVALID,0);
         try {
             boolean split=originalStock==ActivityPayload.OriginalStock.CONTAINERS_AND_SEPARATE_STICKS;
             if(split && (!goal.capability().equals(WoodenAxeProduction.ID) || additionalSource==null
                     || new ContainerValue(additionalSource).equals(goal.arguments().get("destination"))))
                 return new Change(Code.REJECTED,null,Reason.REQUEST_INVALID,0);
-            if(additionalSource!=null && (!split && (acquisition!=null || RecipeProduction.of(goal.capability()).axe())
+            if(additionalSource!=null && (!split && (acquisition!=null || WoodenAxeProduction.ID.equals(goal.capability()))
                     || !(goal.arguments().get("source") instanceof ContainerValue source)
                     || !source.value().dimension().equals(additionalSource.dimension()) || source.value().equals(additionalSource)))
                 return new Change(Code.REJECTED,null,Reason.REQUEST_INVALID,0);
@@ -1357,7 +1357,7 @@ public final class JobLifecycleStore {
                     && a.generation() == report.generation()).findFirst().orElse(null);
             if (old == null) return reject(Reason.STALE_OBSERVATION, work);
             var integrated=job.activity()==null?null:job.activity().forAttempt(old.id());
-            boolean journaled=integrated!=null && integrated.journaledProduction();
+            boolean journaled=integrated!=null && integrated.journaledProduction() || InstalledCraft.ID.equals(old.bound().request().capability());
             if(journaled && reconciliation && !typedStopped)return reject(Reason.STALE_OBSERVATION,work);
             if(integrated!=null && !integrated.exactChoice())integrated=null;
             boolean current = old.generation() == job.generation();
@@ -1424,7 +1424,7 @@ public final class JobLifecycleStore {
                 return reject(Reason.ACTION_FAILED, work);
             boolean uncertain = reconciliation ? false : old.uncertain()
                     || !obsolete && terminal != null && terminal.status() == ExecutionStatus.INTERRUPTED;
-            if(job.activity()!=null && terminal!=null && terminal.status()!=ExecutionStatus.SUCCEEDED && effects>0
+            if((job.activity()!=null || journaled) && terminal!=null && terminal.status()!=ExecutionStatus.SUCCEEDED && effects>0
                     && !completed(job,old,merged,mergedResources) && !cancelledPartial)uncertain=true;
             Attempt updated = attempt(old, old.executions(), usage, merged, effects, credit,
                     terminal, uncertain, old.cancellationDeliveries(), mergedResources);
@@ -1910,6 +1910,8 @@ public final class JobLifecycleStore {
     private static void validateReceipt(Attempt attempt,ResourceDelivery.Receipt receipt) {
         if (!ResourceDelivery.resource(attempt.bound().request().capability())
                 || attempt.executions().stream().noneMatch(r -> r.runId().equals(receipt.runId()))
+                || InstalledCraft.ID.equals(attempt.bound().request().capability()) && (receipt.choice()==null
+                    || !receipt.choice().attempt().equals(attempt.id()) || receipt.choice().generation()!=attempt.generation())
                 || !ResourceDelivery.matches(attempt.bound(),receipt.runId(),receipt))
             throw new Limited(Reason.AUTHORITY_DENIED);
     }
@@ -2023,13 +2025,14 @@ public final class JobLifecycleStore {
                     || logistics && (!LogisticsInvocation.valid(job.request().request()) || job.parent()!=null
                         || job.activity()!=null || job.preparation()!=null || !job.dependencies().isEmpty()
                         || !job.children().isEmpty() || job.attempts().size()>1)
+                    || InstalledCraft.ID.equals(job.request().request().capability()) && !InstalledCraft.valid(job.request().request())
                     || goal && (!PlanningGoals.valid(job.request().request()) || !job.attempts().isEmpty())
                     || staging && (!BlueprintMaterials.valid(job.request().request()) || !job.attempts().isEmpty()
                             || job.preparation()==null || job.preparation().method()!=null)
                     || !(job.request().request().arguments().get("amount") instanceof IntValue quantity)
                     || quantity.value() < (staging?0:1) || quantity.value() > 64
                     || !(job.request().request().arguments().get("actor") instanceof ActorValue)
-                    || !logistics && (staging || Procedure.is(job.request().request().capability()) || RecipeProduction.is(job.request().request().capability()) || CraftingTablePlacement.is(job.request().request().capability())
+                    || !logistics && (staging || Procedure.is(job.request().request().capability()) || RecipeProduction.executable(job.request().request().capability()) || CraftingTablePlacement.is(job.request().request().capability())
                         ? !(job.request().request().arguments().get("source") instanceof ContainerValue)
                         : !(job.request().request().arguments().get("source") instanceof AreaValue))
                     || !logistics && (CraftingTablePlacement.is(job.request().request().capability()) ? !CraftingTablePlacement.valid(job.request().request()) : !(job.request().request().arguments().get("destination") instanceof ContainerValue)))

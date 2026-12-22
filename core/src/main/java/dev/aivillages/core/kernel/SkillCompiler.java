@@ -288,9 +288,12 @@ public final class SkillCompiler {
                 throw new Problem(new UnsupportedPrimitiveReference(requested, fingerprint,
                         diagnostic, observations, catalog));
             }
-            if(RecipeProduction.is(context.spec.id()) && GatewayPrimitives.instance().operation(
+            if(RecipeProduction.executable(context.spec.id()) && GatewayPrimitives.instance().operation(
                     new PrimitiveRequirement(primitiveId,primitiveVersion,fingerprint)).filter(op -> RecipeProduction.permits(context.spec.id(),op)).isEmpty())
                 fail(at,"FORBIDDEN_EFFECT");
+            if (!InstalledCraft.ID.equals(context.spec.id()) && GatewayPrimitives.instance().operation(
+                    new PrimitiveRequirement(primitiveId,primitiveVersion,fingerprint))
+                    .filter(GatewayPrimitives.Operation::installed).isPresent()) fail(at,"FORBIDDEN_EFFECT");
             if (!RecipeProduction.additionalPlank(context.spec.id()) && GatewayPrimitives.instance().operation(
                     new PrimitiveRequirement(primitiveId, primitiveVersion, fingerprint))
                     .filter(GatewayPrimitives.Operation::variantPlank).isPresent()) fail(at,"FORBIDDEN_EFFECT");

@@ -325,7 +325,7 @@ final class JobCodec {
         long schema=number(row,"schema","$");
         if(schema==5) {
             exact(row,"schema","binding","id","run","operation","batch","stage","quantity","choice");
-            if(!"attempt".equals(string(row,"binding","$")) || !RecipeProduction.is(bound.request().capability()))
+            if(!"attempt".equals(string(row,"binding","$")) || !RecipeProduction.executable(bound.request().capability()))
                 throw new StrictJson.Invalid("$","EXACT_CHOICE_BINDING_SCHEMA");
             var c=object(row,"choice","$");
             exact(c,"root","step","attempt","generation","digest","index","journal","before","after");
@@ -350,7 +350,7 @@ final class JobCodec {
         if(row.containsKey("binding")) {
             if(schema==3)exact(row,"schema","binding","id","run","operation","batch","stage","quantity","item","transformation");
             else exact(row,"schema","binding","id","run","operation","batch","stage","quantity","transformation");
-            if(schema!=2 && schema!=3 || schema==3 && !bound.request().capability().equals(WoodenAxeProduction.ID) || schema==2 && bound.request().capability().equals(WoodenAxeProduction.ID) || !"attempt".equals(string(row,"binding","$")) || !RecipeProduction.is(bound.request().capability()))
+            if(schema!=2 && schema!=3 || schema==3 && !bound.request().capability().equals(WoodenAxeProduction.ID) || schema==2 && bound.request().capability().equals(WoodenAxeProduction.ID) || !"attempt".equals(string(row,"binding","$")) || !RecipeProduction.executable(bound.request().capability()))
                 throw new StrictJson.Invalid("$","TRANSFORMATION_BINDING_SCHEMA");
             var args=bound.request().arguments();var source=((ContainerValue)args.get("source")).value();
             var stage=ResourceDelivery.Stage.valueOf(string(row,"stage","$"));

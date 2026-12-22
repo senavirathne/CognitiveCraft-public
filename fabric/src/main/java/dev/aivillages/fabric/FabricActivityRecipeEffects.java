@@ -1,6 +1,7 @@
 package dev.aivillages.fabric;
 
 import dev.aivillages.core.kernel.Budgets;
+import dev.aivillages.core.kernel.InstalledCraft;
 import dev.aivillages.core.kernel.Contracts.*;
 import dev.aivillages.core.kernel.CraftingTablePlacement;
 import dev.aivillages.core.kernel.JobLeaseOwners;
@@ -94,10 +95,10 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
         String placementCustody,placementSource;
         Pending pending;
         Run(Jobs.Job job,ValidatedRequest bound,ValidatedRequest exact,RunCorrelation correlation,RecipeChoice choice) {
-            root=job.id(); step=job.activity().current().id(); attempt=job.current().id(); generation=job.current().generation();
+            root=job.id(); step=job.activity()==null ? correlation.runId() : job.activity().current().id(); attempt=job.current().id(); generation=job.current().generation();
             this.bound=bound; this.exact=exact; this.correlation=correlation; this.choice=choice;
             actor=job.current().worker(); sources=choice==null?RecipeSources.single(bound):ActivityRecipeEvidence.sources(exact,choice);
-            separateSticks=job.activity().production()!=null && job.activity().production().allowsSeparateSticks();
+            separateSticks=job.activity()!=null && job.activity().production()!=null && job.activity().production().allowsSeparateSticks();
             destination=ResourceDelivery.destinationAddress(bound.request());
             site=choice==null?CraftingTablePlacement.target(bound.request()):null;
             digest=choice==null?fingerprint(RequestCodec.encode(bound.request())):choice.digest();
@@ -200,8 +201,33 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
         run.observed=true;
         return null;
     }
+    /** Direct and trial runs have an execution pin instead of a planned activity step.
+     * Bind only after the original lease group and the native actor are both owned. */
+    private Reason bindDirect(ValidatedRequest bound,RunCorrelation correlation) {
+        if(journal.fenced() || !jobs.ready() || !leases.ready())return Reason.STORAGE_UNAVAILABLE;
+        if(live.size()>=MAX_LIVE || live.containsKey(correlation.runId()))return Reason.BUDGET_EXHAUSTED;
+        try {
+            var job=new JobLeaseOwners(jobs,clock).execution(bound,correlation);
+            if(job.activity()!=null || !job.current().open() || !job.current().resourceReceipts().isEmpty()
+                    || !journal.entries(job.current().id()).isEmpty())return Reason.STALE_OBSERVATION;
+            var exact=InstalledCraft.exact(bound);
+            var sources=FabricProductionActivities.installedSources(bound.request());
+            var choice=world.selectActivityChoice(exact,FabricProductionActivities.installedAuthority(world,authority,bound),sources);
+            var run=new Run(job,bound,exact,correlation,choice);
+            if(!claims(run) || current(run)==null)return Reason.STALE_OBSERVATION;
+            live.put(correlation.runId(),run);
+            return null;
+        } catch(FabricConcreteRecipeChoices.Refused denied) { return denied.reason; }
+        catch(SecurityException denied) {return Reason.AUTHORITY_DENIED;}
+        catch(RuntimeException changed) {return Reason.STALE_OBSERVATION;}
+    }
+
     @Override public Reason observe(ValidatedRequest bound,RunCorrelation correlation,Budgets.Ledger usage) {
         thread();
+        if (InstalledCraft.ID.equals(bound.request().capability()) && !owns(correlation.runId())) {
+            Reason denied=bindDirect(bound,correlation);
+            if(denied!=null)return denied;
+        }
         var run=bound(bound,correlation);
         if(run==null || run.site!=null || run.observed || current(run)==null)return Reason.STALE_OBSERVATION;
         usage.debit(Budgets.Kind.OBSERVATIONS,40L+27L*(run.sources.containers().size()+1));
@@ -229,7 +255,7 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
         if(clock.millis()>stop)return refusal(Reason.BUDGET_EXHAUSTED,0);
         if(!permits(run,phase))return refusal(Reason.AUTHORITY_DENIED,0);
         // A settled approach can still be followed by ordinary gravity off a container edge.
-        if(run.site==null && phase==Stage.WITHDRAW && world.awaitingRecipeLanding(run.actor,run.attempt))
+        if(run.site==null && phase==Stage.WITHDRAW && world.awaitingRecipeLanding(run.actor,run.correlation.runId()))
             return waiting(0);
         try {
             List<ContainerRef> containers=containers(run,phase);
@@ -301,7 +327,24 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
                 if(pending.effects==0)run.pending=null;
                 return refusal(pending.blocked==null?Reason.INTERRUPTED:pending.blocked,pending.effects);
             }
-            var receipt=receipt(run.bound,run.choice,entry);
+            var receipt=receipt(run.bound,run.choice,entry,pending.owner.activity()==null);
+            if(pending.owner.activity()==null) {
+                // A research trial is not driven by the activity dispatcher. Publish the same
+                // Jobs prefix here, and wait for its asynchronous acknowledgement before proceeding.
+                if(publicationPending())return waiting(pending.effects);
+                var owner=current(run);
+                if(owner==null)return refusal(Reason.INTERRUPTED,pending.effects);
+                var rows=owner.current().resourceReceipts();
+                if(rows.size()==run.observedPhases) {
+                    var report=new Jobs.Report(run.attempt,run.generation,run.observedPhases+pending.effects,
+                            usage.snapshot(),List.of(),null,List.of(receipt));
+                    var change=jobs.recordExecutionResult(run.root,owner.guard(),report,owner.origin());
+                    if(!change.accepted())return refusal(change.reason(),pending.effects);
+                    return waiting(pending.effects);
+                }
+                if(rows.size()!=run.observedPhases+1 || !rows.getLast().equals(receipt))
+                    return refusal(Reason.STALE_OBSERVATION,pending.effects);
+            }
             appliedHere.add(entry.intent().token());
             if(run.savedCraft!=null)resumedPrefixes.put(run.attempt,run.savedPrefix);
             run.pending=null; run.observedPhases++;
@@ -475,9 +518,23 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
     }
     private void submitResult(Pending pending,NativeRecipeJournal.Result result){pending.result=write(()->journal.result(result));}
 
+    private static boolean directEntry(Jobs.Job job,Jobs.Attempt attempt,NativeRecipeJournal.Entry entry) {
+        var intent=entry.intent();
+        return job.activity()==null && InstalledCraft.ID.equals(attempt.bound().request().capability())
+                && intent.root().equals(job.id()) && intent.attempt().equals(attempt.id())
+                && intent.generation()==attempt.generation() && intent.deadline()==job.allowance().deadlineEpochMillis()
+                && intent.choice().equals(InstalledCraft.order(attempt.bound().request()).digest())
+                && attempt.executions().stream().anyMatch(pin -> pin.runId().equals(intent.step())
+                    && pin.artifact().capability().equals(InstalledCraft.ID) && pin.artifact().sha256().equals(intent.method()))
+                && entry.result()!=null && entry.result().status()==NativeRecipeJournal.Status.APPLIED;
+    }
+
     boolean acknowledged(Jobs.Job job,Jobs.Attempt attempt,ResourceDelivery.Receipt receipt) {
         thread();
-        if(journal.fenced() || job.activity()==null)return false;
+        if(journal.fenced())return false;
+        if(job.activity()==null)return journal.entries(attempt.id()).stream()
+                .anyMatch(entry -> directEntry(job,attempt,entry)
+                        && receipt.equals(receipt(attempt.bound(),null,entry,true)));
         var step=job.activity().forAttempt(attempt.id());
         if(!durable(step) || step.exactChoice()!=(receipt.choice()!=null))return false;
         var choice=step.exactChoice()?step.choice().recipe():null;
@@ -719,7 +776,9 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
         for(var entry:journal.entries()) {
             var intent=entry.intent();
             var run=live.get(intent.attempt());
-            if(run!=null && run.bound.equals(request) && world.holds(actor,intent.attempt()))continue;
+            if(run==null)run=live.get(intent.step());
+            if(run!=null && run.attempt.equals(intent.attempt()) && run.bound.equals(request)
+                    && world.holds(actor,run.correlation.runId()))continue;
             if(entry.result()!=null && entry.result().status()==NativeRecipeJournal.Status.NO_EFFECT)continue;
             if(intent.before().stream().noneMatch(p->p.address().equals(actorAddress) || p.address().equals(targetAddress)
                     || p.address().equals(blockAddress)))continue;
@@ -745,7 +804,11 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
             if(job==null)return false;
             if (dev.aivillages.core.kernel.LogisticsRuntimeAdapter.savedSettlement(job, job.current()))
                 return dev.aivillages.core.kernel.LogisticsRuntimeAdapter.originalEffect(job, entry);
-            if(job.activity()==null)return false;
+            if(job.activity()==null) {
+                var attempt=job.current();
+                return attempt!=null && directEntry(job,attempt,entry)
+                        && attempt.resourceReceipts().contains(receipt(attempt.bound(),null,entry,true));
+            }
             var previous = acceptedReceipts.get(intent.token());
             if (previous != null && previous.owner() == job && previous.evidence() == entry) return true;
             var attempt=job.attempts().stream().filter(row->row.id().equals(intent.attempt())).findFirst().orElse(null);
@@ -763,11 +826,13 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
             if(journal.fenced() || !jobs.ready() || !leases.ready() || !claims(run))return null;
             var job=new JobLeaseOwners(jobs,clock).execution(run.bound,run.correlation);
             if(!job.id().equals(run.root) || job.generation()!=run.generation || job.state()!=Jobs.State.ACTIVE
-                    || job.current()==null || !job.current().open() || job.current().uncertain() || job.activity()==null
-                    || job.activity().current()==null || !job.activity().current().id().equals(run.step)
+                    || job.current()==null || !job.current().open() || job.current().uncertain()
+                    || (job.activity()==null ? !InstalledCraft.ID.equals(run.bound.request().capability())
+                        || !run.correlation.runId().equals(run.step)
+                        : job.activity().current()==null || !job.activity().current().id().equals(run.step))
                     || !job.current().id().equals(run.attempt) || jobs.stopPending(job.id(),job.generation(),job.origin())
                     || clock.millis()>job.current().allowance().deadlineEpochMillis()
-                    || !world.holds(run.actor,run.attempt) || !registeredStorageCurrent.test(job))return null;
+                    || !world.holds(run.actor,run.correlation.runId()) || !registeredStorageCurrent.test(job))return null;
             return job;
         }catch(SecurityException revoked){return null;}
     }
@@ -841,9 +906,12 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
         return run==null || !run.bound.equals(bound) || !run.correlation.equals(correlation)?null:run;
     }
     private static ResourceDelivery.Receipt receipt(ValidatedRequest bound,RecipeChoice choice,NativeRecipeJournal.Entry entry) {
+        return receipt(bound,choice,entry,false);
+    }
+    private static ResourceDelivery.Receipt receipt(ValidatedRequest bound,RecipeChoice choice,NativeRecipeJournal.Entry entry,boolean direct) {
         var intent=entry.intent();
-        if(choice==null)return placementReceipt(bound,entry);
-        long quantity=switch(intent.phase()) {
+        if(choice==null && !direct)return placementReceipt(bound,entry);
+        long quantity=direct ? InstalledCraft.units(bound.request(),intent.batch(),intent.phase()) : switch(intent.phase()) {
             case WITHDRAW->choice.phaseBatches(intent.batch()).stream().mapToLong(plan->plan.withdrawals().size()).sum();
             case CRAFT->choice.phaseProduction(intent.batch());
             case DEPOSIT->choice.phaseDelivery(intent.batch());
@@ -851,7 +919,7 @@ final class FabricActivityRecipeEffects implements SurvivalGateway.ExactRecipeEf
         };
         var witness=new ResourceDelivery.ChoiceWitness(intent.root(),intent.step(),intent.attempt(),intent.generation(),intent.choice(),
                 intent.batch(),intent.token(),intent.before().getFirst().slots(),entry.result().after().getFirst().slots());
-        return ActivityRecipeEvidence.receipt(bound,id(intent.operation(),"receipt"),intent.attempt(),intent.operation(),
+        return ActivityRecipeEvidence.receipt(bound,id(intent.operation(),"receipt"),direct ? intent.step() : intent.attempt(),intent.operation(),
                 id(intent.attempt(),"batch-"+intent.batch()),intent.phase(),quantity,witness);
     }
     private static ResourceDelivery.Receipt placementReceipt(ValidatedRequest bound,NativeRecipeJournal.Entry entry) {

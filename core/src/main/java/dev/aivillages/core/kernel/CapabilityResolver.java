@@ -47,7 +47,7 @@ public final class CapabilityResolver {
                 : Procedure.spec(spec.id()).filter(spec::equals).isPresent()
                     ? new Envelope(Domain.DIRECT_SYNTHESIZABLE, spec.effects())
                 : spec.equals(CraftingTablePlacement.SPEC) ? new Envelope(Domain.DIRECT_SYNTHESIZABLE,spec.effects())
-                : RecipeProduction.is(spec.id()) && spec.equals(RecipeProduction.of(spec.id()).spec()) ? new Envelope(Domain.DIRECT_SYNTHESIZABLE,spec.effects())
+                : RecipeProduction.executable(spec.id()) && spec.equals(RecipeProduction.spec(spec.id())) ? new Envelope(Domain.DIRECT_SYNTHESIZABLE,spec.effects())
                 : LogAcquisition.is(spec.id()) && spec.equals(LogAcquisition.spec(spec.id())) ? new Envelope(Domain.DIRECT_SYNTHESIZABLE, spec.effects())
                 : new Envelope(Domain.UNSUPPORTED, Set.of());
     }
@@ -199,9 +199,9 @@ public final class CapabilityResolver {
                 if (!envelope.unavoidableEffects().contains(required)) continue;
                 boolean present = false;
                 for (GatewayPrimitives.Operation operation : GatewayPrimitives.Operation.values()) {
-                    if (spec.id().equals(CropDelivery.ID) && (operation.oak() || operation.birchLog() || operation.birchPlank() || operation.variantPlank() || operation.plank() || operation.stick() || operation.axe() || operation.table() || operation.placement())
+                    if (spec.id().equals(CropDelivery.ID) && (operation.installed() || operation.oak() || operation.birchLog() || operation.birchPlank() || operation.variantPlank() || operation.plank() || operation.stick() || operation.axe() || operation.table() || operation.placement())
                             || CraftingTablePlacement.is(spec.id()) && !CraftingTablePlacement.permits(operation)
-                            || RecipeProduction.is(spec.id()) && !RecipeProduction.permits(spec.id(),operation)
+                            || RecipeProduction.executable(spec.id()) && !RecipeProduction.permits(spec.id(),operation)
                             || LogAcquisition.is(spec.id()) && !LogAcquisition.permits(spec.id(),operation)) continue;
                     PrimitiveSignature signature = operation.signature();
                     if (signature.effects().contains(required) && primitives.find(signature.id(),
@@ -224,12 +224,12 @@ public final class CapabilityResolver {
                 if(!preparation && snapshot.counts().getOrDefault("table_items",0L)<1)
                     return decision(ResolutionStatus.BLOCKED,Reason.RESOURCE_MISSING,null,request,snapshot,-1,List.of(),0,0,false,false);
             }
-            if(RecipeProduction.is(spec.id())) {
+            if(RecipeProduction.executable(spec.id())) {
                 if(!futureFacility && snapshot.counts().getOrDefault("missing_facility",0L)>0)
                     return decision(ResolutionStatus.BLOCKED,Reason.FACILITY_MISSING,null,request,snapshot,-1,List.of(),0,0,false,false);
                 if(snapshot.counts().getOrDefault("recipe_supported",0L)!=1)
                     return decision(ResolutionStatus.UNSUPPORTED_RUNTIME,Reason.UNSUPPORTED_PRIMITIVE,null,request,snapshot,-1,List.of(),0,0,false,false);
-                if(!preparation && (snapshot.counts().getOrDefault(RecipeProduction.of(spec.id()).missingCount(),0L)>0 || spec.id().equals(WoodenAxeProduction.ID) && snapshot.counts().getOrDefault("missing_sticks",0L)>0))
+                if(!preparation && (snapshot.counts().getOrDefault(InstalledCraft.ID.equals(spec.id())?"missing_inputs":RecipeProduction.of(spec.id()).missingCount(),0L)>0 || spec.id().equals(WoodenAxeProduction.ID) && snapshot.counts().getOrDefault("missing_sticks",0L)>0))
                     return decision(ResolutionStatus.BLOCKED,Reason.RESOURCE_MISSING,null,request,snapshot,-1,List.of(),0,0,false,false);
                 if(snapshot.counts().getOrDefault("output_capacity",0L)<((IntValue)request.request().arguments().get("amount")).value())
                     return decision(ResolutionStatus.BLOCKED,Reason.TARGET_UNAVAILABLE,null,request,snapshot,-1,List.of(),0,0,false,false);

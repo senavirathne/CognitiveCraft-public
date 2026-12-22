@@ -71,7 +71,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                 + ":" + changed.request() + ":two-custody-cases";
         return new ResearchAdmissionController.FixtureEvidence(true,
                 new EvidenceRef(sha256(fact), Procedure.is(bound.request().capability()) ? "procedure-fixture:1"
-                        : CraftingTablePlacement.is(bound.request().capability()) ? "placement-fixture:1" : RecipeProduction.is(bound.request().capability()) ? "transformation-fixture:1"
+                        : CraftingTablePlacement.is(bound.request().capability()) ? "placement-fixture:1" : RecipeProduction.executable(bound.request().capability()) ? "transformation-fixture:1"
                         : LogAcquisition.is(bound.request().capability()) ? "resource-fixture:1" : "crop-fixture:1",
                         bound.context().scope().worldId().toString()),
                 null, cases, Math.min(4_096, usage.snapshot().getOrDefault(
@@ -98,7 +98,8 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                         : dependencies.compatibility(queried);
             }
         };
-        GatewayPort fake = Procedure.is(test.request().capability()) ? new FakeProcedure(test)
+        GatewayPort fake = InstalledCraft.ID.equals(test.request().capability()) ? new CraftFixture(test,usage)
+                : Procedure.is(test.request().capability()) ? new FakeProcedure(test)
                 : CraftingTablePlacement.is(test.request().capability()) ? new FakePlacement(test,usage) : RecipeProduction.is(test.request().capability()) ? new FakePlanks(test,usage) : new FakeCrops(test, usage);
         AtomicLong ticks = new AtomicLong();
         UUID authorization = UUID.randomUUID();
@@ -161,6 +162,12 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
             args.put("destination", new ContainerValue(new ContainerRef(target.dimension(),
                     target.x() + tx, target.y(), target.z())));
             }
+        }
+        if (InstalledCraft.ID.equals(original.request().capability())) {
+            var order=InstalledCraft.order(original.request());
+            args.put("batches",new IntValue(order.quantities(amount).batches()));
+            var source=((ContainerValue)args.get("source")).value();
+            if (!order.table()) args.put("worksite",new FacilityValue(new FacilityRef(source.dimension(),source.x(),source.y(),source.z())));
         }
         return new ValidatedRequest(new CapabilityRequest(original.request().capability(), args),
                 original.context(), original.observation());
@@ -408,7 +415,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                         yield new ActionReceipt(handle, true, 1, records, null,
                                 new IntValue(requested), null,resources);
                     }
-                    case OBSERVE_PLANK_VARIANT_INPUTS,WITHDRAW_PLANK_VARIANT_INPUT,CRAFT_PLANK_VARIANT,TRANSFER_PLANK_VARIANT,
+                    case OBSERVE_RECIPE,WITHDRAW_INGREDIENTS,MOVE_TO_WORKSITE,CRAFT_BATCH,TRANSFER_OUTPUT,OBSERVE_PLANK_VARIANT_INPUTS,WITHDRAW_PLANK_VARIANT_INPUT,CRAFT_PLANK_VARIANT,TRANSFER_PLANK_VARIANT,
                          OBSERVE_BIRCH_PLANK_INPUTS,WITHDRAW_BIRCH_LOG,CRAFT_BIRCH_PLANKS,TRANSFER_BIRCH_PLANKS,OBSERVE_TABLE_SITE,WITHDRAW_TABLE_ITEM,MOVE_TO_PLACEMENT,PLACE_CRAFTING_TABLE,OBSERVE_TABLE_INPUTS,WITHDRAW_TABLE_PLANKS,CRAFT_CRAFTING_TABLE,TRANSFER_CRAFTING_TABLES,OBSERVE_PLANK_INPUTS,OBSERVE_STICK_INPUTS,OBSERVE_AXE_INPUTS,MOVE_TO_TABLE,WITHDRAW_AXE_INPUTS,CRAFT_WOODEN_AXE,TRANSFER_WOODEN_AXES,MOVE_TO_INPUT,WITHDRAW_OAK_LOG,WITHDRAW_OAK_PLANKS,CRAFT_OAK_PLANKS,CRAFT_STICKS,TRANSFER_OAK_PLANKS,TRANSFER_STICKS -> receipt(handle,Reason.UNSUPPORTED_PRIMITIVE);
                     case APPROACH_BIRCH_LOG, MOVE, MOVE_TO_SOURCE, MOVE_TO_DESTINATION, APPROACH_OAK_LOG -> {
                         if ((action.operation() == Operation.MOVE_TO_SOURCE || action.operation().shared()==Operation.APPROACH_OAK_LOG)

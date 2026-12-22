@@ -322,6 +322,10 @@ public final class ResearchAdmissionController {
             attempt.generate(Generation.Role.INITIAL, "");
             return attempt;
         }
+        if (InstalledCraft.ID.equals(bound.request().capability())) {
+            attempt.generate(Generation.Role.INITIAL, "Current installed grid and supplied stock verified. ");
+            return attempt;
+        }
         attempt.generate(Generation.Role.INITIAL, "Current source observation="
                 + route.observation().status()
                 + (RecipeProduction.is(bound.request().capability()) ? ", "+RecipeProduction.of(bound.request().capability()).inputCount()+"=" : LogAcquisition.is(bound.request().capability()) ? ", "+LogAcquisition.count(bound.request().capability())+"=" : ", mature_wheat=")
@@ -457,6 +461,10 @@ public final class ResearchAdmissionController {
                 offered = choices.methods();
             }
             String prompt = (procedure ? "Satisfy the product roles with available methods. Each required output must be witnessed. "
+                    : InstalledCraft.ID.equals(bound.request().capability())
+                    ? "Propose a reusable method for ordinary crafting. Observe before any movement. Each batch uses supplied stock, "
+                        + "the bound worksite and a distinct destination. Only newly assembled output can be transferred. "
+                        + "Choose a legal order for all six cycle actions. Repeat for the runtime batches parameter. Return amount. "
                     : CraftingTablePlacement.is(bound.request().capability())
                     ? "Propose independent schema-1 placement of one actual crafting-table item. Observe_table_site once, batchSize 1; select four cycle IDs move_to_input, withdraw_table_item, move_to_placement, place_crafting_table in causal order. Bind actor/source/target/amount runtime parameters; amount is exactly one. No producer, search, demolition or dependency. Completion requires the real consumed-item placement. "
                     : bound.request().capability().equals(WoodenAxeProduction.ID)
@@ -829,7 +837,7 @@ public final class ResearchAdmissionController {
                 + " and five registered cycle primitive IDs. Bind actor, amount, source and destination as runtime parameters, and return result={param:amount}. ";
     }
     private static List<PrimitiveSignature> primitiveBrief(CapabilityId id) {
-        var ops=CraftingTablePlacement.is(id) ? CraftingTablePlacement.operations() : RecipeProduction.is(id) ? RecipeProduction.operations(id) : LogAcquisition.is(id) ? LogAcquisition.operations(id) : List.of(GatewayPrimitives.Operation.MOVE_TO_SOURCE,
+        var ops=CraftingTablePlacement.is(id) ? CraftingTablePlacement.operations() : RecipeProduction.executable(id) ? RecipeProduction.operations(id) : LogAcquisition.is(id) ? LogAcquisition.operations(id) : List.of(GatewayPrimitives.Operation.MOVE_TO_SOURCE,
                 GatewayPrimitives.Operation.MOVE_TO_DESTINATION,GatewayPrimitives.Operation.HARVEST_NEXT_WHEAT,
                 GatewayPrimitives.Operation.OBSERVE_INVENTORY,GatewayPrimitives.Operation.PICKUP_TRACKED_WHEAT,
                 GatewayPrimitives.Operation.TRANSFER_WHEAT);

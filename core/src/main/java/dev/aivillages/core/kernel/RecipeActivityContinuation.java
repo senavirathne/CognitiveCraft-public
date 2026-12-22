@@ -25,7 +25,7 @@ final class RecipeActivityContinuation {
      * Native saved-prefix proof, the original method pin, Jobs ownership and remaining limits are separate requirements.
      * Conditional/data-dependent methods require an interpreter checkpoint and remain unsupported by this analysis. */
     static Point afterCraft(Program program,CapabilityRequest original,int nativePrefixSize) {
-        var capability=original.capability();var definition=RecipeProduction.of(capability);
+        var capability=original.capability();
         if(!program.capability().equals(capability) || !program.dependencies().isEmpty() || program.body().size()!=3
                 || !(original.arguments().get("amount") instanceof IntValue amount))throw unsupported();
         var operations=RecipeProduction.operations(capability);
@@ -33,8 +33,11 @@ final class RecipeActivityContinuation {
         if(!(program.body().get(1) instanceof Repeat loop) || !(program.body().get(2) instanceof Result result)
                 || !new ParameterExpr("amount",Type.INT).equals(result.value())
                 || loop.body().size()!=operations.size()-1)throw unsupported();
-        long count=integer(loop.count(),amount.value(),0);
-        if(count!=definition.batches(amount.value()) || count<1 || count>loop.maximumCount()
+        boolean installed=InstalledCraft.ID.equals(capability);
+        if(installed && (!InstalledCraft.valid(original) || !new ParameterExpr("batches",Type.INT).equals(loop.count())))
+            throw unsupported();
+        long count=installed ? ((IntValue)original.arguments().get("batches")).value() : integer(loop.count(),amount.value(),0);
+        if(!installed && count!=RecipeProduction.of(capability).batches(amount.value()) || count<1 || count>loop.maximumCount()
                 || nativePrefixSize<2 || nativePrefixSize%3!=2 || nativePrefixSize>=Math.multiplyExact(count,3))throw unsupported();
         int afterCraft=-1;
         for(int index=0;index<loop.body().size();index++) {
