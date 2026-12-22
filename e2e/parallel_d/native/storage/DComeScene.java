@@ -36,8 +36,36 @@ final class DComeScene {
     MobilityObservation tick(){long t=System.nanoTime();var result=route.step();frame(result.terminal()?"TERMINAL":"STEP",result,System.nanoTime()-t);return result;}
     void frame(String event,MobilityObservation observation,long nanos){var out=new TreeMap<String,Object>();out.put("case",caseId);out.put("mode",route==null?null:route.goal().mode().name());out.put("event",event);out.put("world",identity.world().toString());out.put("actor",actor.getUUID().toString());out.put("principal",identity.principal().toString());out.put("tick",level.getGameTime());out.put("seed",level.getSeed());out.put("native_player",List.of(principal.getX(),principal.getY(),principal.getZ()));out.put("native_feet",List.of(actor.getX(),actor.getY(),actor.getZ()));out.put("captured",route==null?null:route.goal().endpoint());out.put("accepted_tick",route==null?null:route.goal().acceptedTick());out.put("observation",observation);out.put("origin",List.of(origin.getX(),origin.getY(),origin.getZ()));out.put("authorized",authorized);out.put("forced_before",forcedBefore);out.put("forced_now",level.getChunkSource().getForceLoadedChunks().size());out.put("step_ns",nanos);out.put("heap_used_bytes",Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());out.put("integration_root",null);out.put("save_proof",null);out.put("scheduled_tasks",0);
         var path=actor.getNavigation().getPath();var nodes=new ArrayList<List<Integer>>();if(path!=null)for(int i=0;i<path.getNodeCount();i++){var p=path.getNodePos(i);nodes.add(List.of(p.getX(),p.getY(),p.getZ()));}out.put("native_path",nodes);out.put("path_nodes",route==null?0:route.pathNodes());out.put("diagnostic",route==null?"":route.diagnostic());out.put("entity_ticks",actor.tickCount);out.put("on_ground",actor.onGround());out.put("path_length",route==null?0:route.pathLength());out.put("checked_chunks",route==null?0:route.checkedChunks());String file=route!=null && route.goal().mode()==MobilityPolicy.Mode.GO_NAMED_STORAGE?"storage-movement.jsonl":"movement.jsonl";String line=JSON.toJson(out)+"\n";rawFrames.computeIfAbsent(file,k->new ArrayList<>()).add(line);System.out.println("CC_D06_FRAME "+line.stripTrailing());}
-    void finishEvidence(){try{for(var e:rawFrames.entrySet()){Path target=evidence.resolve(e.getKey()),temporary=evidence.resolve(e.getKey()+".complete");byte[] bytes=String.join("",e.getValue()).getBytes(java.nio.charset.StandardCharsets.UTF_8);try(var c=FileChannel.open(temporary,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)){var b=ByteBuffer.wrap(bytes);while(b.hasRemaining())c.write(b);c.force(true);}Files.move(temporary,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);if(!Arrays.equals(bytes,Files.readAllBytes(target)))throw new IllegalStateException("raw native frame commit mismatch");}}catch(Exception e){throw new RuntimeException(e);}}
-    static void write(Path path,Object value){try{Files.createDirectories(path.getParent());Files.writeString(path,JSON.toJson(value)+"\n");try(var c=FileChannel.open(path,StandardOpenOption.WRITE)){c.force(true);}}catch(Exception e){throw new RuntimeException(e);}}
+    void finishEvidence() {
+        for (var entry : rawFrames.entrySet()) {
+            publish(evidence.resolve(entry.getKey()), String.join("", entry.getValue()));
+        }
+    }
+
+    static void write(Path path, Object value) {
+        publish(path, JSON.toJson(value) + "\n");
+    }
+
+    // Clients treat the file name as a signal. Publish the payload and the signal together.
+    private static void publish(Path path, String content) {
+        try {
+            Files.createDirectories(path.getParent());
+            var staging = path.resolveSibling(path.getFileName() + ".complete");
+            byte[] bytes = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try (var channel = FileChannel.open(staging, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                var buffer = ByteBuffer.wrap(bytes);
+                while (buffer.hasRemaining()) channel.write(buffer);
+                channel.force(true);
+            }
+            Files.move(staging, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            if (!Arrays.equals(bytes, Files.readAllBytes(path))) {
+                throw new IllegalStateException("Native evidence commit mismatch");
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     static void writeLine(Path path, Object value) {
         appendLine(path, JSON.toJson(value));
     }

@@ -177,6 +177,7 @@ CARRY_PATHS = {
 
 CRAFT_PUBLIC = {"e2e/ek06.py", "e2e/suite.py"}
 CRAFT_PATHS = {
+    "e2e/parallel_d/native/storage/DComeScene.java",
     *classes("core", "main", """CapabilityResolver Contracts CraftFixture CropFixtureRunner GatewayPrimitives
             InstalledCraft JobCodec JobLifecycleStore LeasedGateway RecipeActivityContinuation RecipeProduction
             RequestCodec RequestValidator ResearchAdmissionController ResourceDelivery SkillCompiler SurvivalGateway
