@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import static dev.aivillages.core.kernel.RecipeTransaction.fingerprint;
@@ -34,7 +33,12 @@ final class FabricLogisticsSavedEvidence {
     private record EntityRead(NativePickup.Trail trail, NativePickup.Chunk chunk, long revision,
                               CompletableFuture<EntityChunkRecord.Frame> frame) {}
     private record Readback(Jobs.Job original, List<EntityRead> entities) {}
-    private final Map<UUID, Readback> reads = new LinkedHashMap<>();
+    private final SettlementReadbacks<Readback> reads = new SettlementReadbacks<>();
+
+    Jobs.Job nextReady() {
+        var read = reads.poll();
+        return read == null ? null : read.original();
+    }
 
     String proof(Jobs.Job job, LogisticsInvocation invocation, List<NativeRecipeJournal.Entry> rows,
                  ArtifactRef method, ServerLevel level, StorageRegistration.LogisticsAccess storage) {
@@ -59,28 +63,9 @@ final class FabricLogisticsSavedEvidence {
                 : List.of(carrier, FabricRecipeParticipants.actorAddress(invocation.recipient()));
         if (withdrawal.isEmpty() || delivery.size() < 2) return null;
 
-        var evidence = new LinkedHashMap<String, Witness>();
         var choice = fingerprint(RequestCodec.encode(job.request().request()));
-        var hasSource = invocation.source() != null;
-        if (hasSource ? rows.size() % 2 != 0 : rows.size() != 1) return null;
-        for (int i = 0; i < rows.size(); i++) {
-            var row = rows.get(i);
-            var intent = row.intent();
-            var result = row.result();
-            var withdrawing = hasSource && i % 2 == 0;
-            var use = withdrawing ? withdrawal : delivery;
-            if (result == null || result.status() != NativeRecipeJournal.Status.APPLIED
-                    || !LogisticsRuntimeAdapter.originalEffect(job, row) || !intent.method().equals(method.sha256())
-                    || !intent.choice().equals(choice) || intent.batch() != (hasSource ? i / 2 : 0)
-                    || intent.phase() != (withdrawing ? Stage.WITHDRAW : Stage.DEPOSIT)
-                    || !intent.before().stream().map(NativeRecipeJournal.Participant::address).toList().equals(use)) return null;
-            for (var before : intent.before()) {
-                var previous = evidence.get(before.address());
-                if (previous != null && !previous.participant().equals(before)) return null;
-            }
-            for (var after : result.after()) evidence.put(after.address(), new Witness(row, after));
-        }
-
+        var evidence = replay(job, rows, method, choice, invocation.source() != null, withdrawal, delivery);
+        if (evidence == null) return null;
         var participants = new FabricRecipeParticipants(new FabricGatewayWorld(level));
         for (var witness : evidence.values()) {
             if (!participants.restoredLogistics(witness.entry(), witness.participant())) return null;
@@ -102,6 +87,32 @@ final class FabricLogisticsSavedEvidence {
         return fingerprint(String.join("|", "native-logistics-saves/1", job.origin().scope().worldId().toString(),
                 job.id().toString(), job.current().id().toString(), Long.toString(job.generation()), choice,
                 String.join(",", rows.stream().map(row -> row.result().digest()).toList())));
+    }
+
+    // Reconstruct the last witnessed image of every participant from the original
+    // attempt. Neither the notification nor a matching final quantity is proof.
+    private static Map<String, Witness> replay(Jobs.Job job, List<NativeRecipeJournal.Entry> rows,
+            ArtifactRef method, String choice, boolean hasSource, List<String> withdrawal, List<String> delivery) {
+        var evidence = new LinkedHashMap<String, Witness>();
+        if (hasSource ? rows.size() % 2 != 0 : rows.size() != 1) return null;
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
+            var intent = row.intent();
+            var result = row.result();
+            var withdrawing = hasSource && i % 2 == 0;
+            var use = withdrawing ? withdrawal : delivery;
+            if (result == null || result.status() != NativeRecipeJournal.Status.APPLIED
+                    || !LogisticsRuntimeAdapter.originalEffect(job, row) || !intent.method().equals(method.sha256())
+                    || !intent.choice().equals(choice) || intent.batch() != (hasSource ? i / 2 : 0)
+                    || intent.phase() != (withdrawing ? Stage.WITHDRAW : Stage.DEPOSIT)
+                    || !intent.before().stream().map(NativeRecipeJournal.Participant::address).toList().equals(use)) return null;
+            for (var before : intent.before()) {
+                var previous = evidence.get(before.address());
+                if (previous != null && !previous.participant().equals(before)) return null;
+            }
+            for (var after : result.after()) evidence.put(after.address(), new Witness(row, after));
+        }
+        return evidence;
     }
 
     private static List<String> addresses(String carrier, LogisticsInvocation.Endpoint endpoint, ServerLevel level,
@@ -126,7 +137,7 @@ final class FabricLogisticsSavedEvidence {
                 || !readsForJob.entities().stream().map(EntityRead::trail).distinct().toList().equals(trails)
                 || readsForJob.entities().stream().anyMatch(row -> port.revision(pos(row.chunk())) != row.revision())) {
             List<EntityRead> scheduled = new ArrayList<>();
-            if (reads.size() >= 4 && readsForJob == null) reads.remove(reads.keySet().iterator().next());
+            reads.remove(job.id());
             for (var trail : trails) {
                 for (var chunk : trail.chunks()) {
                     if (level.getChunkSource().getChunkNow(chunk.x(), chunk.z()) == null) return false;
@@ -134,7 +145,8 @@ final class FabricLogisticsSavedEvidence {
                     scheduled.add(new EntityRead(trail, chunk, port.revision(pos), port.readFrame(pos)));
                 }
             }
-            reads.put(job.id(), new Readback(job, List.copyOf(scheduled)));
+            reads.watch(job.id(), new Readback(job, List.copyOf(scheduled)),
+                    scheduled.stream().map(EntityRead::frame).toArray(CompletableFuture<?>[]::new));
             return false;
         }
         for (var row : readsForJob.entities()) {

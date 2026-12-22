@@ -153,7 +153,15 @@ PROGRESS_PATHS = {
 
 
 CARRY_PUBLIC = {"e2e/compose.yml", "e2e/ek05.py", "e2e/suite.py"}
+# Only the reviewed asynchronous readback, replay and dispatch change is allowed
+# in production. Keep the native writers and the lifecycle owner frozen.
+CARRY_READBACK = {
+    "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsRuntime.java": "0c59d472a0eacea2e723229682d5fe11efcc8c38",
+    "fabric/src/main/java/dev/aivillages/fabric/FabricLogisticsSavedEvidence.java": "8b177b087aaa337b760e1c8dc7844015ba40c3e9",
+    "fabric/src/main/java/dev/aivillages/fabric/SettlementReadbacks.java": "3344435ee13f62f617762052e84807407f377d11",
+}
 CARRY_PATHS = {
+    *classes("fabric", "test", "SettlementReadbacksTest"),
     "e2e/parallel_c/ownership.py", "e2e/parallel_c/test_ownership.py",
     *CARRY_PUBLIC, "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/address.py",
     "e2e/ek/review/movement.py", "e2e/ek/review/progress.py", "e2e/ek/review/carry.py",
@@ -268,7 +276,11 @@ def carry_ancestry(head):
     for index, row in enumerate(git("rev-list", "--reverse", "--parents", EK04 + ".." + head).splitlines()):
         current, *parents = row.split()
         require(parents == [previous], "Nonlinear EK05 history")
-        delta = inspect_change(git("diff", "--raw", "--no-renames", previous, current), CARRY_PATHS)
+        delta = inspect_change(git("diff", "--raw", "--no-renames", previous, current),
+                               CARRY_PATHS | CARRY_READBACK.keys())
+        for path in delta & CARRY_READBACK.keys():
+            require(git("rev-parse", current + ":" + path) == CARRY_READBACK[path],
+                    "Unexpected change to the courier owner: " + path)
         if not index:
             require(current == CARRY_TEST and delta == CARRY_PUBLIC, "Public transfer regression must come first")
         paths.update(delta)

@@ -155,10 +155,18 @@ final class FabricLogisticsRuntime implements WorkerDispatcher.NativeLogistics {
                 && (row.state() == Jobs.State.READY || row.state() == Jobs.State.ACTIVE)));
         if (jobs.ready()) unopened.removeIf(id -> rows.stream().noneMatch(row -> row.id().equals(id) && !row.state().terminal()));
         for (var run : List.copyOf(live.values())) run.step();
-        if (jobs.ready() && tick % 20 == 0 && !rows.isEmpty()) {
-            settlementCursor %= rows.size();
-            var pending = rows.get(settlementCursor++);
-            if (LogisticsRuntimeAdapter.needsSavedSettlement(pending)) {
+        if (jobs.ready() && !rows.isEmpty()) {
+            // Keep one recovery slot per second for restart, reconnect and lost notifications.
+            // On other ticks a completed batch can only request a recheck of its original job.
+            Jobs.Job pending;
+            if (tick % 20 == 0) {
+                settlementCursor %= rows.size();
+                pending = rows.get(settlementCursor++);
+            } else {
+                pending = savedEvidence.nextReady();
+                if (pending != null && !rows.contains(pending)) pending = null;
+            }
+            if (pending != null && LogisticsRuntimeAdapter.needsSavedSettlement(pending)) {
                 var change = owner.settleSaved(pending);
                 if (change.accepted()) {
                     NativeCutPoints.reach(NativeCutPoints.Point.SETTLEMENT_ACKNOWLEDGED, pending.id(),
