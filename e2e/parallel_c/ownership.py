@@ -53,16 +53,34 @@ def tree(root, ref):
     return result
 
 
+def changes(root, base, ref):
+    # The extra NUL separates commits. A path in Git cannot contain a NUL. Keep
+    # both modes, full pre/post blob IDs and the exact path of every change.
+    raw = subprocess.check_output(["git", "-C", str(root), "log", "--format=%x00", "-z", "--raw",
+                                   "--no-abbrev", "--no-renames", "--no-merges", ref, "^" + base])
+    return {part.strip(b"\0") for part in raw.split(b"\0\0") if part.strip(b"\0")}
+
+
+def reject_peer_imports(root, base, commits):
+    owned = None
+    for ref in git(root, "for-each-ref", "--format=%(refname)").splitlines():
+        if not any(branch in ref for branch in PEER_BRANCHES):
+            continue
+        peer = set(git(root, "rev-list", ref, "^" + base).split())
+        check(not commits.intersection(peer), "imported peer/A commit: " + ref)
+        if commits and peer:
+            # A cherry-pick can have a different parent, timestamp or message.
+            if owned is None:
+                owned = changes(root, base, "HEAD")
+            check(owned.isdisjoint(changes(root, base, ref)), "imported peer/A change: " + ref)
+
+
 def ancestry(root, base, docs=False, exceptions=None):
     subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", base, "HEAD"], check=True)
     commits = set(git(root, "rev-list", base + "..HEAD").split())
     for row in git(root, "rev-list", "--parents", base + "..HEAD").splitlines():
         check(len(row.split()) == 2, "merge or unrelated root after frozen base: " + row)
-    refs = git(root, "for-each-ref", "--format=%(refname)").splitlines()
-    for ref in refs:
-        if any(part in ref for part in PEER_BRANCHES):
-            peer = set(git(root, "rev-list", ref, "^" + base).split())
-            check(not commits.intersection(peer), "imported peer/A commit: " + ref)
+    reject_peer_imports(root, base, commits)
     frozen = tree(root, base)
     for commit in sorted(commits):
         # Protect the actual frozen baseline at every intermediate commit. Files added by
@@ -154,11 +172,8 @@ def audit(root=ROOT, docs_root=None, static_only=False):
             parts = row.split(); check(len(parts) == 2, "peer/A merge after frozen base")
             audit_trees(base, tree(root, parts[0]), exceptions=exceptions, root=root)
         audit_trees(base, head, exceptions=exceptions, root=root)
-        # Catch imported peer history even when that commit changes only an allowed path.
         new = set(git(root, "rev-list", BASE + "..HEAD").split())
-        for ref in git(root, "for-each-ref", "--format=%(refname)").splitlines():
-            if any(branch in ref for branch in PEER_BRANCHES):
-                check(not new.intersection(git(root, "rev-list", ref, "^" + BASE).split()), "imported peer/A commit: " + ref)
+        reject_peer_imports(root, BASE, new)
     checked = worktree(root, head)
     for f in ci["files"] if corrections is None else ():  # The joint lock records the composed workflow bytes.
         check(digest(root / f["path"]) == f["after_sha256"], "frozen trigger patch absent: " + f["path"])

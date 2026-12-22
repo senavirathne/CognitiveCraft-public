@@ -154,6 +154,7 @@ PROGRESS_PATHS = {
 
 CARRY_PUBLIC = {"e2e/compose.yml", "e2e/ek05.py", "e2e/suite.py"}
 CARRY_PATHS = {
+    "e2e/parallel_c/ownership.py", "e2e/parallel_c/test_ownership.py",
     *CARRY_PUBLIC, "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/address.py",
     "e2e/ek/review/movement.py", "e2e/ek/review/progress.py", "e2e/ek/review/carry.py",
     "e2e/ek/review/test_carry.py", "e2e/ek/lineage.py", "e2e/ek/qualify.py", "e2e/test_ek_lineage.py",

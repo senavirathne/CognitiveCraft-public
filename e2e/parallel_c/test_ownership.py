@@ -59,6 +59,9 @@ class OwnershipTests(unittest.TestCase):
             self.assertEqual(1, ancestry(root, base))
             git("cherry-pick", "-x", peer)
             self.assertNotEqual(peer, git("rev-parse", "HEAD"))
+            owned.write_text("independent correction")
+            git("add", ".")
+            git("commit", "-qm", "keep auditing intermediate history")
             with self.assertRaisesRegex(EvidenceError, "imported peer"):
                 ancestry(root, base)
 
