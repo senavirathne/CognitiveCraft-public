@@ -15,11 +15,14 @@ from oracle import (CASES, SOURCES, DESTINATIONS, Capture, Violation,
                     canonical, need, read, sha)
 
 REPO = Path(__file__).resolve().parents[3]
-PREDECESSOR = "6f331ab8607403154e2eca112a95c57c67e823d9"
-TREE = "cf0fadc5c45b1c55a5a88a3306169208be55efd5"
+PREDECESSOR = "9020b24ab326fe117b04190c9c469b7e9bce300d"
+TREE = "b22a1bed7399744bdc0d86859bbffc79c9f6ffa7"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
 # Runs 49274878266 and 49315594390 exposed both asks of their drawn cases.
 EXCLUDED = frozenset({
+    # Run 51024603353
+    "e8b6785d959a27086d787d2a89f2f7ec99d025967a4d852831ba064e84faed90",
+    "99eda9c77f3598343c6a4e7b300df3a1869d33d120daa7c10945ce72c84c731b",
     # Run 50931186584
     "a85efcdc14ce0d057a1a051035798fac882b9e4992f2233970837a0deb85549e",
     "fbe7ace78040e53657ee9467795f23326d7bbc6482edcba36acbcfbff65595bf",
@@ -116,7 +119,7 @@ def audit_files(root, frozen):
     need(digest(master) == sw["lock"], "changed source manifest")
     lock = read(master)
     for name in ("review.py", "oracle.py", "PLAN.md", "test_review.py", "address.py", "movement.py",
-                 "test_movement.py", "progress.py", "test_progress.py"):
+                 "test_movement.py", "progress.py", "test_progress.py", "carry.py", "test_carry.py"):
         path = "e2e/ek/review/" + name
         need(digest(REPO / path) == lock["harness"][path], "wrong reviewer checkout for archive")
     for name, value in sw["files"].items():

@@ -181,3 +181,39 @@ longer route. No credit for missing observations, extra crossings, new
 work, authority, changed starts, substituted stock or inference. Confirm
 all inventory changes independently from the journals and compare the
 stopped worlds and player menus. Claims apply to the measured routes.
+
+## W05 existing stock
+
+Use the accepted EK04 build at `9020b24ab326fe117b04190c9c469b7e9bce300d` for the first clay-ball
+order and its edited twin. Run them again on the candidate. Require the prior cumulative trials
+and both public twins before releasing a fresh item. Verify the stopped installation, earlier
+review-only commit, software lock and pinned official server JAR. Extract the vanilla item tag
+`minecraft:dyes` from that JAR. The sampling frame is every distinct standard dye in that
+unmodified tag minus previously exposed items. These are ordinary stackable 64-unit items with
+no custom patch and no container. None belong to the legacy demonstrations. This is a reviewer
+population only. No product enrollment or item-specific code reaches the server.
+
+Each order has ten available, a carrier with three and a barrel with two. Both four and eight
+fit the source, a free carrier slot and the recipient's partial stack. Two concurrent eights
+cannot both fit the source. Check these facts independently of admission. Use fresh independent
+32-byte openings, rejection sampling as above and separate domains for the uniform item and
+a distinct sealed reserve. Commit before play. Publish the selected opening, identity, UTC
+timestamp and disposition even on failure. Never reroll. Exclude exposures on the next freeze.
+
+Use two ordinary clients to aim, register, confirm and grant access. Record survival slots, native
+carrier travel and both store menus. Reconcile every measured custody tick with native saved
+members, exact request, binding generations, ACLs, job, attempt, debits, acknowledgements and
+result markers. Require zero inference attempts. Credit four once only when all three saved
+participants prove the deposit. A second client removes and returns all six before saving on a
+twin. Equal counts with a changed destination revision must earn zero. Require no new effect
+after restart. Repeat these controls for the drawn item alongside the following copies.
+
+* Revoke deposit after withdrawal. The original carrier retains the four with zero settlement.
+* Kill the dedicated server after physical deposit before confirmed saves. Verify container exit,
+  old participant images, original journal and restart. An uncertain transfer cannot earn credit
+  or be replayed.
+* Empty, break, collect and replace the barrel in survival. Return the old stack to that same
+  position. The old authorization cannot move stock to the new container.
+* Fill all 27 slots through the recipient menu. Reconcile any retained cargo. Require zero delivery.
+* Grant both owners access and request eight each. Require one eight-unit debit and one delivery
+  through its own carrier. The other order cannot debit or settle the same stock.

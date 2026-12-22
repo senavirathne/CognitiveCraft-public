@@ -17,6 +17,8 @@ from ek_evidence import connections
 SRC, DST = [16, 201, 11], [3, 201, 11]
 TRIALS = ("reverse", "reconnect", "foreign")
 EXPOSED = frozenset({
+    # Run 51024603353
+    (0, 12, 44, 9),
     # Run 50931186584
     (0, 12, 50, 9),
     # Run 50852264927
@@ -82,10 +84,10 @@ def selected(folder, audit):
     return choice
 
 
-def movement_traffic(raw, first):
+def movement_traffic(raw, first, validate=connections):
     """Read split strace records without modifying the trace or skipping interleaved calls."""
     if " <unfinished ...>" not in raw:
-        return connections(raw, fresh=False, first=first)
+        return validate(raw, fresh=False, first=first)
 
     lines = raw.splitlines(keepends=True)
     pending, joins = {}, []
@@ -106,7 +108,7 @@ def movement_traffic(raw, first):
             need(pid != first["pid"], "split server launch")
             pending[pid] = index, timestamp
     need(not pending, "incomplete startup record")
-    proof = connections("".join(lines), fresh=False, first=first)
+    proof = validate("".join(lines), fresh=False, first=first)
     if joins:
         proof["joins"] = joins
         proof["joinedTraceSha256"] = proof["traceSha256"]
@@ -114,7 +116,7 @@ def movement_traffic(raw, first):
     return proof
 
 
-def runtime(root, lock, lane, boots, command="logistics"):
+def runtime(root, lock, lane, boots, command="logistics", *, crash=None):
     meta = read(root/"metadata.json")
     expected = lock["runs"][lane]["sha256"]
     need(meta["sourceCommit"] == lock["source"] and meta["sourceTree"] == lock["tree"]
@@ -123,9 +125,20 @@ def runtime(root, lock, lane, boots, command="logistics"):
     events = list(rows(root/"supervisor.jsonl"))
     starts = [r["data"] for r in events if r["kind"] == "container-runtime"]
     stops = [r["data"] for r in events if r["kind"] == "process-stop-witness"]
+    servers = [s for s in stops if s["component"] == "server"]
+    if crash is not None:
+        index, reader = crash
+        need(0 <= index < boots and servers[index]["hard"], "missing interruption")
+        interrupted = servers[index]
+        state = interrupted["state"]
+        need(state["Status"] == "exited" and state["Pid"] == 0 and state["ExitCode"] == 137
+             and state["FinishedAt"] and not state["OOMKilled"] and not state["Error"]
+             and one(e["data"]["process"] for e in events if e["kind"] == "sigkill") == interrupted["process"],
+             "unwitnessed server kill")
     need(len(starts) == len(stops) == boots+2 and len({s["id"] for s in starts}) >= 3
          and all(s["imageId"] in lock["images"].values() for s in starts)
-         and all(not s["hard"] and not s["state"]["Running"] for s in stops), "incomplete container history")
+         and all((not s["hard"] or (crash is not None and s is interrupted))
+                 and not s["state"]["Running"] for s in stops), "incomplete container history")
     for component in ("server", A, B):
         items = [s for s in stops if s["component"] == component]
         tool = "observer.jar" if component == "server" else "client.jar"
@@ -147,7 +160,8 @@ def runtime(root, lock, lane, boots, command="logistics"):
             first.append(row)
     need(len(first) == len(traces) == boots and not any("htons(11435)" in raw for raw in traces),
          "missing trace or unobserved inference")
-    return [movement_traffic(raw, sample) for raw, sample in zip(traces, first, strict=True)]
+    return [movement_traffic(raw, sample, reader if crash is not None and i == index else connections)
+            for i,(raw,sample) in enumerate(zip(traces, first, strict=True))]
 
 
 def job_evidence(job, case, mode, state):
