@@ -84,3 +84,32 @@ class PhysicalEvidence(unittest.TestCase):
         frames[-1]["drops"][0]["owner"]="worker"
         with self.assertRaises(Violation):
             verify()
+
+    def test_move_needs_the_original_drop_and_an_unchanged_source(self):
+        for f in self.frames:
+            tick=f["gameTick"]
+            f["time"]=tick*50
+            f["containerSlots"][h.DEST]=stack(h.PUBLIC,1)
+            f["nativeBlocks"]["6,199,3"]={"state":"powered=true" if tick>=68 else "powered=false"}
+            f["nativeBlocks"]["6,200,5"]={"block":"minecraft:piston_head" if tick>=68 else "minecraft:air"}
+            if 63<=tick<68:
+                f["drops"][0]["pos"]=[6.5,200,5.5]
+            if f["gameTick"]<60:
+                f["nativeBlocks"][h.TARGET]["block"]="test:log"
+            for d in f["drops"]:
+                d["item"]="test:log"
+            if f["actors"][0]["inventory"]:
+                f["actors"][0].update(inventory={"test:log":1},slots=stack("test:log",1))
+        self.frames[-1]["containerSlots"][h.DEST]+=stack("test:log",1,1)
+
+        def inspect():
+            return h.delivery(self.frames,{h.A:"a",h.B:"b"},"worker","test:log",h.OAK,"moved")
+
+        self.assertEqual(inspect()["liftTimes"],[3150,3400])
+        self.frames[66]["nativeBlocks"][h.TARGET]["block"]="minecraft:piston_head"
+        with self.assertRaises(Violation):
+            inspect()
+        self.frames[66]["nativeBlocks"][h.TARGET]["block"]="minecraft:air"
+        self.frames[67]["drops"][0]["uuid"]="other"
+        with self.assertRaises(Violation):
+            inspect()

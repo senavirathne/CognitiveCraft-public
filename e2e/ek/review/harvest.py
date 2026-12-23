@@ -180,12 +180,22 @@ def delivery(frames, people, worker, item, neighbor, lane):
     need(pickup-birth>=10 and math.dist(actor(frames[pickup],worker,people)["pos"], last["pos"])<=2.501
          and near(actor(frames[deposit],worker,people)["pos"],DEST),"pickup or deposit out of reach")
     if lane=="moved":
-        need(any(f["nativeBlocks"]["6,201,4"]["state"].find("powered=true")>=0 for f in frames[birth:pickup])
-             and any(f["nativeBlocks"][TARGET]["block"]=="minecraft:piston_head" for f in frames[birth:pickup])
-             and max(p[1] for p in track)>=202, "no piston displacement before collection")
+        lift=frames[birth:pickup]
+        low=next((i for i,f in enumerate(lift) if "powered=false" in f["nativeBlocks"]["6,199,3"]["state"]
+                 and f["nativeBlocks"]["6,200,5"]["block"]=="minecraft:air" and track[i][1]<=200.01),None)
+        need(low is not None, "item never reached the lowered piston")
+        high=next((i for i,f in enumerate(lift) if i>low and "powered=true" in f["nativeBlocks"]["6,199,3"]["state"]
+                  and f["nativeBlocks"]["6,200,5"]["block"]=="minecraft:piston_head" and track[i][1]>=201),None)
+        need(high is not None, "no powered head beneath the raised item")
+        need(all(f["nativeBlocks"][TARGET]["block"]=="minecraft:air" for f in frames[birth:])
+             and track[high][1]-track[low][1]>=.99, "no separate one-block lift or source changed")
+    else:
+        low=high=None
     return dict(item=item,neighbor=neighbor,drop=original,foreign=[d["uuid"] for d in foreign],ticks=length,
                 changes=[frames[i]["gameTick"] for i in (birth,pickup,deposit)],travel=[track[0],track[-1]],
-                apex=max(p[1] for p in track),frames=len(frames),destination=frames[-1]["containerSlots"][DEST])
+                apex=max(p[1] for p in track),liftTimes=([lift[low]["time"],lift[high]["time"]] if low is not None else None),
+                lift=([track[low],track[high]] if low is not None else None),
+                frames=len(frames),destination=frames[-1]["containerSlots"][DEST])
 
 
 def order(root, ticket, identity, pin, lane, item, neighbor):
@@ -320,7 +330,7 @@ def selected(root, audit):
 
 
 def intervention(root, lane, case, item):
-    key = {"foreign":"throw-stack","moved":"use","missing":"break","contest":"break"}[lane]
+    key = {"foreign":"throw-stack","moved":"use","changed":"use","missing":"break","contest":"break"}[lane]
     ticket=case["ticket"]
     event=one(e for e in events(root,B) if action(e,key) and case["start"]<=e["time"]<=ticket["end"])
     need((event["time"] < ticket["start"]) == (lane in ("foreign","missing")), "wrong intervention order")
@@ -330,7 +340,7 @@ def intervention(root, lane, case, item):
         need(before=={item:2} and not frames[0]["drops"] and not frames[-1]["players"][case["players"][B]]["slots"],
              "no player stack debit")
     else:
-        need(event["data"]["pos"]==([6,201,4] if lane=="moved" else [6,201,5]),"wrong player target")
+        need(event["data"]["pos"]==({"moved":[6,199,3],"changed":[6,201,4]}.get(lane,[6,201,5])),"wrong player target")
     return event["time"]
 
 
@@ -366,6 +376,47 @@ def removed(root, lane, case, item, neighbor):
          "unexpected environmental disposition")
     return dict(job=job["id"],reason=ticket["view"]["marker"]["reason"], frames=len(frames),
                 removed=frames[change]["gameTick"],saved=saved_custody(world,frames[-1],worker,(DEST,)))
+
+
+def disturbed(root, case, item, neighbor, pin):
+    """Moving the item by replacing the source cell must leave its pickup fenced."""
+    from oracle import records
+    t=case["ticket"]
+    v=t["view"]["marker"]
+    who=case["entities"][A]
+    need(t["text"]==command(case["citizens"][A],item) and t["reply"]=="run="+t["run"]+" accepted=true"
+         and v["id"]==t["run"] and v["outcome"]=="INTERRUPTED" and not v["modelCalls"] and v["effects"]==1
+         and v["artifactSha256"]==pin, "unexpected response to revision loss")
+    feedback(root,t["text"],t["reply"],t["start"],t["end"])
+    when=intervention(root,"changed",case,item)
+    frames=window(root,t)
+    birth=next(i for i,f in enumerate(frames) if f["drops"])
+    ticks=check_break(frames,case["players"],who,birth)
+    first=frames[birth]
+    d=one(first["drops"])
+    need(d["item"]==item and d["count"]==1 and d["owner"]==who and d["patch"]=="{}" and d["delayed"]
+         and near(d["pos"],TARGET) and first["time"]<=when, "missing original item")
+    head=next(f for f in frames[birth:] if f["nativeBlocks"][TARGET]["block"]=="minecraft:piston_head"
+              and "powered=true" in f["nativeBlocks"]["6,201,4"]["state"])
+    need(when<=head["time"] and frames[-1]["nativeBlocks"][TARGET]["block"]=="minecraft:air", "missing physical replacement")
+    for i,f in enumerate(frames):
+        need(not actor(f,who,case["players"])["inventory"] and counts(f["containerSlots"][DEST])=={PUBLIC:1}
+             and f["nativeBlocks"][NEIGHBOR]["block"]==neighbor and f["nativeBlocks"][NEIGHBOR]==frames[0]["nativeBlocks"][NEIGHBOR]
+             and (f["nativeBlocks"][TARGET]["block"]==item)==(i<birth) and all(
+             not counts(p["slots"],{item,neighbor}) for p in f["players"].values()),"unexplained stock in revision control")
+        if i>=birth:
+            still=one(f["drops"])
+            need(all(still[k]==d[k] for k in ("uuid","item","count","patch","owner")), "lost custody after revision change")
+    world=root/"stopped/changed"
+    job=one(j for j in records(world,"jobs") if j["submission"]==t["run"])
+    attempt=one(job["attempts"])
+    receipt=one(attempt["resourceReceipts"])
+    need(job["state"]=="INTERRUPTED" and attempt["uncertain"] and not attempt["credited"]
+         and receipt["stage"]=="HARVEST" and receipt["dropIds"]==[d["uuid"]] and receipt["item"]==item
+         and receipt["actor"]["entity"]==who and receipt["principal"]==case["players"][A], "unfenced pickup")
+    return dict(drop=d["uuid"],ticks=ticks,harvest=first["gameTick"],replacement=head["gameTick"],
+                job=job["id"],state=job["state"],credit=attempt["credited"],frames=len(frames),
+                saved=saved_custody(world,frames[-1],who,(DEST,)))
 
 
 def legacy(root, case):
@@ -419,7 +470,7 @@ def verify(folder,profile,report,audit=False):
     report["lesson"]=read(root/"review/freeze.json")["inputs"]["lesson"]
     pin=report["lesson"]["pin"]
     source=read(root/DIR/"lesson.json")
-    for lane in ("mixed","missing","foreign","contest","moved","farm","restored"):
+    for lane in ("mixed","missing","foreign","contest","moved","changed","farm","restored"):
         methods=catalog(root/"stopped"/lane)
         need(set(methods)=={FAMILY} and methods[FAMILY][0]["ref"]["sha256"]==pin,"changed repertoire")
         info=read(root/DIR/(lane+".json"))
@@ -427,6 +478,8 @@ def verify(folder,profile,report,audit=False):
             need(all(info[k]==source[k] for k in ("players","entities","citizens")),"changed identities")
         if lane=="restored":
             fact=restored(root,read(root/DIR/"mixed.json"))
+        elif lane=="changed":
+            fact=disturbed(root,info,draw["target"],draw["neighbor"],pin)
         elif lane=="farm":
             fact=legacy(root,info)
         elif lane in ("contest","missing"):
@@ -435,15 +488,18 @@ def verify(folder,profile,report,audit=False):
             fact=order(root,info["ticket"],info,pin,lane,draw["target"],draw["neighbor"])
             if lane!="mixed":
                 fact["playerAction"]=intervention(root,lane,info,draw["target"])
+                if lane=="moved":
+                    low,high=fact["liftTimes"]
+                    need(low<=fact["playerAction"]<=high,"piston use outside the movement interval")
         report[lane]=dict(fact,traffic=traffic(root/DIR,lane,0))
     history=list(rows(root/"supervisor.jsonl"))
     starts=[r["data"] for r in history if r["kind"]=="container-runtime"]
     stops=[r["data"] for r in history if r["kind"]=="process-stop-witness"]
-    need(len(starts)==25 and len(stops)==24 and all(r["imageId"] in lock["images"].values() for r in starts)
+    need(len(starts)==28 and len(stops)==27 and all(r["imageId"] in lock["images"].values() for r in starts)
          and len([r for r in starts if r["component"]=="ollama"])==1,"missing process starts")
     for component in ("server",A,B):
         saved=[r for r in stops if r["component"]==component]
-        need(len(saved)==8,"missing restart")
+        need(len(saved)==9,"missing restart")
         for stop in saved:
             key="observer.jar" if component=="server" else "client.jar"
             mods={m["name"]:m["sha256"] for m in stop["process"]["mods"]}
@@ -452,7 +508,7 @@ def verify(folder,profile,report,audit=False):
                  and mods[key]==lock["instruments"][key]
                  and mods["ai-villages-0.1.0.jar"]==lock["runs"]["candidate"]["sha256"],"changed process")
     ordinary=[r for r in history if r["kind"]=="ordinary-players"]
-    need(len([r for r in history if r["kind"]=="installed"])==8 and len(ordinary)>=8,"incomplete handshakes")
+    need(len([r for r in history if r["kind"]=="installed"])==9 and len(ordinary)>=9,"incomplete handshakes")
     need(all({"gather-log","gather-oak","gather-birch"}<=set(t) and not {"enroll","inference"} & set(t)
              for r in ordinary for t in r["data"]["trees"].values()),"unexpected command tree")
 

@@ -307,3 +307,15 @@ and no credit on either removal. Check physical ore and decorative
 refusals. Observe a legacy mature wheat break, track every seed and grain,
 require delayed pickup and account for replanting beside untouched young
 wheat. Retain the earlier independent kernel wheat deliveries and cuts.
+
+### W07 displacement and revision controls
+
+Preserve the upward piston crossing the original cell as an additional
+interruption trial. Require the original drop to remain in the world,
+the saved harvest to stay uncertain and credit to stay at zero. For the
+positive intervention, lower the piston by one cell. Enclose the sides
+of the shaft and observe the item settle. Require the second client's
+lever, a full one-block rise of that same item, continuous air at the
+original source, and normal pickup and delivery. Keep the field separate
+until farming. Route the inspecting player around the foreign stack.
+A loose crop or either player taking the foreign stack invalidates the trial.
