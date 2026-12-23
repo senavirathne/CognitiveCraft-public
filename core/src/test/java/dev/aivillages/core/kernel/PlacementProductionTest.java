@@ -4,11 +4,69 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.*;
+import static dev.aivillages.core.kernel.Budgets.Kind.*;
 import static dev.aivillages.core.kernel.GatewayPrimitives.Operation.*;
 import static dev.aivillages.core.kernel.Contracts.*;
 import static dev.aivillages.core.kernel.Outcomes.*;
 
 final class PlacementProductionTest {
+    @Test void identifiedColliderCanLeaveLateInTheOriginalPlacementWindow(){
+        var d=new PlacementTestSupport.Driver();d.prepare();d.world.colliderPresent=true;
+        var handle=d.start(PLACE_CRAFTING_TABLE);
+        var before=d.usage.snapshot();
+        for(int i=0;i<132;i++){
+            d.world.tick++;
+            var waiting=d.gateway.poll(handle);
+            assertFalse(waiting.terminal());assertEquals(0,waiting.committedEffects());
+            assertTrue(waiting.resourceReceipts().isEmpty());assertEquals(8,d.world.held);
+            assertEquals(waiting,d.gateway.poll(handle));
+        }
+        assertEquals(1,d.world.placementChecks);
+        assertEquals(131,d.world.colliderChecks);
+        d.world.colliderPresent=false;d.world.tick++;
+        var placed=d.gateway.poll(handle);assertTrue(placed.terminal());assertNull(placed.reason());
+        assertEquals(1,placed.committedEffects());assertTrue(d.world.occupied);assertEquals(7,d.world.held);
+        assertEquals(2,d.world.placementChecks);assertEquals(132,d.world.colliderChecks);
+        var after=d.usage.snapshot();
+        assertEquals(133,after.get(ELAPSED_TICKS)-before.get(ELAPSED_TICKS));
+        assertEquals(133,after.get(INSTRUCTIONS)-before.get(INSTRUCTIONS));
+        assertEquals(2,after.get(ATTEMPTED_EFFECTS)-before.get(ATTEMPTED_EFFECTS));
+        assertEquals(2*84+132,after.get(OBSERVATIONS)-before.get(OBSERVATIONS));
+        d.receipts.addAll(placed.resourceReceipts());
+        assertEquals(1,ResourceDelivery.quantity(d.bound,d.run,d.receipts));
+        d.world.tick++;assertEquals(placed,d.gateway.poll(handle));assertEquals(after,d.usage.snapshot());
+    }
+    @Test void persistentIdentifiedColliderTimesOutWithoutRenewalOrCustodyLoss(){
+        var d=new PlacementTestSupport.Driver();d.prepare();d.world.colliderPresent=true;
+        long start=d.world.tick;
+        assertEquals(Reason.ACTION_TIMEOUT,d.action(PLACE_CRAFTING_TABLE).reason());
+        assertEquals(201,d.world.tick-start);assertEquals(1,d.world.placementChecks);
+        assertFalse(d.world.occupied);assertEquals(8,d.world.held);assertEquals(2,d.world.source);
+        assertEquals(0,ResourceDelivery.quantity(d.bound,d.run,d.receipts));
+    }
+    @ParameterizedTest @ValueSource(strings={"source","custody","site","authority","cancel"})
+    void clearanceCannotAuthorizeAChangedOrCancelledPlacement(String change){
+        var d=new PlacementTestSupport.Driver();d.prepare();d.world.colliderPresent=true;
+        var handle=d.start(PLACE_CRAFTING_TABLE);d.world.tick++;assertFalse(d.gateway.poll(handle).terminal());
+        d.world.tick++;assertFalse(d.gateway.poll(handle).terminal());
+        Reason expected=Reason.STALE_OBSERVATION;
+        switch(change){
+            case "source" -> d.world.source++;
+            case "custody" -> d.world.held++;
+            case "site" -> d.world.changed=true;
+            case "authority" -> {d.world.authorized=false;expected=Reason.AUTHORITY_DENIED;}
+            case "cancel" -> {d.gateway.cancel(handle);expected=Reason.CANCELLED;}
+        }
+        if(expected!=Reason.STALE_OBSERVATION){
+            d.world.tick++;assertEquals(expected,d.gateway.poll(handle).reason());
+            assertEquals(1,d.world.colliderChecks);
+        }
+        int held=d.world.held;d.world.colliderPresent=false;d.world.tick++;
+        var end=d.gateway.poll(handle);
+        assertEquals(expected,end.reason());assertEquals(0,end.committedEffects());assertEquals(held,d.world.held);
+        assertFalse(d.world.occupied);assertTrue(end.resourceReceipts().isEmpty());
+    }
+
     @Test void movingColliderAfterWithdrawalWaitsOnTheSameActionAndConsumesOnce(){
         var d=new PlacementTestSupport.Driver();d.prepare();d.world.placementWaits=5;var handle=d.start(PLACE_CRAFTING_TABLE);
         for(int i=0;i<5;i++){d.world.tick++;var r=d.gateway.poll(handle);assertFalse(r.terminal());assertEquals(0,r.committedEffects());assertTrue(r.resourceReceipts().isEmpty());assertEquals(2,d.world.source);assertEquals(8,d.world.held);assertFalse(d.world.occupied);}
