@@ -1,6 +1,8 @@
 """Counterexamples against the evidence reader, independent of the live case selection."""
 import unittest
 
+import progress
+
 from movement import movement_traffic
 from oracle import Violation, sha, stack
 from progress import (AXE, DST, TICKS, TRAVEL, WHEAT, axe_stock, compare_limits, expected_outcome,
@@ -8,6 +10,27 @@ from progress import (AXE, DST, TICKS, TRAVEL, WHEAT, axe_stock, compare_limits,
 
 
 class ProgressReview(unittest.TestCase):
+    def test_idle_contact_cannot_count_as_a_gateway_path(self):
+        samples = [dict(call=call, tick=tick, actor="v", incarnation=10, feet=[x,208,73.48],
+                        grounded=True, accepted=True)
+                   for tick, (call,x) in enumerate((("stop",79.138), ("tick",79.971),
+                                                    ("tick",80.041), ("stop",80.769)))]
+        for legacy in (False, True):
+            with self.assertRaisesRegex(Violation, "missing path acceptance"):
+                native_path(samples, "v", 1, legacy)
+
+    def test_prevent_the_second_villager_from_pushing_the_worker(self):
+        other = dict(uuid="b", pos=[81.5,208.,64.5], alive=True, noAI=False, controlled=False, slots=[])
+        worker = dict(uuid="a", pos=[79.138,208.,73.48])
+        def check(actor):
+            return progress.axe_companion([[dict(actors=[actor, worker]),worker]],
+                                          [["first","a"],["second","b"]])
+        for change in (dict(pos=[78.535,208.,73.496]), dict(noAI=True), dict(alive=False),
+                       dict(controlled=True), dict(uuid="substitute"), dict(slots=[{}])):
+            with self.subTest(change=change), self.assertRaises(Violation):
+                check({**other, **change})
+        self.assertEqual(check(other), "b")
+
     def test_charge_backward_crossings_but_never_poll_count(self):
         samples = [dict(call=kind, tick=t, actor="v", grounded=True, incarnation=7, feet=[x,0,0], accepted=True, goal=[4,0,0])
                    for t, (kind, x) in enumerate((("stop",0), ("start",0), ("tick",1), ("tick",1),
