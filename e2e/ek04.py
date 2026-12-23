@@ -14,6 +14,29 @@ SOURCE, DEST, TABLE = [70, 208, 69], [76, 208, 69], [72, 208, 69]
 AXE = "minecraft:wooden_axe"
 
 
+def separate_companion(h, companion):
+    # Blocks can be visible before the entities in their chunk. Wait for
+    # the second resident, then confirm its position before the twins fork.
+    require(companion != h.entities[A], "Expected a distinct idle resident")
+
+    def resident():
+        return next((v for v in h.snapshot()["actors"] if v["uuid"] == companion), None)
+
+    other = h.wait(resident, "Original second resident loaded")
+    require(other["alive"] and not other["noAI"] and not other["controlled"]
+            and not other["inventory"], "Second resident is not idle")
+    h.console([f"tp {companion} 81.5 208 64.5"])
+
+    def across_divider():
+        current = resident()
+        if not current:
+            return False
+        x, y, z = current["pos"]
+        return 75 <= x < 85 and 208 <= y < 210 and 63 <= z < 65
+
+    h.wait(across_divider, "Idle resident visible behind the north glass divider")
+
+
 def load_world(h):
     require(digest(h.seed) == ARCHIVE, "Changed EK03 I00 archive")
     with ZipFile(h.seed) as z:
@@ -41,12 +64,6 @@ def load_world(h):
                "fill 63 208 79 85 210 79 glass", "fill 63 208 63 63 210 78 glass",
                "fill 85 208 63 85 210 78 glass", "fill 74 208 63 74 210 78 stone",
                "fill 75 208 65 84 210 65 glass", "fill 75 208 74 84 210 74 glass"])
-    # Keep the other resident in the existing aisle across the north
-    # glass wall. This leaves the entire work area and the working
-    # citizen's natural motion intact in both copies of the world.
-    companion = seed["subjects"][1][1]
-    require(companion != h.entities[A], "Expected a distinct idle resident")
-    h.console([f"tp {companion} 81.5 208 64.5"])
     h.start(A)
     # Save the original inventory, deposit verification and actor. No actor pose is set here.
     original = seed["acquisitionDeposit"]
@@ -56,6 +73,7 @@ def load_world(h):
                    and (e.get("verification") or {}).get("outcome") == "SAVED_COMPLETE"
                    for e in map(json.loads, path.read_text().splitlines()[1:]))
     h.wait(verified, "Previous oak acquisition is settled")
+    separate_companion(h, seed["subjects"][1][1])
     h.console(["forceload remove 63 62 85 79", "setblock 76 208 69 chest",
                "setblock 72 208 69 crafting_table", "tp PlayerA 68.5 208 69.5"])
     h.start(B)
