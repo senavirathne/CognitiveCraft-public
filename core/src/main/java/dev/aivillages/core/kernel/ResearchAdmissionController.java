@@ -39,11 +39,13 @@ public final class ResearchAdmissionController {
             + "transfer_wheat uses amount={int:1}. Keep movement, harvest, pickup and transfer "
             + "as separate calls. Do not transfer before pickup or use any effect twice. "
             + "Give each call a distinct into name. End with result={param:amount}. ";
-    private static final String LOG_BRIEF = "Propose one bounded log collection loop per requested unit. "
-            + "Use only the supplied primitive IDs. The server binds the exact material and region. "
-            + "Prepare by approaching a standing log, then harvest it. Wait twenty inventory observations for pickup. "
-            + "To finish, approach this harvest's own drop, collect it, travel to the destination and transfer one. "
-            + "Repeat by amount and return amount. Never substitute a different block, pre-existing stock or a loose item. ";
+    private static final String LOG_BRIEF = "Propose a bounded log collection loop. Use only offered primitive IDs. "
+            + "The exact material and location are runtime bindings. Repeat by amount and return amount. "
+            + "Use approach_log twice per unit. It targets a standing block in prepare and this run's moving drop in finish. "
+            + "Inventory observation is for the pickup delay only. Wait twenty observations after the timed break. "
+            + "Each physical action needs its own approach. Pickup requires reaching the owned drop again. "
+            + "A transfer requires a carried log and a fresh move to the destination. "
+            + "Do not count an observation, another block or a loose item as collection. ";
     private static final String OAK_BRIEF = "Produce schema-1 Skill IR for bounded oak-log delivery. "
             + "Bind actor, amount, source and destination parameters; use only the supplied registered signatures. "
             + "For each repeat count={param:amount}, prepare=[approach_oak_log, harvest_next_oak_log]; "

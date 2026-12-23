@@ -574,6 +574,12 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
                                 + ", and five registered cycle primitive IDs in this order: cognitivecraft:move_to_input, cognitivecraft:withdraw_plank_variant_input, "
                                 + "cognitivecraft:craft_plank_variant, cognitivecraft:move_to_destination, cognitivecraft:transfer_plank_variant. "
                                 + "Return result param amount. Use runtime parameters and the bound recipe only. No dependencies or authority claims."
+                                : dev.aivillages.core.kernel.LogAcquisition.ID.equals(spec.id())
+                                ? "Return JSON only. Select registered primitive IDs in causal order. "
+                                + "For prepare and finish, pair each physical effect with its preceding movement. "
+                                + "The same approach primitive works for both a standing source and its pending drop. "
+                                + "Finish starts out of reach with empty hands. Choose two movement and action pairs. "
+                                + "Only wait may use an observation. No dependencies or authority claims."
                                 : ResourceDelivery.isDelivery(spec.id())
                                 ? "Return the JSON proposal only. Choose registered primitive IDs for prepare, "
                                 + "wait.primitive and each finish entry in causal order. "
