@@ -51,6 +51,9 @@ final class GatewayControl {
     static UUID owner(Villager villager) {
         return RUNS.owner(villager.getUUID(), villager.getId());
     }
+    static void stopIdlePath(Villager v) {
+        v.getNavigation().stop();
+    }
     static void stopInputs(Villager v, UUID runId) {
         if (!holds(v, runId)) return;
         v.getNavigation().stop();

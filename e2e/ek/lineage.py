@@ -184,6 +184,7 @@ CRAFT_PATHS = {
             production/RecipeChoice production/RecipeChoicePlan production/planning/PlanningModel
             runtime/activity/ActivityPayload runtime/activity/ActivityRecipeEvidence runtime/activity/ProductionActivityPlanner"""),
     *classes("core", "test", "InstalledCraftTest PlacementProductionTest PlacementTestSupport"),
+    *classes("fabric", "main", "AiVillages GatewayControl mixin/VillagerMixin"),
     *classes("fabric", "main", """FabricActivityRecipeEffects FabricConcreteRecipeChoices FabricProductionActivities
             FabricGatewayWorld FabricTablePlacement FabricRecipeTransactions FarmPort InstalledRecipes KernelCommands KernelSession
             CraftWakeups runtime/evidence/DepositParticipantState"""),

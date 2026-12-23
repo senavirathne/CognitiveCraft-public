@@ -16,11 +16,8 @@ public abstract class VillagerMixin {
     @Inject(method="customServerAiStep",at=@At("HEAD"),cancellable=true)
     private void aiVillages$planOwnsBrain(ServerLevel level,CallbackInfo ci) {
         var villager=(Villager)(Object)this;
-        boolean controlled=AiVillages.controls(villager);
-        if(!controlled && !AiVillages.occupied(villager)){aiVillages$held=false;return;}
-        // A brain path from before the job would wander the citizen; stop it once, before any job path starts.
-        if(!aiVillages$held && !controlled)villager.getNavigation().stop();
-        aiVillages$held=true;ci.cancel();
+        aiVillages$held = AiVillages.holdBrain(villager, aiVillages$held);
+        if (aiVillages$held) ci.cancel();
     }
     /** Villager overrides Mob pickup; prevent this native path from bypassing custody. */
     @Inject(method="pickUpItem",at=@At("HEAD"),cancellable=true,require=0)

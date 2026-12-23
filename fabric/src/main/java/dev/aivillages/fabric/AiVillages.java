@@ -34,6 +34,14 @@ public final class AiVillages implements ModInitializer {
     public static boolean gatewayControls(Villager v){return GatewayControl.controls(v);}
     /** A citizen with a live job: its brain stays leased between that job's runs. */
     public static boolean occupied(Villager v){var active=kernel;return active!=null && active.occupied(v.getUUID());}
+    /** At the leading edge of job occupancy, retire only the idle brain's path.
+     * A run that already controls this citizen owns its own navigation. */
+    public static boolean holdBrain(Villager v, boolean alreadyHeld) {
+        if (controls(v)) return true;
+        if (!occupied(v)) return false;
+        if (!alreadyHeld) GatewayControl.stopIdlePath(v);
+        return true;
+    }
     /** An enrolled citizen, whose movement must not change the world it works in. */
     public static boolean citizen(net.minecraft.world.entity.Entity e){var active=kernel;return e instanceof Villager && active!=null && active.citizen(e.getUUID());}
 }
