@@ -29,7 +29,10 @@ def prepare(h, learn=False):
     h.fresh(two=True)
     check_identity(h)
     h.enroll(A)
-    h.console(["setblock 6 201 5 minecraft:spruce_log", "setblock 7 201 5 minecraft:oak_log"])
+    # The worker keeps its normal AI during offline boots. Keep the mature field
+    # out of reach until the separate farming trial, including while clients join.
+    h.console(["setblock 6 201 5 minecraft:spruce_log", "setblock 7 201 5 minecraft:oak_log",
+               "fill -1 201 9 21 202 9 minecraft:glass replace minecraft:air"])
     h.command(B, "/aivillage enroll Farmer", "Enrolled Farmer")
     actor = h.wait(lambda: next((p for p in h.client_snapshot(B)["entities"]
                                  if p["name"] == "Farmer"), None), "The legacy worker is visible")
@@ -43,6 +46,9 @@ def prepare(h, learn=False):
 
 
 def farm(h, actor):
+    h.actions_active = False
+    h.console(["fill -1 201 9 21 202 9 minecraft:air replace minecraft:glass"])
+    h.actions_active = True
     h.release_gate(B)
     start = h.snapshot()
     require("age=7" in start["blocks"][key(MATURE)] and "age=2" in start["blocks"][key(YOUNG)],
@@ -103,6 +109,10 @@ def finish(h, ticket, positive=True):
     else:
         require(marker["outcome"] not in ("ADMITTED","SUCCEEDED") and not h.container(DEST,ticket["item"]),
                 "Unexpected substitute or success")
+    if ticket["lane"]=="foreign":
+        # Walk along the chest row so the inspecting player also leaves the thrown stack alone.
+        h.walk(A,[3,201,7],reach=.65)
+        h.walk(A,[6,201,7],reach=.65)
     require(h.menu_count(A,DEST,ticket["item"])==int(positive), "Chest feedback changed")
     h.save_checkpoint()
     ticket["end"] = h.snapshot()["time"]
