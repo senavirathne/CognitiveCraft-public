@@ -26,7 +26,10 @@ result must actually be witnessed first. The assignment contains only player out
 and coordinates. It supplies neither an execution sequence nor a method identifier.
 
 At height 201 the two input chests have horizontal coordinates (2,12) and (12,12).
-The four empty output chests are at (4,12), (9,10), (9,12) and (14,12).
+Keep the four original empty output chests at (4,12), (9,10), (9,12) and (14,12).
+From EK06 the population also includes (14,9) and (16,12) to retain fresh bindings.
+Verify every measured chest in its own saved chunk and check it against the live
+inventory, including empty destinations. Missing or misplaced chests fail review.
 All must be reachable from a common open corridor. Require the recorded installed
 yields, matching saved participants, and complete native proof of the leaves before
 selection. Player B harvests four terrain logs with the client, donates two to the
@@ -43,9 +46,13 @@ runtime images, commands, configuration, asset, and stopped inventory. A mismatc
 missing observation precludes selection. Only after writing the freeze does it obtain
 two independent 256-bit openings from the operating system. There is no seed argument.
 Each indexes a fixed enumeration by HMAC-SHA256 with rejection sampling and a separate
-domain. Two final goals × two listing orders × two source permutations × 24 destination
-permutations give 192 paired assignments before exclusions. Replay reverses the listing
-and changes every endpoint. A reserve cannot repeat either selected semantic request.
+domain. Pair each of two final goals with both listing orders and both source
+permutations. Use four distinct destinations in order. Expanding from four to six
+destinations increases the number of ordered choices from 24 to 360. This retains
+all 192 original paired assignments within 2,880 possibilities before exclusions.
+Apply all previous exclusions to both requests and leave the two unused chests empty.
+Replay reverses the listing and changes every endpoint. A reserve cannot repeat
+either selected semantic request.
 
 The reviewer writes both salted commitments before releasing the assignment on a private
 pipe. The two openings stay outside game mounts and artifact paths in a runner-private
