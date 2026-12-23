@@ -128,6 +128,17 @@ class Ownership(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.CARRY_PATHS)
 
+    def test_only_the_pinned_pickup_commit_can_touch_the_w05_driver(self):
+        driver = ":100644 100644 a b M\te2e/ek05.py"
+        pin = lineage.PICKUP_REPAIR
+        self.assertEqual(lineage.inspect_change(driver, lineage.craft_paths(pin)), {"e2e/ek05.py"})
+        for other in (pin[:-1], pin + "0", lineage.CRAFT_TEST):
+            with self.assertRaises(ValueError):
+                lineage.inspect_change(driver, lineage.craft_paths(other))
+        with self.assertRaises(ValueError):
+            lineage.inspect_change(driver + "\n:100644 100644 a b M\te2e/ek/review/carry.py",
+                                   lineage.craft_paths(pin))
+
     def test_craft_preserves_all_lanes_and_original_logistics_boundaries(self):
         self.assertEqual(profiles(True, "ek05", True, True, True, True, True), [("ek06-base","base")])
         for lane in ("ek04", "ek03", "ek02", "ek01", "ek00", "candidate"):

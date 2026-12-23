@@ -192,7 +192,7 @@ CRAFT_PATHS = {
     *classes("fabric", "gameTest", "FollowRouteGameTests"),
     *classes("fabric", "test", "CraftWakeupsTest"),
     *classes("providers", "main", "LocalGenerationAdapter"),
-    *CRAFT_PUBLIC, "e2e/ek05.py", "e2e/test_ek05.py",
+    *CRAFT_PUBLIC, "e2e/test_ek05.py",
     "e2e/ek00.py", "e2e/ek01.py", "e2e/ek03.py", "e2e/test_ek03.py", "e2e/ek/owners.py", "e2e/ek/transport.py",
     "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
     "e2e/ek/review/PLAN.md", "e2e/ek/review/address.py", "e2e/ek/review/carry.py", "e2e/ek/review/movement.py",
@@ -321,6 +321,18 @@ def carry_ancestry(head):
     return paths
 
 
+# W05 lost the broken barrel outside pickup range in run 51280045396.
+# Bind the movement-only driver change to its exact commit and parent. No later
+# EK06 change may edit the W05 scenario, its order requests or its assertions.
+PICKUP_REPAIR = "5a63a9bbfe64f236185ca1e623f4aa1874a174dd"
+
+
+def craft_paths(commit):
+    if commit == PICKUP_REPAIR:
+        return {"e2e/ek05.py", "e2e/ek/lineage.py"}
+    return CRAFT_PATHS
+
+
 def craft_ancestry(head):
     carry_ancestry(EK05)
     require(git("rev-parse", EK05 + "^") == "553655df5adbf90bb66e0f4ff5d5dbd817de59ac" and
@@ -330,7 +342,7 @@ def craft_ancestry(head):
     for index, row in enumerate(git("rev-list", "--parents", "--reverse", EK05+".."+head).splitlines()):
         current, *parents = row.split()
         require(parents == [previous], "Nonlinear EK06 history")
-        delta = inspect_change(git("diff","--raw","--no-renames",previous,current), CRAFT_PATHS)
+        delta = inspect_change(git("diff","--raw","--no-renames",previous,current), craft_paths(current))
         if not index:
             require(current == CRAFT_TEST and delta == CRAFT_PUBLIC, "Public crafting regression must come first")
         paths.update(delta)
