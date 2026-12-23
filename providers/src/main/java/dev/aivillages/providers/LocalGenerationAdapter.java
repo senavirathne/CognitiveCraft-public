@@ -682,8 +682,8 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
                         "count", Map.of("type", "integer", "minimum", 20, "maximum", 30)),
                 "additionalProperties", false);
         boolean movement = primitives.stream().anyMatch(p -> p.id().equals("cognitivecraft:move_to_source")
-                || (p.id().equals("cognitivecraft:approach_oak_log") || p.id().equals("cognitivecraft:approach_birch_log")));
-        int finishCount = primitives.stream().anyMatch(p -> (p.id().equals("cognitivecraft:approach_oak_log") || p.id().equals("cognitivecraft:approach_birch_log")))
+                || logApproach(p.id()));
+        int finishCount = primitives.stream().anyMatch(p -> logApproach(p.id()))
                 ? 4 : movement ? 3 : 2;
         Map<String,Object> prepare = movement ? Map.of("type","array","items",primitiveId,"minItems",2,"maxItems",2) : primitiveId;
         var loop = Map.of("type", "object", "required", List.of("count", "body"),
@@ -699,12 +699,17 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
                 "additionalProperties", false);
     }
 
+    private static boolean logApproach(String id) {
+        return id.equals("cognitivecraft:approach_log") || id.equals("cognitivecraft:approach_oak_log")
+                || id.equals("cognitivecraft:approach_birch_log");
+    }
+
     private static List<Object> cropIrBody(Object proposal,
             List<Contracts.PrimitiveSignature> primitives) {
         boolean movement = primitives.stream().anyMatch(p -> p.id().equals("cognitivecraft:move_to_source")
-                || (p.id().equals("cognitivecraft:approach_oak_log") || p.id().equals("cognitivecraft:approach_birch_log")));
-        boolean oak = primitives.stream().anyMatch(p -> (p.id().equals("cognitivecraft:approach_oak_log") || p.id().equals("cognitivecraft:approach_birch_log")));
-        int finishCount=oak ? 4 : movement ? 3 : 2;
+                || logApproach(p.id()));
+        boolean logs = primitives.stream().anyMatch(p -> logApproach(p.id()));
+        int finishCount=logs ? 4 : movement ? 3 : 2;
         if (!(proposal instanceof Map<?, ?> parts)
                 || !parts.keySet().equals(java.util.Set.of("loop", "result"))
                 || !(parts.get("loop") instanceof Map<?, ?> loop)
@@ -737,7 +742,8 @@ public final class LocalGenerationAdapter implements Contracts.GenerationPort, A
         for (Object value : finish) {
             if (!(value instanceof String id)) throw new IllegalArgumentException("Primitive ID");
             var call=new java.util.LinkedHashMap<String,Object>(cropCall(id,primitives));
-            if(oak && (id.equals("cognitivecraft:approach_oak_log") || id.equals("cognitivecraft:approach_birch_log")))call.put("into",id.endsWith("birch_log") ? "approach_birch_drop" : "approach_oak_drop");
+            if (logs && logApproach(id))
+                call.put("into", id.substring(id.indexOf(':')+1, id.length()-3) + "drop");
             calls.add(call);
         }
         return List.of(Map.of("op","repeat","count",Map.of("param","amount"),"body",List.copyOf(calls)),

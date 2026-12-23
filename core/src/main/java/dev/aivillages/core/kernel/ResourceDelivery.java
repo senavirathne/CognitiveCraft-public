@@ -138,7 +138,7 @@ public final class ResourceDelivery {
         if(RecipeProduction.is(bound.request().capability()))return TransformationDelivery.matches(bound,run,r);
         if(!LogAcquisition.is(bound.request().capability()) || r.transformation()!=null || r.placement()!=null) return false;
         var a = bound.request().arguments();
-        return r.origin().equals(bound.context()) && r.runId().equals(run) && r.item().equals(LogAcquisition.item(bound.request().capability()))
+        return r.origin().equals(bound.context()) && r.runId().equals(run) && r.item().equals(LogAcquisition.item(bound.request()))
                 && a.get("actor") instanceof ActorValue actor && actor.value().equals(r.actor())
                 && a.get("source") instanceof AreaValue area && area.value().equals(r.source())
                 && a.get("destination") instanceof ContainerValue target && target.value().equals(r.destination());

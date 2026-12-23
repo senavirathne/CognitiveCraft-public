@@ -39,7 +39,7 @@ public final class NativeHarvest {
                     || key.ordinal()!=Math.addExact(conditions.usage().getOrDefault(Budgets.Kind.COMMITTED_EFFECTS,0L),1L)
                     || !key.world().equals(origin.scope().worldId()) || !actor.citizenId().equals(conditions.citizen())
                     || !actor.dimension().equals(area.dimension()) || !actor.dimension().equals(destination.dimension()) || !actor.dimension().equals(source.dimension)
-                    || !Set.of("minecraft:oak_log","minecraft:birch_log","minecraft:wheat").contains(item)
+                    || !ResourceDelivery.WHEAT.id().equals(item) && !LogAcquisition.itemKey(item)
                     || source.x<area.minX() || source.x>area.maxX() || source.y<area.minY() || source.y>area.maxY()
                     || source.z<area.minZ() || source.z>area.maxZ())
                 throw new IllegalArgumentException("Original harvest intent binding");

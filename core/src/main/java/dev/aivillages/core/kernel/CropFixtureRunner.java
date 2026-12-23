@@ -347,7 +347,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
             if (action == null || action.operation() == null)
                 return receipt(handle, Reason.UNSUPPORTED_PRIMITIVE);
             Map<String, Value> args = action.arguments();
-            if(oak() ? !LogAcquisition.permits(bound.request().capability(),action.operation()) : action.operation().birchLog() || action.operation().birchPlank() || action.operation().oak())
+            if(oak() ? !LogAcquisition.permits(bound.request().capability(),action.operation()) : action.operation().boundLog() || action.operation().birchLog() || action.operation().birchPlank() || action.operation().oak())
                 return receipt(handle,Reason.REQUEST_INVALID);
             if (!bound.request().arguments().get("actor").equals(args.get("actor")))
                 return receipt(handle, Reason.AUTHORITY_DENIED);
@@ -359,7 +359,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                             yield receipt(handle, Reason.TARGET_INVALID);
                         yield observed(handle, standing, "source");
                     }
-                    case OBSERVE_BIRCH_INVENTORY, OBSERVE_INVENTORY, OBSERVE_OAK_INVENTORY -> {
+                    case OBSERVE_LOG_INVENTORY, OBSERVE_BIRCH_INVENTORY, OBSERVE_INVENTORY, OBSERVE_OAK_INVENTORY -> {
                         usage.debit(Kind.OBSERVATIONS, 1);
                         yield observed(handle, carried.stream().mapToInt(Drop::count).sum(), "inventory");
                     }
@@ -369,7 +369,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                             yield receipt(handle, Reason.TARGET_INVALID);
                         yield observed(handle, delivered, "container");
                     }
-                    case HARVEST_NEXT_BIRCH_LOG, HARVEST_NEXT_WHEAT, HARVEST_WHEAT, HARVEST_NEXT_OAK_LOG -> {
+                    case HARVEST_NEXT_LOG, HARVEST_NEXT_BIRCH_LOG, HARVEST_NEXT_WHEAT, HARVEST_WHEAT, HARVEST_NEXT_OAK_LOG -> {
                         if ((action.operation() == Operation.HARVEST_NEXT_WHEAT || action.operation().shared()==Operation.HARVEST_NEXT_OAK_LOG)
                                 ? !bound.request().arguments().get("source").equals(args.get("source"))
                                 : !atSource(args)) yield receipt(handle, Reason.TARGET_INVALID);
@@ -381,7 +381,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                         ground.add(drop);
                         yield effect(action, drop, CropDelivery.Stage.HARVEST, 1);
                     }
-                    case PICKUP_TRACKED_BIRCH_LOGS, PICKUP_TRACKED_WHEAT, PICKUP_WHEAT, PICKUP_TRACKED_OAK_LOGS -> {
+                    case PICKUP_TRACKED_LOGS, PICKUP_TRACKED_BIRCH_LOGS, PICKUP_TRACKED_WHEAT, PICKUP_WHEAT, PICKUP_TRACKED_OAK_LOGS -> {
                         if (action.operation() == Operation.PICKUP_WHEAT && !atSource(args))
                             yield receipt(handle, Reason.TARGET_INVALID);
                         if (ground.isEmpty()) yield receipt(handle, Reason.RESOURCE_MISSING);
@@ -391,7 +391,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                         carried.add(drop);
                         yield effect(action, drop, CropDelivery.Stage.PICKUP, drop.count());
                     }
-                    case TRANSFER_BIRCH_LOGS, TRANSFER_WHEAT, TRANSFER_OAK_LOGS -> {
+                    case TRANSFER_LOGS, TRANSFER_BIRCH_LOGS, TRANSFER_WHEAT, TRANSFER_OAK_LOGS -> {
                         if (!bound.request().arguments().get("destination").equals(args.get("destination")))
                             yield receipt(handle, Reason.TARGET_INVALID);
                         long requested = ((IntValue)args.get("amount")).value();
@@ -417,7 +417,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
                     }
                     case OBSERVE_RECIPE,WITHDRAW_INGREDIENTS,MOVE_TO_WORKSITE,CRAFT_BATCH,TRANSFER_OUTPUT,OBSERVE_PLANK_VARIANT_INPUTS,WITHDRAW_PLANK_VARIANT_INPUT,CRAFT_PLANK_VARIANT,TRANSFER_PLANK_VARIANT,
                          OBSERVE_BIRCH_PLANK_INPUTS,WITHDRAW_BIRCH_LOG,CRAFT_BIRCH_PLANKS,TRANSFER_BIRCH_PLANKS,OBSERVE_TABLE_SITE,WITHDRAW_TABLE_ITEM,MOVE_TO_PLACEMENT,PLACE_CRAFTING_TABLE,OBSERVE_TABLE_INPUTS,WITHDRAW_TABLE_PLANKS,CRAFT_CRAFTING_TABLE,TRANSFER_CRAFTING_TABLES,OBSERVE_PLANK_INPUTS,OBSERVE_STICK_INPUTS,OBSERVE_AXE_INPUTS,MOVE_TO_TABLE,WITHDRAW_AXE_INPUTS,CRAFT_WOODEN_AXE,TRANSFER_WOODEN_AXES,MOVE_TO_INPUT,WITHDRAW_OAK_LOG,WITHDRAW_OAK_PLANKS,CRAFT_OAK_PLANKS,CRAFT_STICKS,TRANSFER_OAK_PLANKS,TRANSFER_STICKS -> receipt(handle,Reason.UNSUPPORTED_PRIMITIVE);
-                    case APPROACH_BIRCH_LOG, MOVE, MOVE_TO_SOURCE, MOVE_TO_DESTINATION, APPROACH_OAK_LOG -> {
+                    case APPROACH_LOG, APPROACH_BIRCH_LOG, MOVE, MOVE_TO_SOURCE, MOVE_TO_DESTINATION, APPROACH_OAK_LOG -> {
                         if ((action.operation() == Operation.MOVE_TO_SOURCE || action.operation().shared()==Operation.APPROACH_OAK_LOG)
                                 && !bound.request().arguments().get("source").equals(args.get("source")))
                             yield receipt(handle, Reason.TARGET_INVALID);
@@ -442,7 +442,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
             return new ActionReceipt(handle, true, 0, List.of(), null, new IntValue(count),
                     new ObservationSnapshot(bound.observation(), count > 0
                             ? ObservationStatus.PRESENT : ObservationStatus.ABSENT,
-                            target, 0, 1, Map.of(oak() ? "oak_logs" : "wheat", count)));
+                            target, 0, 1, Map.of(oak() ? LogAcquisition.count(bound.request().capability()) : "wheat", count)));
         }
         private ActionReceipt effect(Action action, Drop drop, CropDelivery.Stage stage, int count) {
             if(oak()) return new ActionReceipt(action.handle(),true,1,List.of(),null,new IntValue(count),null,
@@ -454,7 +454,7 @@ public final class CropFixtureRunner implements ResearchAdmissionController.Fixt
         private ResourceDelivery.Receipt resource(Action action,UUID batch,CropDelivery.Stage stage,int count) {
             var a=bound.request().arguments(); var source=((AreaValue)a.get("source")).value();
             return new ResourceDelivery.Receipt(UUID.randomUUID(),bound.context(),action.run().runId(),action.handle().id(),batch,
-                    ((ActorValue)a.get("actor")).value(),source,((ContainerValue)a.get("destination")).value(),LogAcquisition.item(bound.request().capability()),
+                    ((ActorValue)a.get("actor")).value(),source,((ContainerValue)a.get("destination")).value(),LogAcquisition.item(bound.request()),
                     ResourceDelivery.Stage.valueOf(stage.name()),count,
                     new ResourceDelivery.BlockPosition(source.dimension(),source.minX(),source.minY(),source.minZ()),List.of(batch));
         }

@@ -49,6 +49,12 @@ public final class RequestCodec {
                 Map<String, Object> value = map(entry.getValue(), path);
                 String type = Outcomes.string(value, "type", path);
                 Value parsed = switch (type) {
+                    case "LOG_MATERIAL" -> {
+                        if (!stored || !LogAcquisition.ID.equals(id) || !"material".equals(entry.getKey()))
+                            throw new StrictJson.Invalid(path, "STORED_MATERIAL_ONLY");
+                        Outcomes.exact(value, "type", "item");
+                        yield new LogAcquisition.Material(Outcomes.string(value, "item", path));
+                    }
                     case "CRAFT" -> {
                         if (!stored || !InstalledCraft.ID.equals(id) || !"order".equals(entry.getKey()))
                             throw new StrictJson.Invalid(path,"STORED_CRAFT_ONLY");
@@ -100,6 +106,8 @@ public final class RequestCodec {
                 typed.put(entry.getKey(), parsed);
             }
             var request = new CapabilityRequest(id, typed, held);
+            if (LogAcquisition.ID.equals(id) && (!stored || !(typed.get("material") instanceof LogAcquisition.Material)))
+                throw new StrictJson.Invalid("$.arguments", "MISSING_MATERIAL");
             if (InstalledCraft.ID.equals(id) && (!stored || !InstalledCraft.valid(request)))
                 throw new StrictJson.Invalid("$.arguments","INVALID_CRAFT_BINDING");
             if (LogisticsInvocation.registered(id) && (!stored || !LogisticsInvocation.valid(request)))
@@ -118,7 +126,8 @@ public final class RequestCodec {
             Value value = entry.getValue();
             Map<String, Object> fields = new LinkedHashMap<>();
             fields.put("type", value.type().name());
-            if (value instanceof InstalledCraft.Order order) fields.putAll(order.fields());
+            if (value instanceof LogAcquisition.Material material) fields.put("item", material.item());
+            else if (value instanceof InstalledCraft.Order order) fields.putAll(order.fields());
             else if (value instanceof LogisticsInvocation invocation) fields.putAll(invocation.fields());
             else if (value instanceof BlueprintValue blueprint) {
                 fields.put("schema",(long)blueprint.value().schema());fields.put("sha256",blueprint.value().sha256());

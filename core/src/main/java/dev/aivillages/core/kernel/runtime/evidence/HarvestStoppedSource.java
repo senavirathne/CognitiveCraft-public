@@ -24,7 +24,7 @@ public final class HarvestStoppedSource implements TrustedStoppedSource {
         boolean crop=request.capability().equals(CropDelivery.ID);
         if(job.parent()!=null || !job.children().isEmpty() || !intent.key().root().equals(job.id())
                 || !intent.origin().equals(original.origin()) || !intent.key().world().equals(original.world()) || !intent.actor().equals(attempt.worker())
-                || !(crop?intent.item().equals("minecraft:wheat"):LogAcquisition.is(request.capability()) && LogAcquisition.item(request.capability()).id().equals(intent.item()))
+                || !(crop?intent.item().equals("minecraft:wheat"):LogAcquisition.is(request.capability()) && LogAcquisition.item(request).id().equals(intent.item()))
                 || !new AreaValue(intent.area()).equals(request.arguments().get("source")) || !new ContainerValue(intent.destination()).equals(request.arguments().get("destination"))
                 || attempt.executions().size()!=1 || !attempt.executions().getFirst().runId().equals(intent.run())
                 || intent.key().ordinal()!=1 || intent.conditions().usage().getOrDefault(Budgets.Kind.COMMITTED_EFFECTS,0L)!=0

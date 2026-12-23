@@ -1,6 +1,7 @@
 package dev.aivillages.core.kernel.runtime.evidence;
 
 import dev.aivillages.core.kernel.Contracts.*;
+import dev.aivillages.core.kernel.LogAcquisition;
 import dev.aivillages.core.kernel.ResourceDelivery;
 import java.util.*;
 import static dev.aivillages.core.kernel.runtime.evidence.NativeDeposit.*;
@@ -10,7 +11,7 @@ final class DepositReceiptCodec {
     private DepositReceiptCodec() { }
     static Map<String,Object> encode(ResourceDelivery.Receipt r) {
         if(r.stage()!=ResourceDelivery.Stage.DEPOSIT || r.quantity()!=1 || r.transformation()!=null || r.placement()!=null
-                || !Set.of("minecraft:oak_log","minecraft:birch_log").contains(r.item().id()) || !r.item().components().equals("default"))
+                || !LogAcquisition.itemKey(r.item().id()) || !r.item().components().equals("default"))
             throw new IllegalArgumentException("Unsupported native deposit receipt");
         var row=new LinkedHashMap<String,Object>();row.put("schema",1L);row.put("id",r.receiptId().toString());row.put("principal",r.origin().principal().id().toString());
         row.put("world",r.origin().scope().worldId().toString());row.put("domain",r.origin().scope().domainId().toString());

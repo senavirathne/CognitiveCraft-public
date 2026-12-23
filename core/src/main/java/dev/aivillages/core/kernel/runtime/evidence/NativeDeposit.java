@@ -1,6 +1,7 @@
 package dev.aivillages.core.kernel.runtime.evidence;
 
 import dev.aivillages.core.kernel.Contracts.*;
+import dev.aivillages.core.kernel.LogAcquisition;
 import dev.aivillages.core.kernel.Budgets;
 import dev.aivillages.core.kernel.ResourceDelivery;
 import dev.aivillages.core.kernel.StrictJson;
@@ -111,7 +112,7 @@ public final class NativeDeposit {
             Objects.requireNonNull(actor);Objects.requireNonNull(chest);Objects.requireNonNull(conditions);
             if(!key.world.equals(origin.scope().worldId()) || actor.kind!=Kind.ACTOR || chest.kind==Kind.ACTOR
                     || chest.kind==Kind.BARREL && pickupPrefix==null
-                    || !actor.dimension.equals(chest.dimension) || !Set.of("minecraft:oak_log","minecraft:birch_log").contains(item)
+                    || !actor.dimension.equals(chest.dimension) || !LogAcquisition.itemKey(item)
                     || actorSlot<0 || actorSlot>=actor.slots.size() || chestSlot<0 || chestSlot>=chest.slots.size()
                     || capacity<1 || capacity>64)throw new IllegalArgumentException("Deposit intent binding");
             Slot from=actor.slots.get(actorSlot),to=chest.slots.get(chestSlot);

@@ -39,6 +39,11 @@ public final class ResearchAdmissionController {
             + "transfer_wheat uses amount={int:1}. Keep movement, harvest, pickup and transfer "
             + "as separate calls. Do not transfer before pickup or use any effect twice. "
             + "Give each call a distinct into name. End with result={param:amount}. ";
+    private static final String LOG_BRIEF = "Propose one bounded log collection loop per requested unit. "
+            + "Use only the supplied primitive IDs. The server binds the exact material and region. "
+            + "Prepare by approaching a standing log, then harvest it. Wait twenty inventory observations for pickup. "
+            + "To finish, approach this harvest's own drop, collect it, travel to the destination and transfer one. "
+            + "Repeat by amount and return amount. Never substitute a different block, pre-existing stock or a loose item. ";
     private static final String OAK_BRIEF = "Produce schema-1 Skill IR for bounded oak-log delivery. "
             + "Bind actor, amount, source and destination parameters; use only the supplied registered signatures. "
             + "For each repeat count={param:amount}, prepare=[approach_oak_log, harvest_next_oak_log]; "
@@ -476,6 +481,7 @@ public final class ResearchAdmissionController {
                     : bound.request().capability().equals(BirchPlankProduction.ID) ? PLANK_BRIEF.replace("oak","birch")
                     : RecipeProduction.additionalPlank(bound.request().capability()) ? variantPlankBrief(bound.request().capability())
                     : RecipeProduction.is(bound.request().capability()) ? PLANK_BRIEF
+                    : LogAcquisition.ID.equals(bound.request().capability()) ? LOG_BRIEF
                     : LogAcquisition.is(bound.request().capability()) ? (bound.request().capability().equals(BirchLogDelivery.ID) ? OAK_BRIEF.replace("oak","birch") : OAK_BRIEF) : CROP_BRIEF) + context;
             if (prompt.getBytes(StandardCharsets.UTF_8).length > settings.maxContextBytes()) {
                 finish(ResearchStatus.BLOCKED, Reason.BUDGET_EXHAUSTED); return;

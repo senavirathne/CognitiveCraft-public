@@ -475,7 +475,7 @@ public final class LeasedGateway implements Procedure.Gateway {
         if(RecipeProduction.executable(request.request().capability()))
             return RecipeProduction.of(request.request().capability()).stock(world,((ContainerValue)request.request().arguments().get("source")).value());
         Cuboid source=ResourceDelivery.sourceArea(request.request());
-        return LogAcquisition.is(request.request().capability()) ? LogAcquisition.blocks(world,request.request().capability(),source) : Resource.crops(world,source);
+        return LogAcquisition.is(request.request().capability()) ? LogAcquisition.blocks(world,request.request(),source) : Resource.crops(world,source);
     }
     private static List<Demand> recipeDemands(UUID world,ValidatedRequest request) {
         var source=((ContainerValue)request.request().arguments().get("source")).value();

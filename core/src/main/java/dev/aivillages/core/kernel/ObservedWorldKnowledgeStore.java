@@ -302,6 +302,10 @@ public final class ObservedWorldKnowledgeStore implements AutoCloseable {
                     || observation.status() == ObservationStatus.PRESENT && counts.get(resource) == 0
                     || observation.status() == ObservationStatus.ABSENT && counts.get(resource) != 0)
                 throw new IllegalArgumentException("Crop evidence semantics");
+        } else if (target.kind() == ObservationKind.ACTOR_LOG_STOCK) {
+            if (!counts.keySet().equals(Set.of(LogAcquisition.count(LogAcquisition.ID))) || observation.scannedCells() != 1
+                    || observation.status() == ObservationStatus.ABSENT && counts.values().stream().anyMatch(n -> n != 0))
+                throw new IllegalArgumentException("Bound log stock");
         } else if (target.kind()==ObservationKind.ACTOR_OAK_STOCK || target.kind()==ObservationKind.CONTAINER_OAK_STOCK || target.kind()==ObservationKind.ACTOR_BIRCH_STOCK || target.kind()==ObservationKind.CONTAINER_BIRCH_STOCK) {
             if(!counts.keySet().equals(Set.of(target.kind()==ObservationKind.ACTOR_BIRCH_STOCK || target.kind()==ObservationKind.CONTAINER_BIRCH_STOCK ? "birch_logs" : "oak_logs")) || observation.scannedCells()!=1
                     || observation.status()==ObservationStatus.ABSENT && counts.values().stream().anyMatch(n->n!=0))
@@ -583,17 +587,22 @@ public final class ObservedWorldKnowledgeStore implements AutoCloseable {
     }
     private static Map<String, Object> targetMap(ObservationTarget target) {
         Cuboid a = target.area();
-        return Map.of("kind", target.kind().name(), "dimension", a.dimension(), "min", List.of((long)a.minX(), (long)a.minY(), (long)a.minZ()),
-                "max", List.of((long)a.maxX(), (long)a.maxY(), (long)a.maxZ()), "entity", target.entity() == null ? "" : target.entity().toString());
+        var fields = new LinkedHashMap<String,Object>(Map.of("kind", target.kind().name(), "dimension", a.dimension(), "min", List.of((long)a.minX(), (long)a.minY(), (long)a.minZ()),
+                "max", List.of((long)a.maxX(), (long)a.maxY(), (long)a.maxZ()), "entity", target.entity() == null ? "" : target.entity().toString()));
+        if (target.material() != null) fields.put("material", target.material());
+        return fields;
     }
     private static ObservationTarget target(Map<String, Object> row) throws StrictJson.Invalid {
-        RepositoryCodec.keys(row, "kind", "dimension", "min", "max", "entity");
+        boolean bound = ObservationKind.ACTOR_LOG_STOCK.name().equals(row.get("kind"));
+        if (bound) RepositoryCodec.keys(row, "kind", "dimension", "min", "max", "entity", "material");
+        else RepositoryCodec.keys(row, "kind", "dimension", "min", "max", "entity");
         var min = RepositoryCodec.array(row, "min"); var max = RepositoryCodec.array(row, "max");
         if (min.size() != 3 || max.size() != 3) throw RepositoryCodec.invalid("OBSERVATION_COORDINATES");
         String entity = RepositoryCodec.string(row, "entity");
         return new ObservationTarget(ObservationKind.valueOf(RepositoryCodec.string(row, "kind")),
                 new Cuboid(RepositoryCodec.string(row, "dimension"), integer(min.get(0)), integer(min.get(1)), integer(min.get(2)),
-                        integer(max.get(0)), integer(max.get(1)), integer(max.get(2))), entity.isEmpty() ? null : UUID.fromString(entity));
+                        integer(max.get(0)), integer(max.get(1)), integer(max.get(2))), entity.isEmpty() ? null : UUID.fromString(entity),
+                bound ? RepositoryCodec.string(row, "material") : null);
     }
     private static int integer(Object value) throws StrictJson.Invalid {
         if (!(value instanceof Long n)) throw RepositoryCodec.invalid("OBSERVATION_INTEGER"); return Math.toIntExact(n);

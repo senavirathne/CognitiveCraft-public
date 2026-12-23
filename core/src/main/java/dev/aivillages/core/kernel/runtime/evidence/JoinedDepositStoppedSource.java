@@ -31,7 +31,7 @@ public final class JoinedDepositStoppedSource implements TrustedStoppedSource {
         long effects=result!=null && result.live()==NativeDeposit.Live.COMPLETE?3:2;
         if(job.parent()!=null || !job.children().isEmpty() || !intent.key().root().equals(job.id()) || !intent.key().world().equals(original.world())
                 || !intent.origin().equals(original.origin()) || !h.actor().equals(attempt.worker()) || !LogAcquisition.is(request.capability())
-                || !LogAcquisition.item(request.capability()).id().equals(intent.item()) || !new AreaValue(h.area()).equals(request.arguments().get("source"))
+                || !LogAcquisition.item(request).id().equals(intent.item()) || !new AreaValue(h.area()).equals(request.arguments().get("source"))
                 || !new ContainerValue(h.destination()).equals(request.arguments().get("destination")) || attempt.executions().size()!=1
                 || !attempt.executions().getFirst().runId().equals(intent.run()) || attempt.effects()>effects || !attempt.receipts().isEmpty())return unknown("original deposit request or owner changed");
         var receipts=new ArrayList<ResourceDelivery.Receipt>(intent.receiptPrefix().receipts());if(result!=null && result.receipt()!=null)receipts.add(result.receipt());

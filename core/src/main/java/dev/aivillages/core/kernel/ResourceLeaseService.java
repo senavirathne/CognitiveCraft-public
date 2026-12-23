@@ -472,7 +472,7 @@ public final class ResourceLeaseService {
         if(error!=null) return error;
         OwnerFacts facts=facts(row.owner(),caller);
         if(!LogAcquisition.is(bound.request().capability()) || !row.resource().logBlocks()
-                || !row.resource().item().equals(LogAcquisition.item(bound.request().capability()).id())
+                || !row.resource().item().equals(LogAcquisition.item(bound.request()).id())
                 || !((ActorValue)bound.request().arguments().get("actor")).value().equals(facts.worker())
                 || !run.runId().equals(facts.run())
                 || !((AreaValue)bound.request().arguments().get("source")).value().equals(row.resource().area()))

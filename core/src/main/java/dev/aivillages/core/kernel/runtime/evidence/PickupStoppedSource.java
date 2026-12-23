@@ -23,7 +23,7 @@ public final class PickupStoppedSource implements TrustedStoppedSource {
         var entry=entries.getFirst();var intent=entry.intent();var h=intent.harvest();var r=entry.result();var request=attempt.bound().request();
         if(job.parent()!=null || !job.children().isEmpty() || !intent.key().root().equals(job.id()) || !intent.key().world().equals(original.world())
                 || !h.intent().origin().equals(original.origin()) || !h.intent().actor().equals(attempt.worker())
-                || !LogAcquisition.is(request.capability()) || !LogAcquisition.item(request.capability()).id().equals(h.intent().item())
+                || !LogAcquisition.is(request.capability()) || !LogAcquisition.item(request).id().equals(h.intent().item())
                 || !new AreaValue(h.intent().area()).equals(request.arguments().get("source")) || !new ContainerValue(h.intent().destination()).equals(request.arguments().get("destination"))
                 || attempt.executions().size()!=1 || !attempt.executions().getFirst().runId().equals(h.intent().run())
                 || attempt.effects()>2 || !attempt.receipts().isEmpty() || r==null || r.live()!=NativePickup.Live.COMPLETE || r.receipt()==null)

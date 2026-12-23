@@ -107,7 +107,13 @@ public final class GatewayPrimitives implements PrimitiveCatalog {
                 new Parameter("source",Type.CONTAINER,0,0)),
         CRAFT_PLANK_VARIANT("craft_plank_variant",Type.INT,Effect.CRAFT,actor()),
         TRANSFER_PLANK_VARIANT("transfer_plank_variant",Type.INT,Effect.TRANSFER,actor(),
-                new Parameter("destination",Type.CONTAINER,0,0),new Parameter("amount",Type.INT,1,64));
+                new Parameter("destination",Type.CONTAINER,0,0),new Parameter("amount",Type.INT,1,64)),
+        APPROACH_LOG("approach_log", Type.BOOL, Effect.MOVE, actor(), new Parameter("source", Type.AREA, 0, 0)),
+        HARVEST_NEXT_LOG("harvest_next_log", Type.INT, Effect.HARVEST, actor(), new Parameter("source", Type.AREA, 0, 0)),
+        PICKUP_TRACKED_LOGS("pickup_tracked_logs", Type.INT, Effect.PICKUP, actor()),
+        TRANSFER_LOGS("transfer_logs", Type.INT, Effect.TRANSFER, actor(), new Parameter("destination", Type.CONTAINER, 0, 0),
+                new Parameter("amount", Type.INT, 1, OakLogDelivery.MAX_AMOUNT)),
+        OBSERVE_LOG_INVENTORY("observe_log_inventory", Type.INT, Effect.OBSERVE, actor());
 
         private final PrimitiveSignature signature;
         Operation(String name, Type result, Effect effect, Parameter... parameters) {
@@ -122,17 +128,21 @@ public final class GatewayPrimitives implements PrimitiveCatalog {
         public boolean birchPlank() {return this==OBSERVE_BIRCH_PLANK_INPUTS || this==WITHDRAW_BIRCH_LOG || this==CRAFT_BIRCH_PLANKS || this==TRANSFER_BIRCH_PLANKS;}
         public boolean variantPlank() {return this==OBSERVE_PLANK_VARIANT_INPUTS || this==WITHDRAW_PLANK_VARIANT_INPUT
                 || this==CRAFT_PLANK_VARIANT || this==TRANSFER_PLANK_VARIANT;}
+        public boolean boundLog() {
+            return this == APPROACH_LOG || this == HARVEST_NEXT_LOG || this == PICKUP_TRACKED_LOGS
+                    || this == TRANSFER_LOGS || this == OBSERVE_LOG_INVENTORY;
+        }
         public boolean birchLog() {return name().contains("BIRCH") && !birchPlank();}
         /** Shared control flow only, after item-specific request/signature validation. */
         public Operation shared() {
             return switch(this) {
                 case OBSERVE_BIRCH_SOURCE -> OBSERVE_OAK_SOURCE;
-                case OBSERVE_BIRCH_INVENTORY -> OBSERVE_OAK_INVENTORY;
+                case OBSERVE_BIRCH_INVENTORY, OBSERVE_LOG_INVENTORY -> OBSERVE_OAK_INVENTORY;
                 case OBSERVE_BIRCH_CONTAINER -> OBSERVE_OAK_CONTAINER;
-                case APPROACH_BIRCH_LOG -> APPROACH_OAK_LOG;
-                case HARVEST_NEXT_BIRCH_LOG -> HARVEST_NEXT_OAK_LOG;
-                case PICKUP_TRACKED_BIRCH_LOGS -> PICKUP_TRACKED_OAK_LOGS;
-                case TRANSFER_BIRCH_LOGS -> TRANSFER_OAK_LOGS;
+                case APPROACH_BIRCH_LOG, APPROACH_LOG -> APPROACH_OAK_LOG;
+                case HARVEST_NEXT_BIRCH_LOG, HARVEST_NEXT_LOG -> HARVEST_NEXT_OAK_LOG;
+                case PICKUP_TRACKED_BIRCH_LOGS, PICKUP_TRACKED_LOGS -> PICKUP_TRACKED_OAK_LOGS;
+                case TRANSFER_BIRCH_LOGS, TRANSFER_LOGS -> TRANSFER_OAK_LOGS;
                 case OBSERVE_BIRCH_PLANK_INPUTS, OBSERVE_PLANK_VARIANT_INPUTS -> OBSERVE_PLANK_INPUTS;
                 case WITHDRAW_BIRCH_LOG, WITHDRAW_PLANK_VARIANT_INPUT -> WITHDRAW_OAK_LOG;
                 case CRAFT_BIRCH_PLANKS, CRAFT_PLANK_VARIANT -> CRAFT_OAK_PLANKS;

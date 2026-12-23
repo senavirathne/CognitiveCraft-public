@@ -47,12 +47,17 @@ public final class SurvivalGateway implements GatewayPort {
         exactRecipes=Objects.requireNonNull(effects);
     }
     public enum ObservationKind { SOURCE_CROPS, ACTOR_STOCK, CONTAINER_STOCK,
-        SOURCE_OAK_LOGS, ACTOR_OAK_STOCK, CONTAINER_OAK_STOCK, SOURCE_BIRCH_LOGS, ACTOR_BIRCH_STOCK, CONTAINER_BIRCH_STOCK }
+        SOURCE_OAK_LOGS, ACTOR_OAK_STOCK, CONTAINER_OAK_STOCK, SOURCE_BIRCH_LOGS, ACTOR_BIRCH_STOCK, CONTAINER_BIRCH_STOCK, ACTOR_LOG_STOCK }
     /** Exact bounded context inspected by an observation primitive, never a whole-world assertion. */
-    public record ObservationTarget(ObservationKind kind, Cuboid area, UUID entity) {
+    public record ObservationTarget(ObservationKind kind, Cuboid area, UUID entity, String material) {
+        public ObservationTarget(ObservationKind kind, Cuboid area, UUID entity) {
+            this(kind, area, entity, null);
+        }
         public ObservationTarget {
             Objects.requireNonNull(kind); Objects.requireNonNull(area);
-            if ((kind == ObservationKind.ACTOR_STOCK || kind == ObservationKind.ACTOR_OAK_STOCK || kind == ObservationKind.ACTOR_BIRCH_STOCK) != (entity != null))
+            if (kind == ObservationKind.ACTOR_LOG_STOCK ? !LogAcquisition.itemKey(material) : material != null)
+                throw new IllegalArgumentException("Observation material");
+            if ((kind == ObservationKind.ACTOR_STOCK || kind == ObservationKind.ACTOR_OAK_STOCK || kind == ObservationKind.ACTOR_BIRCH_STOCK || kind == ObservationKind.ACTOR_LOG_STOCK) != (entity != null))
                 throw new IllegalArgumentException("Observation target identity");
             if (kind != ObservationKind.SOURCE_CROPS && kind != ObservationKind.SOURCE_OAK_LOGS && kind != ObservationKind.SOURCE_BIRCH_LOGS && (area.minX() != area.maxX()
                     || area.minY() != area.maxY() || area.minZ() != area.maxZ()))
@@ -331,9 +336,10 @@ public final class SurvivalGateway implements GatewayPort {
             this.actor = actor; this.request = request; this.id = correlation.runId();this.correlation=correlation;
             item=RecipeProduction.executable(request.request().capability()) ? RecipeProduction.output(request.request())
                     : CraftingTablePlacement.is(request.request().capability()) ? ResourceDelivery.CRAFTING_TABLE
-                    : LogAcquisition.is(request.request().capability()) ? LogAcquisition.item(request.request().capability()) : ResourceDelivery.WHEAT;
+                    : LogAcquisition.is(request.request().capability()) ? LogAcquisition.item(request.request()) : ResourceDelivery.WHEAT;
             expectedItems = wheat; lastTick = tick;
         }
+        boolean harvestingLogs() { return LogAcquisition.is(request.request().capability()); }
         long available() {
             long total = 0;
             for (Batch batch : batches.values()) total = Math.addExact(total, batch.picked - batch.deposited);
@@ -518,7 +524,7 @@ public final class SurvivalGateway implements GatewayPort {
             else {
                 run = new Run(actor, request, correlation, state.inventoryWheat(), world.tick());
                 run.handoff = handoff;
-                if (LogAcquisition.log(run.item)) {
+                if (run.harvestingLogs()) {
                     ItemStock stock=world.resourceInventory(actor,run.item);
                     if (stock.status()!=ObservationStatus.PRESENT || stock.reason()!=null)
                         invalid=stock.reason()==null ? Reason.STALE_OBSERVATION : stock.reason();
@@ -717,7 +723,7 @@ public final class SurvivalGateway implements GatewayPort {
         }
         Cell target = target(action);
         if(action.pickupTicket!=null){pollPickup(action);run.lastTick=world.tick();return;}
-        Reason permission = (effect==Effect.PICKUP || effect==Effect.TRANSFER) && pickupProtocol!=null && LogAcquisition.log(run.item) ? null : world.permit(run.request, effect, target);
+        Reason permission = (effect==Effect.PICKUP || effect==Effect.TRANSFER) && pickupProtocol!=null && run.harvestingLogs() ? null : world.permit(run.request, effect, target);
         if (permission != null) { finish(action, permission, null, null); return; }
         switch (op) {
             case OBSERVE_SOURCE, OBSERVE_OAK_SOURCE -> observeSource(action);
@@ -1142,7 +1148,7 @@ public final class SurvivalGateway implements GatewayPort {
                     new ObservationRef(UUID.randomUUID(), world.tick(), area.dimension()), status,
                     "source:" + UUID.nameUUIDFromBytes(area.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                     world.tick(), action.scanned,
-                    Map.of(LogAcquisition.log(action.run.item) ? LogAcquisition.count(action.run.request.request().capability()) : "mature_wheat", (long)action.mature, "unknown_cells", (long)action.unknown));
+                    Map.of(action.run.harvestingLogs() ? LogAcquisition.count(action.run.request.request().capability()) : "mature_wheat", (long)action.mature, "unknown_cells", (long)action.unknown));
             finish(action, null, status == ObservationStatus.UNKNOWN
                     ? null : new IntValue(action.mature), snapshot);
         }
@@ -1185,7 +1191,7 @@ public final class SurvivalGateway implements GatewayPort {
         if (crop.status() != ObservationStatus.PRESENT || !crop.eligible()) {
             finish(action, Reason.TARGET_INVALID, null, null); return;
         }
-        if (LogAcquisition.log(run.item)) {
+        if (run.harvestingLogs()) {
             // The approach action is already complete. Cancel only owned
             // movement inputs while the original, bounded break winds up.
             // Pending native intents take the durableHarvest path above.
@@ -1294,7 +1300,7 @@ public final class SurvivalGateway implements GatewayPort {
     private boolean nativeHarvestCurrent(Active action,Cell cell,boolean capturing) {
         if(!nativeActionLive(action))return false;
         Run run=action.run;
-        boolean log=LogAcquisition.log(run.item);
+        boolean log=run.harvestingLogs();
         // Capture is on the same call stack as harvest's verified source and authority.
         // A log harvest has also checked both inventories and permits on this call.
         if(capturing && log)return true;
@@ -1380,7 +1386,7 @@ public final class SurvivalGateway implements GatewayPort {
         // The crop's source was verified at harvest. A dropped entity may drift afterward:
         // its current loaded cell, not its old crop cell, must pass the effect-time hook.
         if(world.resourcePickupDelayed(run.actor,drop.getKey(),drop.getValue(),run.item))return;
-        if(pickupProtocol!=null && LogAcquisition.log(run.item)){durablePickup(action,target,batch,drop);return;}
+        if(pickupProtocol!=null && run.harvestingLogs()){durablePickup(action,target,batch,drop);return;}
         Reason pickupPermission = world.permit(run.request, Effect.PICKUP, target);
         if (pickupPermission != null) { finish(action, pickupPermission, null, null); return; }
         if (!effectAllowance(action)) return;
@@ -1400,7 +1406,7 @@ public final class SurvivalGateway implements GatewayPort {
                 return new PickupOutcome(result,Reason.STALE_OBSERVATION);
             }
             run.expectedItems = expected;
-            if (LogAcquisition.log(run.item)) run.inventoryFingerprint=world.resourceInventory(run.actor,run.item).fingerprint();
+            if (run.harvestingLogs()) run.inventoryFingerprint=world.resourceInventory(run.actor,run.item).fingerprint();
             batch.picked = Math.addExact(batch.picked, result.collected());
             if (result.remaining() == 0) batch.drops.remove(drop.getKey());
             else batch.drops.put(drop.getKey(), result.remaining());
@@ -1454,12 +1460,12 @@ public final class SurvivalGateway implements GatewayPort {
         action.pendingReceiptStart=-1;finishPickup(action,action.pickupOutcome);action.pickupOutcome=null;
     }
     private void transfer(Active action, Cell target) {
-        if(depositProtocol!=null && LogAcquisition.log(action.run.item)){durableTransfer(action,target);return;}
+        if(depositProtocol!=null && action.run.harvestingLogs()){durableTransfer(action,target);return;}
         if (!allows(action, Effect.TRANSFER, target)) { finish(action, Reason.AUTHORITY_DENIED, null, null); return; }
         Run run = action.run;
         action.requested = ((IntValue)action.arguments.get("amount")).value() > Integer.MAX_VALUE
                 ? Integer.MAX_VALUE : (int)((IntValue)action.arguments.get("amount")).value();
-        if (LogAcquisition.log(run.item)
+        if (run.harvestingLogs()
                 && action.requested>((IntValue)run.request.request().arguments().get("amount")).value()-run.deposited) {
             finish(action,Reason.REQUEST_INVALID,null,null); return;
         }
@@ -1486,7 +1492,7 @@ public final class SurvivalGateway implements GatewayPort {
                 finish(action, Reason.STALE_OBSERVATION, null, null); return result;
             }
             run.expectedItems--;
-            if (LogAcquisition.log(run.item)) run.inventoryFingerprint=world.resourceInventory(run.actor,run.item).fingerprint();
+            if (run.harvestingLogs()) run.inventoryFingerprint=world.resourceInventory(run.actor,run.item).fingerprint();
             run.deposited++;
             batch.deposited++;
             action.transferred++;
@@ -1573,7 +1579,7 @@ public final class SurvivalGateway implements GatewayPort {
         if (action.run.receipts.size() + action.run.resourceReceipts.size() >= limits.maxReceiptsPerRun())
             throw new Budgets.Exhausted();
         Run run = action.run;
-        if (LogAcquisition.log(run.item)) {
+        if (run.harvestingLogs()) {
             Batch batch=run.batches.get(batchId); Cell cell=batch.sourceBlock;
             UUID operation=UUID.nameUUIDFromBytes((action.handle.id()+"/"+action.effects)
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1617,15 +1623,17 @@ public final class SurvivalGateway implements GatewayPort {
             } else {
                 kind = action.operation == Operation.OBSERVE_INVENTORY
                         ? ObservationKind.ACTOR_STOCK : ObservationKind.CONTAINER_STOCK;
-                if (action.operation.oak()) kind=action.run.item.equals(ResourceDelivery.BIRCH_LOG)
+                if (LogAcquisition.ID.equals(action.run.request.request().capability())) kind = ObservationKind.ACTOR_LOG_STOCK;
+                else if (action.operation.oak()) kind=action.run.item.equals(ResourceDelivery.BIRCH_LOG)
                         ? action.operation==Operation.OBSERVE_OAK_INVENTORY ? ObservationKind.ACTOR_BIRCH_STOCK : ObservationKind.CONTAINER_BIRCH_STOCK
                         : action.operation==Operation.OBSERVE_OAK_INVENTORY ? ObservationKind.ACTOR_OAK_STOCK : ObservationKind.CONTAINER_OAK_STOCK;
                 Cell cell = target(action);
                 area = new Cuboid(cell.dimension(), cell.x(), cell.y(), cell.z(), cell.x(), cell.y(), cell.z());
-                if (kind == ObservationKind.ACTOR_STOCK || kind == ObservationKind.ACTOR_OAK_STOCK || kind == ObservationKind.ACTOR_BIRCH_STOCK) entity = action.run.actor.entityId();
+                if (kind == ObservationKind.ACTOR_STOCK || kind == ObservationKind.ACTOR_OAK_STOCK || kind == ObservationKind.ACTOR_BIRCH_STOCK || kind == ObservationKind.ACTOR_LOG_STOCK) entity = action.run.actor.entityId();
             }
             action.evidence = new ObservedEvidence(observationSource, action.run.request.context(),
-                    action.run.actor, new ObservationTarget(kind, area, entity), snapshot, observedAt, ++observationSequence);
+                    action.run.actor, new ObservationTarget(kind, area, entity,
+                            kind == ObservationKind.ACTOR_LOG_STOCK ? action.run.item.id() : null), snapshot, observedAt, ++observationSequence);
             // Retained knowledge is advisory; unavailable intake cannot change primitive semantics.
             try { observationSink.accept(action.evidence); } catch (RuntimeException unavailable) { }
         }
@@ -1703,7 +1711,7 @@ public final class SurvivalGateway implements GatewayPort {
         if (!ResourceDelivery.isDelivery(request.request().capability())
                 || !placement && op!=Operation.MOVE_TO_DESTINATION && (plank || installed ? !RecipeProduction.permits(request.request().capability(),op)
                 : LogAcquisition.is(request.request().capability()) ? !LogAcquisition.permits(request.request().capability(),op)
-                : op.installed() || op.placement() || op.plank() || op.birchPlank() || op.variantPlank() || op.birchLog() || op.stick() || op.axe() || op.table() || op.oak())
+                : op.installed() || op.placement() || op.plank() || op.birchPlank() || op.variantPlank() || op.boundLog() || op.birchLog() || op.stick() || op.axe() || op.table() || op.oak())
                 || !args.keySet().equals(op.signature().parameters().stream()
                 .map(Parameter::name).collect(java.util.stream.Collectors.toSet())))
             return Reason.REQUEST_INVALID;
