@@ -189,7 +189,7 @@ CRAFT_PATHS = {
             CraftWakeups runtime/evidence/DepositParticipantState"""),
     *classes("fabric", "test", "CraftWakeupsTest"),
     *classes("providers", "main", "LocalGenerationAdapter"),
-    *CRAFT_PUBLIC, "e2e/ek00.py", "e2e/ek01.py", "e2e/ek/owners.py", "e2e/ek/transport.py",
+    *CRAFT_PUBLIC, "e2e/ek00.py", "e2e/ek01.py", "e2e/ek03.py", "e2e/test_ek03.py", "e2e/ek/owners.py", "e2e/ek/transport.py",
     "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
     "e2e/ek/review/PLAN.md", "e2e/ek/review/address.py", "e2e/ek/review/carry.py", "e2e/ek/review/movement.py",
     "e2e/ek/review/oracle.py", "e2e/ek/review/progress.py", "e2e/ek/review/review.py", "e2e/ek/review/test_review.py",

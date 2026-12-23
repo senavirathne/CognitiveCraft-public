@@ -647,10 +647,13 @@ class Harness:
     def container(self, destination, item="minecraft:wheat"):
         return self.snapshot()["containers"].get(",".join(map(str, destination)), {}).get(item, 0)
 
-    def walk(self, player, target, reach=2.7):
+    def walk(self, player, target, reach=2.7, *, on_step=None):
         waypoints = []
         def arrived():
             nonlocal waypoints
+            # Service live interventions between client commands. Each client has one request slot.
+            if on_step is not None:
+                on_step()
             state = self.client_snapshot(player)
             x, _, z = state["pos"]; dx = target[0] + .5 - x; dz = target[2] + .5 - z
             if math.hypot(dx, dz) <= reach:

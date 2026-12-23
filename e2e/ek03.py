@@ -73,19 +73,21 @@ def observed(h):
                 yield json.loads(line.split("EK_NAV ",1)[1])
 
 
+def motion(h, job, low, high):
+    row = h.job_view(A, job)
+    if not row:
+        return None
+    require(row["state"] not in TERMINAL, f'Premature {row["state"]} {row.get("reason")}')
+    if row["state"] != "ACTIVE" or not row["attempts"]:
+        return None
+    latest = list(observed(h))[-1]
+    if (latest.get("controller") == row["attempts"][-1]["id"] and latest.get("path")
+            and not latest["done"] and low < latest["feet"][0] < high):
+        return latest
+
+
 def moving(h, job, low, high):
-    def live():
-        row = h.job_view(A, job)
-        if not row:
-            return None
-        require(row["state"] not in TERMINAL, f'Premature {row["state"]} {row.get("reason")}')
-        if row["state"] != "ACTIVE" or not row["attempts"]:
-            return None
-        latest = list(observed(h))[-1]
-        if (latest.get("controller") == row["attempts"][-1]["id"] and latest.get("path")
-                and not latest["done"] and low < latest["feet"][0] < high):
-            return latest
-    return h.wait(live, "Live native travel before interruption", 25)
+    return h.wait(lambda: motion(h, job, low, high), "Live native travel before interruption", 25)
 
 
 def finish(h, job, state):
@@ -122,25 +124,49 @@ def vanilla(h, since):
     return h.wait(walking, "Ordinary autonomous navigation after release", 30)
 
 
+def outbound(h, evidence, foreign, case):
+    """Observe the citizen while the player walks, including when the citizen is faster."""
+    first = evidence["first"]
+    challenged = not foreign
+
+    def intervene():
+        nonlocal challenged
+        if "stopped" in evidence:
+            return True
+        require(h.container(SOURCE, LOG) == 1, "Missed outbound intervention before withdrawal")
+        if not challenged:
+            if not motion(h, first, 2.4, 10):
+                return None
+            prefix = "/aivillage kernel "
+            h.command(B, prefix+f"logistics come {uuid.uuid4()} {h.citizens[A]}", DENIED_PATTERN)
+            h.command(B, prefix+"job-cancel "+first, DENIED_PATTERN)
+            require(not h.snapshot()["knownPlayers"][B]["jobs"], "Foreign movement job was created")
+            challenged = True
+        crossing = motion(h, first, case["cancelAt"], 13)
+        if not crossing:
+            return None
+        require(h.container(SOURCE, LOG) == 1, "Missed outbound cancellation before withdrawal")
+        evidence["during"] = crossing
+        evidence["stopped"] = cancel(h, first)
+        return True
+
+    h.walk(A, case["endpoint"], reach=.75, on_step=intervene)
+    h.wait(intervene, "Live outbound travel before interruption", 25)
+
+
 def handover(h, evidence, trial, case):
     stores = evidence["stores"]
     reverse = trial == "reverse"
     first_kind, second_kind = ("follow", "transfer-existing") if reverse else ("transfer-existing", "follow")
     h.release_gate()
     first = evidence["first"] = submit(h, stores, first_kind)
-    if reverse:
-        h.action(A, "move", yaw=-90, ticks=case["steps"])
-    elif trial != "public":
-        h.walk(A, case["endpoint"], reach=.75)
-    if trial == "foreign":
-        moving(h, first, 2.4, 10)
-        prefix = "/aivillage kernel "
-        h.command(B, prefix+f"logistics come {uuid.uuid4()} {h.citizens[A]}", DENIED_PATTERN)
-        h.command(B, prefix+"job-cancel "+first, DENIED_PATTERN)
-        require(not h.snapshot()["knownPlayers"][B]["jobs"], "Foreign movement job was created")
-    low = 5 if reverse else 9 if trial == "public" else case["cancelAt"]
-    evidence["during"] = moving(h, first, low, 13)
-    evidence["stopped"] = cancel(h, first)
+    if trial in ("foreign", "reconnect"):
+        outbound(h, evidence, trial == "foreign", case)
+    else:
+        if reverse:
+            h.action(A, "move", yaw=-90, ticks=case["steps"])
+        evidence["during"] = moving(h, first, 5 if reverse else 9, 13)
+        evidence["stopped"] = cancel(h, first)
     second = evidence["second"] = submit(h, stores, second_kind)
     evidence["replacement"] = moving(h, second, 3, 13)
     h.cancel_job(A, first)
