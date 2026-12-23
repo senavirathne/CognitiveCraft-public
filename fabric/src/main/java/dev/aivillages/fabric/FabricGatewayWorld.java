@@ -20,7 +20,6 @@ import dev.aivillages.core.kernel.production.RecipeChoice;
 import dev.aivillages.core.kernel.production.RecipeSources;
 import dev.aivillages.core.kernel.production.planning.PlanningModel;
 import dev.aivillages.core.kernel.ResourceDelivery;
-import dev.aivillages.core.kernel.LogAcquisition;
 import dev.aivillages.core.kernel.SurvivalGateway.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -521,11 +520,11 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         return navigate(actor,target,maxNavigationCalls,true);
     }
     @Override public Movement approachResource(ActorRef actor,Cell target,int maximum,ResourceDelivery.ItemIdentity item) {
-        return LogAcquisition.log(item) ? navigate(actor,target,maximum,false,true)
+        return FabricResourceItems.isLog(item) ? navigate(actor,target,maximum,false,true)
                 : SurvivalGateway.WorldAccess.super.approachResource(actor,target,maximum,item);
     }
     @Override public Movement approachResourceDrop(ActorRef actor,UUID id,int expected,int maximum,ResourceDelivery.ItemIdentity item) {
-        if(!LogAcquisition.log(item) && !item.equals(ResourceDelivery.WHEAT))
+        if(!FabricResourceItems.isLog(item) && !item.equals(ResourceDelivery.WHEAT))
             return SurvivalGateway.WorldAccess.super.approachResourceDrop(actor,id,expected,maximum,item);
         Villager v=villager(actor);Entity entity=level.getEntity(id);
         if(v==null || !(entity instanceof ItemEntity drop) || !drop.isAlive()
@@ -849,7 +848,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         catch(java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
     }
     @Override public ItemBlock resourceBlock(Cell target,ResourceDelivery.ItemIdentity item) {
-        if(!LogAcquisition.log(item)) return SurvivalGateway.WorldAccess.super.resourceBlock(target,item);
+        if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourceBlock(target,item);
         BlockPos p=position(target);
         if(!target.dimension().equals(dimension()) || !loaded(p))
             return new ItemBlock(ObservationStatus.UNKNOWN,false,target.identity(),0);
@@ -867,7 +866,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
             var v=recipeActor(actor);if(v==null)return new ItemStock(ObservationStatus.UNKNOWN,"unavailable",0,0,"",null);
             return recipeStock(v.getInventory(),"actor:"+actor.entityId(),item);
         }
-        if(!LogAcquisition.log(item)) return SurvivalGateway.WorldAccess.super.resourceInventory(actor,item);
+        if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourceInventory(actor,item);
         Villager v=villager(actor);
         if(v==null || !loaded(v.blockPosition()))
             return new ItemStock(ObservationStatus.UNKNOWN,"actor:"+actor.entityId(),0,0,"",null);
@@ -876,7 +875,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         if(size>128) return new ItemStock(ObservationStatus.UNKNOWN,"actor:"+actor.entityId(),0,0,"",Reason.BUDGET_EXHAUSTED);
         var nativeItem=FabricResourceItems.item(item);
         var prototype=new ItemStack(nativeItem);
-        String log=item.equals(ResourceDelivery.OAK_LOG)?"oak":"birch";
+        String log=item.equals(ResourceDelivery.OAK_LOG)?"oak":item.equals(ResourceDelivery.BIRCH_LOG)?"birch":item.id();
         String unsupported="unsupported-"+log;
         // Bind the amount and its exact slot/count fingerprint to the same inventory read.
         var rows=new StringBuilder();
@@ -900,7 +899,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
             Container c=recipeContainer(target);if(c==null)return new ItemStock(ObservationStatus.UNKNOWN,"unavailable",0,0,"",null);
             return recipeStock(c,"container:"+new BlockPos(target.x(),target.y(),target.z()).asLong(),item);
         }
-        if(!LogAcquisition.log(item)) return SurvivalGateway.WorldAccess.super.resourceContainer(target,item);
+        if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourceContainer(target,item);
         var inspection=inspectLogContainer(target,item);
         long quantity=0;
         if(inspection.status()==ObservationStatus.PRESENT) {
@@ -916,7 +915,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         return target.dimension().equals(dimension()) && loaded(pos) && box(pos)!=null;
     }
     @Override public Reason resourceBreakEligibility(ActorRef actor,Cell target,ResourceDelivery.ItemIdentity item) {
-        if(!LogAcquisition.log(item)) return SurvivalGateway.WorldAccess.super.resourceBreakEligibility(actor,target,item);
+        if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourceBreakEligibility(actor,target,item);
         Villager v=villager(actor); BlockPos p=position(target);
         if(v==null || !target.dimension().equals(dimension()) || !loaded(p)) return Reason.TARGET_UNAVAILABLE;
         if(!level.mayInteract(v,p) || !level.getGameRules().get(GameRules.MOB_GRIEFING)
@@ -936,7 +935,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         return resourceBlock(target,item).eligible() ? null : Reason.TARGET_INVALID;
     }
     @Override public ItemHarvest resourceHarvest(ActorRef actor,Cell target,ResourceDelivery.ItemIdentity item,long elapsedTicks) {
-        if(!LogAcquisition.log(item)) return SurvivalGateway.WorldAccess.super.resourceHarvest(actor,target,item,elapsedTicks);
+        if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourceHarvest(actor,target,item,elapsedTicks);
         Reason reason=resourceBreakEligibility(actor,target,item);
         if(reason!=null) return new ItemHarvest(false,List.of(),reason);
         ItemBlock witness=resourceBlock(target,item);
@@ -968,7 +967,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         return new ItemHarvest(true,tracked,failed ? Reason.ACTION_FAILED : null);
     }
     @Override public ItemDropState resourceDrop(UUID id,ResourceDelivery.ItemIdentity item) {
-        if(!LogAcquisition.log(item)) return SurvivalGateway.WorldAccess.super.resourceDrop(id,item);
+        if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourceDrop(id,item);
         Entity entity=level.getEntity(id);
         if(!(entity instanceof ItemEntity drop) || drop.isRemoved())
             return new ItemDropState(ObservationStatus.ABSENT,new Cell(dimension(),0,0,0),0);
@@ -979,11 +978,11 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
     @Override public boolean resourcePickupDelayed(ActorRef actor,UUID id,int expected,ResourceDelivery.ItemIdentity item) {
         var v=villager(actor);var entity=level.getEntity(id);
         if(v==null || !(entity instanceof ItemEntity drop) || !drop.isAlive() || !loaded(drop.blockPosition()) || drop.getItem().getCount()!=expected)return false;
-        boolean matching=item.equals(ResourceDelivery.WHEAT)?drop.getItem().is(Items.WHEAT):LogAcquisition.log(item)&&defaultLog(drop.getItem(),item);
+        boolean matching=item.equals(ResourceDelivery.WHEAT)?drop.getItem().is(Items.WHEAT):FabricResourceItems.isLog(item)&&defaultLog(drop.getItem(),item);
         return matching && drop.hasPickUpDelay();
     }
     @Override public ItemPickup resourcePickup(ActorRef actor,UUID id,int expected,ResourceDelivery.ItemIdentity item) {
-        if(!LogAcquisition.log(item)) return SurvivalGateway.WorldAccess.super.resourcePickup(actor,id,expected,item);
+        if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourcePickup(actor,id,expected,item);
         Villager v=villager(actor); Entity entity=level.getEntity(id);
         if(v==null || !(entity instanceof ItemEntity drop) || !drop.isAlive() || !loaded(drop.blockPosition()))
             return pickupRejected(actor,entity,expected,Reason.STALE_OBSERVATION,"actor-or-entity-unavailable");
@@ -1021,7 +1020,7 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         return new ItemPickup(0,expected,reason);
     }
     @Override public ItemTransfer resourceTransferOne(ActorRef actor,ContainerRef target,ResourceDelivery.ItemIdentity item) {
-        if(!LogAcquisition.log(item)) return SurvivalGateway.WorldAccess.super.resourceTransferOne(actor,target,item);
+        if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourceTransferOne(actor,target,item);
         Villager v=villager(actor); BlockPos p=new BlockPos(target.x(),target.y(),target.z());
         if(v==null || !target.dimension().equals(dimension()) || !loaded(p) || !canReach(v,p))
             return new ItemTransfer(0,Reason.TARGET_UNAVAILABLE);

@@ -1188,14 +1188,15 @@ public final class KernelSession implements AutoCloseable {
                     if(LogAcquisition.is(request.capability())
                             && !world.discoverable(actor,new BlockPos((int)x,(int)y,(int)z),Effect.HARVEST)) { scanned++;unknown++;continue; }
                     var block=world.resourceBlock(cell,LogAcquisition.is(request.capability())
-                            ? LogAcquisition.item(request.capability()) : ResourceDelivery.WHEAT);
+                            ? LogAcquisition.item(request) : ResourceDelivery.WHEAT);
                     scanned++;
                     if (block.status() == ObservationStatus.UNKNOWN) unknown++;
                     else if (block.eligible()) mature++;
                 }
         long tick = server.overworld().getGameTime();
         String identity = "source:" + UUID.nameUUIDFromBytes(
-                area.toString().getBytes(StandardCharsets.UTF_8));
+                (LogAcquisition.ID.equals(request.capability()) ? area + "/" + LogAcquisition.item(request).id()
+                        : area.toString()).getBytes(StandardCharsets.UTF_8));
         return new ObservationSnapshot(new ObservationRef(UUID.randomUUID(), tick,
                 actor.dimension()), unknown > 0 ? ObservationStatus.UNKNOWN
                         : mature > 0 ? ObservationStatus.PRESENT : ObservationStatus.ABSENT,
@@ -2019,6 +2020,13 @@ public final class KernelSession implements AutoCloseable {
     }
     private BootstrapController.Submission delivery(CapabilityId capability,ServerPlayer player, UUID actorId, int amount,
             int x1, int y1, int z1, int x2, int y2, int z2, int cx, int cy, int cz) {
+        return delivery(capability,player,actorId,amount,x1,y1,z1,x2,y2,z2,cx,cy,cz,null);
+    }
+    BootstrapController.Submission gatherLog(ServerPlayer player,UUID actorId,String material,int amount,int[] at) {
+        return delivery(LogAcquisition.ID,player,actorId,amount,at[0],at[1],at[2],at[3],at[4],at[5],at[6],at[7],at[8],material);
+    }
+    private BootstrapController.Submission delivery(CapabilityId capability,ServerPlayer player, UUID actorId, int amount,
+            int x1, int y1, int z1, int x2, int y2, int z2, int cx, int cy, int cz, String material) {
         ready();
         TrustedContext owner = caller(player);
         var enrolled = citizens.find(actorId);
@@ -2038,11 +2046,18 @@ public final class KernelSession implements AutoCloseable {
             if (sourceCells(source) > 256)
                 return new BootstrapController.Submission(UUID.randomUUID(), false,
                         Reason.REQUEST_INVALID);
-            request = new CapabilityRequest(capability, Map.of(
-                    "actor", new ActorValue(actor), "amount", new IntValue(amount),
-                    "source", new AreaValue(source),
-                    "destination", new ContainerValue(new ContainerRef(actor.dimension(),
-                            cx, cy, cz))));
+            Map<String,Value> args = new java.util.LinkedHashMap<>();
+            args.put("actor", new ActorValue(actor));
+            args.put("amount", new IntValue(amount));
+            args.put("source", new AreaValue(source));
+            args.put("destination", new ContainerValue(new ContainerRef(actor.dimension(),cx,cy,cz)));
+            if (LogAcquisition.ID.equals(capability)) {
+                String key = "minecraft:" + material;
+                if (!LogAcquisition.itemKey(key) || !FabricResourceItems.isLog(new ResourceDelivery.ItemIdentity(key,"default")))
+                    return new BootstrapController.Submission(UUID.randomUUID(),false,Reason.UNSUPPORTED_PRIMITIVE);
+                args.put("material", new LogAcquisition.Material(key));
+            }
+            request = new CapabilityRequest(capability, args);
         } catch (IllegalArgumentException | ArithmeticException malformed) {
             return new BootstrapController.Submission(UUID.randomUUID(), false,
                     Reason.REQUEST_INVALID);
@@ -2354,7 +2369,7 @@ public final class KernelSession implements AutoCloseable {
                             InstalledRecipes.stock(destination,output),InstalledRecipes.stock(villager(actor).getInventory(),output),
                             "Current counts, separate from credited production",settled);
                 }
-                var id=request.request().capability();var item=LogAcquisition.is(id)?LogAcquisition.item(id):RecipeProduction.is(id)?RecipeProduction.of(id).output():ResourceDelivery.WHEAT;
+                var id=request.request().capability();var item=LogAcquisition.is(id)?LogAcquisition.item(request.request()):RecipeProduction.is(id)?RecipeProduction.of(id).output():ResourceDelivery.WHEAT;
                 var stock=worldAccess.resourceContainer(target,item);var held=worldAccess.resourceInventory(actor,item);
                 if(stock.status()!=ObservationStatus.PRESENT || held.status()!=ObservationStatus.PRESENT || stock.reason()!=null || held.reason()!=null)
                     return dev.aivillages.core.kernel.runtime.activity.ActivityRuntime.Availability.unavailable();

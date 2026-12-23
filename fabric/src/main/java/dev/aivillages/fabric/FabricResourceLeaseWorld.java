@@ -44,7 +44,12 @@ public final class FabricResourceLeaseWorld implements ResourceLeaseService.Obse
                     var state=level.getBlockState(pos);
                     if(state.is(Blocks.WHEAT)&&((CropBlock)Blocks.WHEAT).isMaxAge(state))quantity++;
                 }
-                if(resource.logBlocks() && level.getBlockState(pos).is(FabricResourceItems.log(new dev.aivillages.core.kernel.ResourceDelivery.ItemIdentity(resource.item(),"default")))) quantity++;
+                if(resource.logBlocks()) {
+                    var material=new ResourceDelivery.ItemIdentity(resource.item(),"default");
+                    if(!FabricResourceItems.isLog(material))
+                        return observation(resource,ObservationStatus.UNKNOWN,0,"unsupported",tick,scanned,Reason.UNSUPPORTED_PRIMITIVE);
+                    if(world.resourceBlock(new SurvivalGateway.Cell(area.dimension(),(int)x,(int)y,(int)z),material).eligible()) quantity++;
+                }
             }
         String spatial=resource.dimension()+":"+area.minX()+","+area.minY()+","+area.minZ()+":"
                 +area.maxX()+","+area.maxY()+","+area.maxZ();

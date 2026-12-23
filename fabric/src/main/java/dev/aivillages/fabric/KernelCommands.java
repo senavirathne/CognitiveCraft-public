@@ -242,19 +242,26 @@ final class KernelCommands {
                 .then(argument("actor-id", StringArgumentType.word())
                         .suggests(this::suggestCitizenIds)
                         .then(argument("amount", IntegerArgumentType.integer()).then(coords))));
-        for(boolean birch:new boolean[]{false,true}) {
-        ArgumentBuilder<CommandSourceStack, ?> oakCoords=argument(names[8],IntegerArgumentType.integer())
-                .executes(c -> safe(c,(ctx,session) -> {
-                    int[] at=new int[9]; for(int i=0;i<at.length;i++) at[i]=IntegerArgumentType.getInteger(ctx,names[i]);
-                    var result=birch ? session.gatherBirch(ctx.getSource().getPlayerOrException(),uuid(ctx,"actor-id"),
-                            IntegerArgumentType.getInteger(ctx,"amount"),at[0],at[1],at[2],at[3],at[4],at[5],at[6],at[7],at[8]) : session.gatherOak(ctx.getSource().getPlayerOrException(),uuid(ctx,"actor-id"),
-                            IntegerArgumentType.getInteger(ctx,"amount"),at[0],at[1],at[2],at[3],at[4],at[5],at[6],at[7],at[8]);
-                    tell(ctx,"run="+result.id()+" accepted="+result.accepted()+(result.reason()==null ? "" : " reason="+result.reason()));
-                    return result.accepted() ? 1 : 0;
-                }));
-        for(int i=names.length-2;i>=0;i--) oakCoords=argument(names[i],IntegerArgumentType.integer()).then(oakCoords);
-        kernel.then(literal(birch ? "gather-birch" : "gather-oak").then(argument("actor-id",StringArgumentType.word()).suggests(this::suggestCitizenIds)
-                .then(argument("amount",IntegerArgumentType.integer(1,dev.aivillages.core.kernel.OakLogDelivery.MAX_AMOUNT)).then(oakCoords))));
+        for (String command : new String[]{"gather-oak", "gather-birch", "gather-log"}) {
+            ArgumentBuilder<CommandSourceStack, ?> tail = argument(names[8], IntegerArgumentType.integer())
+                    .executes(c -> safe(c, (ctx, session) -> {
+                        int[] at = new int[9];
+                        for (int i=0; i<at.length; i++) at[i] = IntegerArgumentType.getInteger(ctx,names[i]);
+                        var player = ctx.getSource().getPlayerOrException();
+                        var actor = uuid(ctx,"actor-id");
+                        int amount = IntegerArgumentType.getInteger(ctx,"amount");
+                        var result = switch (command) {
+                            case "gather-birch" -> session.gatherBirch(player,actor,amount,at[0],at[1],at[2],at[3],at[4],at[5],at[6],at[7],at[8]);
+                            case "gather-oak" -> session.gatherOak(player,actor,amount,at[0],at[1],at[2],at[3],at[4],at[5],at[6],at[7],at[8]);
+                            default -> session.gatherLog(player,actor,StringArgumentType.getString(ctx,"material"),amount,at);
+                        };
+                        tell(ctx,"run="+result.id()+" accepted="+result.accepted()+(result.reason()==null ? "" : " reason="+result.reason()));
+                        return result.accepted() ? 1 : 0;
+                    }));
+            for (int i=names.length-2; i>=0; i--) tail=argument(names[i],IntegerArgumentType.integer()).then(tail);
+            tail=argument("amount",IntegerArgumentType.integer(1,dev.aivillages.core.kernel.OakLogDelivery.MAX_AMOUNT)).then(tail);
+            if (command.equals("gather-log")) tail=argument("material",StringArgumentType.word()).then(tail);
+            kernel.then(literal(command).then(argument("actor-id",StringArgumentType.word()).suggests(this::suggestCitizenIds).then(tail)));
         }
         for(String recipe:new String[]{"planks","birch-planks","sticks","tables"}) {
         String[] plankNames={"source-x","source-y","source-z","chest-x","chest-y","chest-z"};

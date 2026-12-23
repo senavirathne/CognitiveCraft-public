@@ -346,7 +346,7 @@ public final class FabricHarvestProtocol implements HarvestProtocol {
         NativeBirth birth=beginMembershipBirth(intent,pair.actor,ticket.authority);
         Observed observed=null;RuntimeException failure=null;
         var activity=ticket.authority.activity();
-        boolean settleAtSource=compoundChildren && LogAcquisition.log(ticket.request.item())
+        boolean settleAtSource=compoundChildren && !ResourceDelivery.WHEAT.equals(ticket.request.item())
                 && (activity!=null && activity.production()!=null || !intent.key().root().equals(intent.key().step()));
         try(var scope=HarvestBirthScope.open(drop->{
             // Keep the original drop in its recorded source column while gravity settles it.

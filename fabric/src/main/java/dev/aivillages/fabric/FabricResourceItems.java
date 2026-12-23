@@ -8,9 +8,12 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.RotatedPillarBlock;
+import dev.aivillages.core.kernel.LogAcquisition;
 
-/** Closed native identities for registered resource descriptors. No tag or fallback material. */
+/** Exact registered identities. A category alone never proves a safe break or matching loot. */
 final class FabricResourceItems {
     private FabricResourceItems() { }
     static Item item(ResourceDelivery.ItemIdentity identity) {
@@ -22,7 +25,7 @@ final class FabricResourceItems {
             case "minecraft:stick" -> Items.STICK;
             case "minecraft:wooden_axe" -> Items.WOODEN_AXE;
             case "minecraft:crafting_table" -> Items.CRAFTING_TABLE;
-            default -> additionalPlankItem(identity);
+            default -> isLog(identity) ? log(identity).asItem() : additionalPlankItem(identity);
         };
     }
     private static Item additionalPlankItem(ResourceDelivery.ItemIdentity identity) {
@@ -34,11 +37,24 @@ final class FabricResourceItems {
         if (item == Items.AIR) throw new IllegalArgumentException("Missing installed resource item");
         return item;
     }
+    static boolean isLog(ResourceDelivery.ItemIdentity identity) {
+        return naturalLog(identity) != null;
+    }
     static Block log(ResourceDelivery.ItemIdentity identity) {
-        return switch (identity.id()) {
-            case "minecraft:oak_log" -> Blocks.OAK_LOG;
-            case "minecraft:birch_log" -> Blocks.BIRCH_LOG;
-            default -> throw new IllegalArgumentException("Unregistered log block");
-        };
+        var block = naturalLog(identity);
+        if (block == null) throw new IllegalArgumentException("Unsupported log block");
+        return block;
+    }
+    private static Block naturalLog(ResourceDelivery.ItemIdentity identity) {
+        if (!identity.components().equals("default") || !LogAcquisition.itemKey(identity.id())) return null;
+        var key = Identifier.parse(identity.id());
+        if (!(BuiltInRegistries.ITEM.getValue(key) instanceof BlockItem item)) return null;
+        var block = item.getBlock();
+        if (block.getClass() != RotatedPillarBlock.class || block.asItem() != item
+                || !key.equals(BuiltInRegistries.BLOCK.getKey(block)) || !key.equals(BuiltInRegistries.ITEM.getKey(item)))
+            return null;
+        var state = block.defaultBlockState();
+        return state.is(BlockTags.OVERWORLD_NATURAL_LOGS) && !state.requiresCorrectToolForDrops()
+                && !state.hasBlockEntity() ? block : null;
     }
 }
