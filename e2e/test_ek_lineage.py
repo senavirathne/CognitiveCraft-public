@@ -150,6 +150,18 @@ class Ownership(unittest.TestCase):
             lineage.inspect_change(driver + "\n:100644 100644 a b M\te2e/ek/review/carry.py",
                                    lineage.craft_paths(pin))
 
+    def test_harvest_preserves_inherited_lanes_and_limits(self):
+        self.assertEqual(profiles(True, "ek06", True, True, True, True, True, True), [("ek07-base","base")])
+        for lane in ("ek05", "ek04", "ek03", "ek02", "ek01", "ek00", "candidate"):
+            self.assertEqual(profiles(True, lane, True, True, True, True, True, True),
+                             profiles(True, lane, True, True, True, True, True)
+                             + ([("ek07-harvest","harvest")] if lane == "candidate" else []))
+        with self.assertRaises(ValueError):
+            profiles(True, "candidate", True, True, True, True, False, True)
+        for path in ("e2e/ek06.py","e2e/ek05.py","e2e/ek_evidence.py","e2e/compose.yml",*lineage.CARRY_READBACK):
+            with self.assertRaises(ValueError):
+                lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.HARVEST_PATHS)
+
     def test_craft_preserves_all_lanes_and_original_logistics_boundaries(self):
         self.assertEqual(profiles(True, "ek05", True, True, True, True, True), [("ek06-base","base")])
         for lane in ("ek04", "ek03", "ek02", "ek01", "ek00", "candidate"):

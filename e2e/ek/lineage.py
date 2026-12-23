@@ -31,6 +31,10 @@ EK05 = "ab5693e8250c460ce39c64f807906e90228a7b3e"
 EK05_TREE = "13c96f5eaff28b13681f26906023797f5a87432f"
 CRAFT_REF = "refs/heads/work/ek06-installed-recipe"
 CRAFT_TEST = "45782b547ec73ae5c880e61b16e069ecd61697eb"
+EK06 = "c56ee7091bed554b3f986b270acafa74758025c7"
+EK06_TREE = "a17b1e439d4706a7e26a26c8a9b0ee14dd8c3f88"
+HARVEST_REF = "refs/heads/work/ek07-harvest-and-collect"
+HARVEST_TEST = "636c5976cd24ae652b820c22bc1f05f0e91baf1c"
 CI = ".github/workflows/ci.yml"
 INTEGRATION = "refs/remotes/origin/integration/ek-executable-knowledge"
 HISTORY = {
@@ -203,6 +207,28 @@ CRAFT_PATHS = {
 }
 
 
+HARVEST_PUBLIC = {"e2e/ek07.py", "e2e/suite.py"}
+HARVEST_PATHS = {
+    *classes("core", "main", """CapabilityResolver Contracts CropFixtureRunner GatewayPrimitives LeasedGateway
+            LogAcquisition ObservedWorldKnowledgeStore RequestCodec ResearchAdmissionController ResourceDelivery
+            ResourceLeaseService ResourceLeases SurvivalGateway runtime/evidence/DepositReceiptCodec
+            runtime/evidence/HarvestStoppedSource runtime/evidence/JoinedDepositStoppedSource
+            runtime/evidence/NativeDeposit runtime/evidence/NativeHarvest runtime/evidence/PickupStoppedSource
+            runtime/evidence/ResourceReceiptPrefixCodec"""),
+    *classes("core", "test", "LogFamilyTest"),
+    *classes("fabric", "main", """CropDrops FabricGatewayWorld FabricProductionActivities FabricResourceItems
+            FabricResourceLeaseWorld FarmPort KernelCommands KernelSession mixin/HarvestCustodyPickupMixin
+            mixin/HarvestDropParticipantMixin mixin/ItemPickupOwnershipMixin runtime/evidence/FabricHarvestProtocol
+            runtime/evidence/LiveHarvestDrop"""),
+    *classes("providers", "main", "LocalGenerationAdapter"),
+    *HARVEST_PUBLIC, "e2e/test_ek07.py", "e2e/test_ek_lineage.py", "e2e/ek/lineage.py", "e2e/ek/qualify.py",
+    "e2e/client/java/dev/aivillages/e2e/ClientDriver.java", "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
+    "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/address.py", "e2e/ek/review/movement.py",
+    "e2e/ek/review/progress.py", "e2e/ek/review/carry.py", "e2e/ek/review/craft.py",
+    "e2e/ek/review/harvest.py", "e2e/ek/review/test_harvest.py", "e2e/parallel_a/lifecycle_connected.py", CI,
+}
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
@@ -359,6 +385,24 @@ def craft_ancestry(head):
     return paths
 
 
+def harvest_ancestry(head):
+    craft_ancestry(EK06)
+    require(git("rev-parse", EK06 + "^") == "5a75f6104dd1987f3b02369ad62e787e6f45fd9e" and
+            all(git("rev-parse", EK06 + suffix) == EK06_TREE for suffix in ("^{tree}", "^^{tree}")),
+            "EK06 differs from its tested tree")
+    previous, paths = EK06, set()
+    for index, row in enumerate(git("rev-list", "--parents", "--reverse", EK06+".."+head).splitlines()):
+        current, *parents = row.split()
+        require(parents == [previous], "Nonlinear EK07 history")
+        delta = inspect_change(git("diff","--raw","--no-renames",previous,current), HARVEST_PATHS)
+        if not index:
+            require(current == HARVEST_TEST and delta == HARVEST_PUBLIC, "Public harvesting regression must come first")
+        paths.update(delta)
+        previous = current
+    require(previous == head and paths, "Empty EK07 history")
+    return paths
+
+
 def marker(before, after, parent, stage="EK01"):
     needle = f"# {stage} source: pending\n"
     require(before.count(needle) == 1 and after == before.replace(needle, f"# {stage} source: " + parent + "\n"),
@@ -376,7 +420,8 @@ def event():
     head = git("rev-parse", "HEAD")
     stages = {REF: ("EK01", EK00, ancestry), ADDRESS_REF: ("EK02", PREVIOUS, address_ancestry),
               MOVEMENT_REF: ("EK03", EK02, movement_ancestry), PROGRESS_REF: ("EK04", EK03, progress_ancestry),
-              CARRY_REF: ("EK05", EK04, carry_ancestry), CRAFT_REF: ("EK06", EK05, craft_ancestry)}
+              CARRY_REF: ("EK05", EK04, carry_ancestry), CRAFT_REF: ("EK06", EK05, craft_ancestry),
+              HARVEST_REF: ("EK07", EK06, harvest_ancestry)}
     ref = os.environ.get("GITHUB_REF")
     require(ref in stages and os.environ.get("GITHUB_SHA") == head, "Wrong EK qualification event or checkout")
     stage, predecessor, verify = stages[ref]
@@ -386,7 +431,7 @@ def event():
     require(git("diff", "--name-only", parent, head) == CI, "Expected only the launch marker")
     marker(git("show", parent + ":" + CI), git("show", head + ":" + CI), parent, stage)
     verify(head)
-    if ref in (PROGRESS_REF, CARRY_REF, CRAFT_REF):
+    if ref in (PROGRESS_REF, CARRY_REF, CRAFT_REF, HARVEST_REF):
         check_review_history()
     return J06
 
@@ -396,6 +441,6 @@ if __name__ == "__main__":
     parser.add_argument("--preflight", action="store_true", help="inspect local history without accepting an event")
     if parser.parse_args().preflight:
         print("Separate reviewer commit:", check_review_history())
-        print("EK06 staging paths checked:", len(craft_ancestry(git("rev-parse", "HEAD"))))
+        print("EK07 staging paths checked:", len(harvest_ancestry(git("rev-parse", "HEAD"))))
     else:
         print(event())
