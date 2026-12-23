@@ -71,7 +71,8 @@ PROFILES["ek05-trials"] = ["W05-TRIALS"]
 PROFILES["ek06-base"] = ["W06-PUBLIC"]
 PROFILES["ek06-craft"] = ["W06-CRAFT"]
 PROFILES["ek07-base"] = ["W07-PUBLIC"]
-EK_COMPOSE = {"ek07-base", "ek06-craft", "ek06-base", "ek05-trials", "ek05-public", "ek04-boundary", "ek04-wheat", "ek04-base", "ek04-progress", "ek03-public", "ek03-trials", "ek02-address", "ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
+PROFILES["ek07-harvest"] = ["W07-HARVEST"]
+EK_COMPOSE = {"ek07-base", "ek07-harvest", "ek06-craft", "ek06-base", "ek05-trials", "ek05-public", "ek04-boundary", "ek04-wheat", "ek04-base", "ek04-progress", "ek03-public", "ek03-trials", "ek02-address", "ek02-public-base", "ek00-live", "ek01-public-base", "ek01-public", "ek01-blind"}
 UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DENIED_PATTERN = r"(?i)unauthor|author|private|unknown|not found|owner required|another principal|unavailable in your scope"
 
@@ -1788,7 +1789,8 @@ def main():
                 "W00-ENROLLMENT": ek00_enrollment, "W00-HARVEST-INGRESS": ek00_harvest_ingress}
     from ek00 import scenario as first_harvest
     registry["W00-LIVE"] = first_harvest
-    from ek07 import predecessor as gather_predecessor
+    from ek07 import predecessor as gather_predecessor, harvest as gather_harvest
+    registry["W07-HARVEST"] = gather_harvest
     registry["W07-PUBLIC"] = gather_predecessor
     from ek06 import public_predecessor, craft
     registry["W06-CRAFT"] = craft

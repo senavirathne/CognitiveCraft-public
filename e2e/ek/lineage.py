@@ -221,7 +221,7 @@ HARVEST_PATHS = {
             mixin/HarvestDropParticipantMixin mixin/ItemPickupOwnershipMixin runtime/evidence/FabricHarvestProtocol
             runtime/evidence/LiveHarvestDrop"""),
     *classes("providers", "main", "LocalGenerationAdapter"),
-    *HARVEST_PUBLIC, "e2e/ek/transport.py", "e2e/test_ek07.py", "e2e/test_ek_lineage.py", "e2e/ek/lineage.py", "e2e/ek/qualify.py",
+    *HARVEST_PUBLIC, "e2e/ek/owners.py", "e2e/ek/transport.py", "e2e/test_ek07.py", "e2e/test_ek_lineage.py", "e2e/ek/lineage.py", "e2e/ek/qualify.py",
     "e2e/client/java/dev/aivillages/e2e/ClientDriver.java", "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
     "e2e/ek/review/PLAN.md", "e2e/ek/review/review.py", "e2e/ek/review/address.py", "e2e/ek/review/movement.py",
     "e2e/ek/review/progress.py", "e2e/ek/review/carry.py", "e2e/ek/review/craft.py",

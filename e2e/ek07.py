@@ -1,5 +1,14 @@
 """W07 player boundary. Keep this public source out of the later log draw."""
-from ek00 import A, B, WHEAT, check_identity, key, ordinary
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from ek00 import (A, B, WHEAT, check_identity, inventory, key, no_research, ordinary, provider,
+                  restart, select, stop_service, traffic)
+from ek06 import finish_world
+from ek.transport import ObservationServer
 from suite import UUID_PATTERN, atomic, require
 
 
@@ -13,9 +22,9 @@ def gather(citizen, item, first=TARGET, last=NEIGHBOR):
                               item.removeprefix("minecraft:"), 1, *first, *last, *DEST]))
 
 
-def prepare(h):
+def prepare(h, learn=False):
     h.env["EK_ACTIVITY"] = "true"
-    for marker in ("ek-custody", "ek-trace", "ek-movement"):
+    for marker in ("ek-custody", "ek-trace", "ek-movement", "ek-harvest"):
         (h.root / marker).touch()
     h.fresh(two=True)
     check_identity(h)
@@ -25,6 +34,8 @@ def prepare(h):
     actor = h.wait(lambda: next((p for p in h.client_snapshot(B)["entities"]
                                  if p["name"] == "Farmer"), None), "The legacy worker is visible")
     h.command(B, "/aivillage home Farmer 9 201 7", "Work area set")
+    if learn:
+        h.command(A, "/aivillage kernel inference true", "admission=true")
     h.console(["deop PlayerA", "deop PlayerB"], lifecycle=True)
     ordinary(h)
     h.actions_active = True
@@ -69,3 +80,167 @@ def predecessor(h):
     h.save_checkpoint()
     atomic(h.root/"public-request.json", ticket)
     return ticket
+
+
+def submit(h, item, lane):
+    text = gather(h.citizens[A], item)
+    start = h.snapshot()["time"]
+    reply = h.command(A, text, "run="+UUID_PATTERN)
+    require("accepted=true" in reply, "Unexpected submission refusal "+reply)
+    run = re.search("run=("+UUID_PATTERN+")",reply).group(1)
+    return dict(text=text, reply=reply, start=start, run=run, item=item, lane=lane)
+
+
+def finish(h, ticket, positive=True):
+    lesson = ticket["lane"] == "lesson"
+    view = h.terminal(A,ticket["run"],650 if lesson else 130)
+    marker = view["marker"]
+    ticket.update(view=view, worker=h.entities[A], outcome=marker["outcome"])
+    atomic(h.root/"cases"/h.family/(ticket["lane"]+"-result.json"),ticket)
+    if positive:
+        require(marker["outcome"] == ("ADMITTED" if lesson else "SUCCEEDED"),"Undelivered log "+str(marker))
+        require(h.container(DEST,ticket["item"])==1, "No fresh log")
+    else:
+        require(marker["outcome"] not in ("ADMITTED","SUCCEEDED") and not h.container(DEST,ticket["item"]),
+                "Unexpected substitute or success")
+    require(h.menu_count(A,DEST,ticket["item"])==int(positive), "Chest feedback changed")
+    h.save_checkpoint()
+    ticket["end"] = h.snapshot()["time"]
+    return ticket
+
+
+def ready(h, source, lane, draw):
+    # Give the second client a chance to react to the new item before vanilla pickup.
+    # The independent custody stream already records every tick in every lane.
+    h.env["COGNITIVECRAFT_E2E_SNAPSHOT_TICKS"]="1" if lane=="moved" else "5"
+    restart(h, source, lane, False, owners=(A,))
+    h.actions_active = False
+    # Re-establish the same released start for each twin. No inventory or method changes.
+    commands = [f"tp {h.entities[A]} 2.5 201 2.5", "tp PlayerA 2.5 201 5.5 180 0",
+                "setblock 2 201 4 minecraft:oak_fence_gate[facing=south,open=false]",
+                "tp PlayerB 6.5 201 2.5 0 0"]
+    item = draw["target"]
+    neighbor = draw["neighbor"]
+    if lane == "farm":
+        commands += ["tp PlayerB 15.5 201 5.5 180 0"]
+    else:
+        commands += [f"setblock 6 201 5 {item}", f"setblock 7 201 5 {neighbor}"]
+    if lane in ("missing","contest"):
+        commands += ["give PlayerB minecraft:diamond_axe 1"]
+    if lane == "foreign":
+        commands += [f"give PlayerB {item} 2"]
+    if lane == "moved":
+        commands += ["setblock 6 200 5 minecraft:piston[facing=up]",
+                     "setblock 6 201 4 minecraft:stone_button[face=floor,facing=north]"]
+    h.console(commands)
+    if lane != "farm":
+        h.wait(lambda: item in h.snapshot()["blocks"][key(TARGET)] and neighbor in h.snapshot()["blocks"][key(NEIGHBOR)],
+               "Two different native materials")
+        require(not h.container(DEST,item) and h.container(DEST,PUBLIC)==1, "The lesson's output must still be separate")
+    ordinary(h)
+    h.actions_active = True
+
+
+def remove(h):
+    select(h,B,"minecraft:diamond_axe")
+    h.action(B,"look",pos=TARGET)
+    h.action(B,"break",pos=TARGET)
+    h.wait(lambda:"minecraft:air" in h.snapshot()["blocks"][key(TARGET)],"Other player broke the target")
+
+
+def negative(h):
+    result=[]
+    for material in ("minecraft:iron_ore","minecraft:stripped_oak_log"):
+        h.actions_active=False
+        h.console(["setblock 6 201 5 "+material])
+        h.wait(lambda:material in h.snapshot()["blocks"][key(TARGET)],"Unsupported target present")
+        h.actions_active=True
+        text=gather(h.citizens[A],material)
+        start=h.snapshot()["time"]
+        answer=h.command(A,text,"run="+UUID_PATTERN)
+        require(answer.endswith(" accepted=false reason=UNSUPPORTED_PRIMITIVE"),"Unsupported mechanic acquired")
+        h.quiet(10)
+        result.append(dict(item=material,text=text,reply=answer,start=start,end=h.snapshot()["time"]))
+    return result
+
+
+def trial(h, admitted, lane, draw, farmer):
+    ready(h,admitted,lane,draw)
+    item=draw["target"]
+    evidence = dict(lane=lane, players=h.players, entities=h.entities, citizens=h.citizens,
+                    catalog=h.command(A,"/aivillage kernel catalog","catalog="))
+    if lane=="farm":
+        evidence["farm"]=farm(h,farmer)
+        evidence["unsupported"]=negative(h)
+        h.save_checkpoint()
+    else:
+        evidence["start"]=h.snapshot()["time"]
+        if lane=="foreign":
+            slot=next(s for s in h.client_snapshot(B)["slots"] if s["playerInventory"] and s["item"]==item)
+            h.action(B,"look",pos=TARGET)
+            h.action(B,"throw-stack",slot=slot["slot"])
+            h.wait(lambda: any(d["item"]==item and d["count"]==2 for d in h.snapshot()["drops"]),
+                   "Identical player stack arrived")
+        if lane=="missing":
+            remove(h)
+        h.release_gate(A)
+        ticket=submit(h,item,lane)
+        if lane=="contest":
+            h.wait(lambda:any(v["uuid"]==h.entities[A] and v["controlled"] for v in h.snapshot()["actors"]),
+                   "Worker started gathering")
+            remove(h)
+        if lane=="moved":
+            h.wait(lambda:"minecraft:air" in h.snapshot()["blocks"][key(TARGET)] and
+                   any(d["item"]==item for d in h.snapshot()["drops"]), "Original drop born")
+            h.action(B,"use",pos=[6,201,4])
+        evidence["ticket"]=finish(h,ticket,lane not in ("missing","contest"))
+    no_research(h)
+    atomic(h.root/"cases"/h.family/(lane+".json"), evidence)
+    stopped, _=finish_world(h,lane)
+    return stopped,evidence
+
+
+def harvest(h):
+    require(h.topology=="compose" and h.seed is None,"Fresh survival installation required")
+    h.env.update(EK_ACTIVITY="true", EK_INFERENCE_PORT="11435")
+    directory=h.root/"cases"/h.family
+    monitor=ObservationServer(directory/"calls.jsonl")
+    try:
+        monitor.start()
+        provider(h)
+        traffic(h,"before",family=h.family)
+        farmer=prepare(h,learn=True)
+        require(inventory(h.root/"server/game/world")["count"]==0,"No preloaded knowledge")
+        h.release_gate(A)
+        ticket=finish(h,submit(h,PUBLIC,"lesson"))
+        admitted, report=finish_world(h,"lesson")
+        stop_service(h)
+        require(len(monitor.chats)==report["requests"],"Service and external trace disagree")
+    finally:
+        monitor.stop()
+    methods=inventory(admitted)
+    require(methods["count"]==1 and ticket["view"]["marker"]["artifactSha256"] in methods["bodies"],
+            "A single learned harvest method is required")
+    atomic(directory/"lesson.json",dict(ticket=ticket,methods=methods,players=h.players,
+                                       entities=h.entities,citizens=h.citizens,farmer=farmer))
+    reviewer=Path(__file__).parent/"ek/review/harvest.py"
+    draw=json.loads(subprocess.check_output([sys.executable,str(reviewer),"draw",str(h.root)]))
+    for lane in ("mixed","missing","foreign","contest","moved","farm"):
+        stopped,evidence=trial(h,admitted,lane,draw,farmer)
+        if lane=="mixed":
+            restore_delivery(h,stopped,evidence)
+    return dict(methods=methods,draw=draw)
+
+
+def restore_delivery(h, stopped, evidence):
+    restart(h,stopped,"restored",False,owners=(A,))
+    start=h.snapshot()["time"]
+    item=evidence["ticket"]["item"]
+    before=h.command(A,"/aivillage kernel catalog","catalog=")
+    require(h.menu_count(A,DEST,item)==1, "Stopped delivery changed")
+    h.quiet(80)
+    no_research(h)
+    h.save_checkpoint()
+    atomic(h.root/"cases"/h.family/"restored.json",
+           dict(catalog=before,start=start,end=h.snapshot()["time"],run=evidence["ticket"]["run"]))
+    finish_world(h,"restored")
