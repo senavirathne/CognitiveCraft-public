@@ -21,6 +21,9 @@ FAMILY = "cognitivecraft:craft_installed"
 DIR = "cases/W06-CRAFT"
 TOOL_DIGEST = "66dfe12c029224962052c37168d600b2df38426c5dc9ec5bd477b2a7c75d806c"
 EXPOSED = frozenset({
+    # Run 51411636158
+    "minecraft:golden_sword",
+    "minecraft:green_glazed_terracotta",
     # Run 51348454034
     "minecraft:golden_pickaxe",
     "minecraft:cyan_glazed_terracotta",
@@ -372,8 +375,7 @@ def credit(root, world, ticket, identity, method, native):
                 credited=demand, recipe=order, tokens=[r["choice"]["journal"] for r in receipts])
 
 
-def saved_custody(world, frame, worker):
-    sites = (FIRST,LAST,FROM,TO,OTHER)
+def saved_custody(world, frame, worker, sites=(FIRST,LAST,FROM,TO,OTHER)):
     boxes = saved_slots(world, sites)
     need(all(boxes[k] == frame["containerSlots"][k] for k in sites), "stopped chest mismatch")
     live = one(a for a in frame["actors"] if a["uuid"] == worker)

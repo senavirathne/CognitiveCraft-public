@@ -1,0 +1,86 @@
+"""Synthetic attacks on the native custody checks, without any live draw."""
+from copy import deepcopy
+import unittest
+
+import harvest as h
+from oracle import Violation, stack
+
+
+def scene():
+    point=[6.5,201,5.5]
+    worker=dict(uuid="worker",pos=point,alive=True,baby=False,noAI=False,slots=[],inventory={},controlled=True,
+                wet=False,grounded=True,effects=0,emptyHands=True)
+    source=dict(block=h.PUBLIC,natural=True,speed=2,requiresTool=False,blockEntity=False)
+    foreign=dict(uuid="foreign",item=h.PUBLIC,count=2,owner="b",patch="{}",pos=point)
+    f=dict(gameTick=0,actors=[worker,dict(uuid="other",inventory={})],players={
+        p:dict(survival=True,slots=[]) for p in ("a","b")},mobGriefing=True,blockDrops=True,
+        nativeBlocks={h.TARGET:source,h.NEIGHBOR:dict(source,block=h.OAK)},drops=[foreign],containerSlots={h.DEST:[]})
+    frames=[]
+    for i in range(80):
+        f["gameTick"]=i
+        if i==60:
+            source["block"]="minecraft:air"
+            f["drops"].append(dict(foreign,owner="worker",uuid="owned",count=1,delayed=True))
+        if i==71:
+            f["drops"].pop()
+            worker.update(slots=stack(h.PUBLIC,1),inventory={h.PUBLIC:1})
+        if i==79:
+            worker.update(pos=[9.5,201,7.5],slots=[],inventory={})
+            f["containerSlots"][h.DEST]=stack(h.PUBLIC,1)
+        frames.append(deepcopy(f))
+    return frames
+
+
+def readback(frames):
+    return h.delivery(frames,{h.A:"a",h.B:"b"},"worker",h.PUBLIC,h.OAK,"lesson")
+
+
+class PhysicalEvidence(unittest.TestCase):
+    def setUp(self):
+        self.frames=scene()
+        for f in self.frames:
+            f["drops"].pop(0)
+
+    def test_complete_custody_and_wind_up(self):
+        self.assertEqual(readback(self.frames)["changes"],[60,71,79])
+        with self.assertRaises(Violation):
+            readback(self.frames[1:])
+
+    def test_a_single_wrong_frame_invalidates_credit(self):
+        tests=[
+            (5,lambda f:f["actors"][0].update(emptyHands=False)),
+            (23,lambda f:f["nativeBlocks"][h.TARGET].update(requiresTool=True)),
+            (32,lambda f:f.update(mobGriefing=False)),
+            (47,lambda f:f["actors"][0].update(pos=[3,201,5])),
+            (63,lambda f:f["drops"][0].update(uuid="swapped")),
+            (68,lambda f:f["drops"][0].update(owner="b")),
+            (72,lambda f:f["nativeBlocks"][h.NEIGHBOR].update(block="minecraft:air")),
+            (74,lambda f:f["actors"][0].update(inventory={},slots=[])),
+            (79,lambda f:f["containerSlots"].update({h.DEST:stack(h.PUBLIC,2)})),
+        ]
+        for i,mutate in tests:
+            frames=deepcopy(self.frames)
+            mutate(frames[i])
+            with self.subTest(at=i),self.assertRaises(Violation):
+                readback(frames)
+
+    def test_fused_inventory_gain_cannot_pass(self):
+        with self.assertRaises(Violation):
+            readback(self.frames[:60]+self.frames[71:])
+
+    def test_foreign_entity_and_owner_must_both_remain(self):
+        frames=scene()
+        for f in frames:
+            f["containerSlots"][h.DEST]=stack(h.PUBLIC,1)
+            for d in f["drops"]:
+                d["item"]="test:log"
+            f["nativeBlocks"][h.TARGET]["block"]="test:log" if f["gameTick"]<60 else "minecraft:air"
+            if f["actors"][0]["inventory"]:
+                f["actors"][0].update(inventory={"test:log":1},slots=stack("test:log",1))
+        frames[-1]["containerSlots"][h.DEST]+=stack("test:log",1,1)
+        def verify():
+            return h.delivery(frames,{h.A:"a",h.B:"b"},"worker","test:log",h.OAK,"foreign")
+        self.assertEqual(verify()["foreign"],["foreign"])
+        frames[-1]["drops"][0]["owner"]="worker"
+        with self.assertRaises(Violation):
+            verify()

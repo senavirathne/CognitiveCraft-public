@@ -15,11 +15,14 @@ from oracle import (CASES, SOURCES, DESTINATIONS, Capture, Violation,
                     canonical, need, read, sha)
 
 REPO = Path(__file__).resolve().parents[3]
-PREDECESSOR = "ab5693e8250c460ce39c64f807906e90228a7b3e"
-TREE = "13c96f5eaff28b13681f26906023797f5a87432f"
+PREDECESSOR = "c56ee7091bed554b3f986b270acafa74758025c7"
+TREE = "a17b1e439d4706a7e26a26c8a9b0ee14dd8c3f88"
 # Add IDs of any exposed earlier asks here before freezing another candidate.
 # Runs 49274878266 and 49315594390 exposed both asks of their drawn cases.
 EXCLUDED = frozenset({
+    # Run 51411636158
+    "3de367ae88aac91d4f9ddd660ddf810fb03f49dd31a4da49959fc97a3bde304d",
+    "8366792693c8869fafb0984a0f8a9a554d0daf75ec82db0122b6d38bc45b011e",
     # Run 51348454034
     "0ea5c667b6fd5769799d413a8376d86dc276e5d514f054387be2fbaa3858ca1f",
     "b542692a96d263eec3232f3933949cc3cf63fb209e9ce8544b5fd21854dd7ce6",

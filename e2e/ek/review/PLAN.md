@@ -276,3 +276,34 @@ legacy baker threw wheat and seeds to a nearby idle villager during shutdown.
 Restore the lesson villager's original pen before enrolling the baker. Check
 that the same live villager stays there without stock throughout the measured
 legacy order. Preserve the original bread, wheat, actor and saved slot checks.
+
+## W07 independent review
+
+Reproduce the rejected public spruce request and the single-tick legacy
+wheat intake on the accepted EK06 release. The candidate must learn one
+log method from a live public request. Freeze the release, installed
+instruments, prior verdicts, original service response choices, method
+hash, complete stopped lesson and native population before sampling.
+
+Use the pinned official server's overworld natural logs with a single
+unconditional-in-survival self item roll. Exclude both original command
+species, the public material and every previously drawn target. Independently
+verify a simple, positive hardness, empty-hand break in the actual world,
+including a continuous in-reach standing interval and both game rules.
+Draw the requested material uniformly with fresh entropy, then draw its
+neighbor independently from the two original species. Commit a distinct
+sealed reserve. No replacement after an observed result, timeout, lost
+frame or disputed intervention. A new freeze retires exposed targets.
+
+Restart without inference from the same public lesson for each trial.
+Require exact removal, native birth, delayed collection by the same worker
+and one new delivery from the mixed patch. Reopen its saved state, compare
+the original job and check for replay. In separate worlds have the second
+survival player remove only the requested block before submission, break
+it after work starts, toss two identical items or activate a piston under
+a newly born drop. A miss cannot earn a pass. Require exact identity
+through displacement, continued foreign ownership, no neighbor debit
+and no credit on either removal. Check physical ore and decorative
+refusals. Observe a legacy mature wheat break, track every seed and grain,
+require delayed pickup and account for replanting beside untouched young
+wheat. Retain the earlier independent kernel wheat deliveries and cuts.
