@@ -41,6 +41,12 @@ def load_world(h):
                "fill 63 208 79 85 210 79 glass", "fill 63 208 63 63 210 78 glass",
                "fill 85 208 63 85 210 78 glass", "fill 74 208 63 74 210 78 stone",
                "fill 75 208 65 84 210 65 glass", "fill 75 208 74 84 210 74 glass"])
+    # Keep the other resident in the existing aisle across the north
+    # glass wall. This leaves the entire work area and the working
+    # citizen's natural motion intact in both copies of the world.
+    companion = seed["subjects"][1][1]
+    require(companion != h.entities[A], "Expected a distinct idle resident")
+    h.console([f"tp {companion} 81.5 208 64.5"])
     h.start(A)
     # Save the original inventory, deposit verification and actor. No actor pose is set here.
     original = seed["acquisitionDeposit"]
