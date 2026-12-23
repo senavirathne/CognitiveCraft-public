@@ -79,27 +79,39 @@ public final class FollowRouteGameTests {
 
     @GameTest(maxTicks=100, padding=8)
     public void followReachesThePlayerBesideAnOccupiedApproach(GameTestHelper h) {
-        occupiedApproach(h,false);
+        occupiedApproach(h,false,false);
     }
 
     @GameTest(maxTicks=140, padding=8)
     public void anOpenCellAcrossASolidWallDoesNotProveArrival(GameTestHelper h) {
-        occupiedApproach(h,true);
+        occupiedApproach(h,true,false);
     }
 
-    private void occupiedApproach(GameTestHelper h, boolean wall) {
+    @GameTest(maxTicks=190, padding=8)
+    public void anOpenFollowCellCanHaveAnObstructedEdgeAndAClearCenter(GameTestHelper h) {
+        occupiedApproach(h,false,true);
+    }
+
+    private void occupiedApproach(GameTestHelper h, boolean wall, boolean edge) {
         // The projected three-block approach lands on a partial collision shape.
         // Its neighbours on either side are reachable within the follow band.
         for (int x=0; x<12; x++) for (int z=0; z<8; z++) h.setBlock(x,0,z,Blocks.STONE);
         if (wall) {
             for (int y=1; y<=3; y++) for (int z=0; z<8; z++) h.setBlock(5,y,z,Blocks.STONE);
-        } else h.setBlock(5,1,3,Blocks.CHEST);
+        } else h.setBlock(edge?3:5,1,3,Blocks.CHEST);
         var level = h.getLevel();
         var carrier = h.spawnWithNoFreeWill(EntityTypes.VILLAGER,6,1,3);
         var player = h.makeMockServerPlayerInLevel();
         var origin = h.absolutePos(new net.minecraft.core.BlockPos(0,1,0));
-        player.setPos(origin.getX()+2.5,origin.getY(),origin.getZ()+4.34);
-        carrier.setPos(origin.getX()+6.87,origin.getY(),origin.getZ()+3.22);
+        if (edge) {
+            // A three-block approach projects into air at (3.46, 4.03).
+            // Its footprint overlaps the neighbouring chest, unlike the native node center.
+            player.setPos(origin.getX()+.50,origin.getY(),origin.getZ()+4.49);
+            carrier.setPos(origin.getX()+9.48,origin.getY(),origin.getZ()+3.10);
+        } else {
+            player.setPos(origin.getX()+2.5,origin.getY(),origin.getZ()+4.34);
+            carrier.setPos(origin.getX()+6.87,origin.getY(),origin.getZ()+3.22);
+        }
         var actor = new Actor(UUID.randomUUID(),player.getUUID(),UUID.randomUUID(),carrier.getUUID(),1,0,
                 level.dimension().identifier().toString());
         h.onEachTick(new Runnable() {
