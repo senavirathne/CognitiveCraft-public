@@ -39,6 +39,9 @@ public final class ResourceLeases {
         public static Settings production() { return new Settings(64,128,8,4,1200,10,8,8,256,256,0,30000); }
     }
     public record Resource(UUID world, Kind kind, Cuboid area, String item, int slot) {
+        // Preserve the original v1 -2 vocabulary. Both harvest forms exclude each
+        // other over intersecting areas and never count as container (-1) stock.
+        static final int BOUND_LOG_BLOCKS = -3;
         private static final String RECIPE_SOURCE = "cognitivecraft:recipe_source";
         public Resource {
             Objects.requireNonNull(world); Objects.requireNonNull(kind); Objects.requireNonNull(area);
@@ -47,7 +50,8 @@ public final class ResourceLeases {
             boolean valid = switch (kind) {
                 case STOCK -> slot == -1 && (item.equals("minecraft:mature_wheat")
                         || point && supportedStockItem(item))
-                        || slot == -2 && LogAcquisition.itemKey(item);
+                        || slot == -2 && (item.equals("minecraft:oak_log") || item.equals("minecraft:birch_log"))
+                        || slot == BOUND_LOG_BLOCKS && LogAcquisition.itemKey(item);
                 case EQUIPMENT -> point && slot >= 0 && slot < 128 && item.equals("minecraft:iron_hoe");
                 case FACILITY -> point && slot == -1 && (item.equals("minecraft:storage")
                         || item.equals("minecraft:crafting_table") || item.equals(RECIPE_SOURCE));
@@ -74,7 +78,7 @@ public final class ResourceLeases {
         public static Resource table(UUID world,FacilityRef f) {
             return new Resource(world,Kind.FACILITY,new Cuboid(f.dimension(),f.x(),f.y(),f.z(),f.x(),f.y(),f.z()),"minecraft:crafting_table",-1);
         }
-        public boolean logBlocks() {return kind==Kind.STOCK && slot==-2 && LogAcquisition.itemKey(item);}
+        public boolean logBlocks() {return kind==Kind.STOCK && (slot==-2 || slot==BOUND_LOG_BLOCKS);}
         public boolean oakBlocks() { return kind==Kind.STOCK && slot==-2 && item.equals("minecraft:oak_log"); }
         public static Resource facility(UUID world, ContainerRef c) {
             return new Resource(world,Kind.FACILITY,point(c),"minecraft:storage",-1);

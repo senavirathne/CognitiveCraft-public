@@ -63,7 +63,9 @@ public final class LogAcquisition {
                     Operation.PICKUP_TRACKED_OAK_LOGS, Operation.MOVE_TO_DESTINATION, Operation.TRANSFER_OAK_LOGS);
     }
     public static ResourceLeases.Resource blocks(UUID world, CapabilityRequest request, Cuboid area) {
-        return new ResourceLeases.Resource(world, ResourceLeases.Kind.STOCK, area, item(request).id(), -2);
+        if (!ID.equals(request.capability())) return blocks(world, request.capability(), area);
+        return new ResourceLeases.Resource(world, ResourceLeases.Kind.STOCK, area, item(request).id(),
+                ResourceLeases.Resource.BOUND_LOG_BLOCKS);
     }
     public static ResourceLeases.Resource blocks(UUID world, CapabilityId id, Cuboid area) {
         return new ResourceLeases.Resource(world, ResourceLeases.Kind.STOCK, area, item(id).id(), -2);

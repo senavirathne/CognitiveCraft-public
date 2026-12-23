@@ -472,7 +472,7 @@ public final class ResourceLeaseService {
         if(error!=null) return error;
         OwnerFacts facts=facts(row.owner(),caller);
         if(!LogAcquisition.is(bound.request().capability()) || !row.resource().logBlocks()
-                || !row.resource().item().equals(LogAcquisition.item(bound.request()).id())
+                || !row.resource().equals(LogAcquisition.blocks(row.resource().world(),bound.request(),row.resource().area()))
                 || !((ActorValue)bound.request().arguments().get("actor")).value().equals(facts.worker())
                 || !run.runId().equals(facts.run())
                 || !((AreaValue)bound.request().arguments().get("source")).value().equals(row.resource().area()))
@@ -590,7 +590,7 @@ public final class ResourceLeaseService {
         return switch(a.kind()) {
             case SPACE,FACILITY -> true;
             case EQUIPMENT -> a.slot()==b.slot();
-            case STOCK -> a.slot()==b.slot() && (a.slot()==-2 || a.item().equals(b.item()));
+            case STOCK -> a.logBlocks() && b.logBlocks() || a.slot()==b.slot() && a.item().equals(b.item());
         };
     }
     private boolean live(Lease l,long tick) {

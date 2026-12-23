@@ -62,4 +62,18 @@ class LogFamilyTest {
                 assertEquals(op == GatewayPrimitives.Operation.MOVE_TO_DESTINATION,LogAcquisition.permits(LOGS,op));
         }
     }
+
+    @Test void familyClaimConflictsWithAnOldBlockClaimButCannotWidenItsStoredVocabulary() {
+        var q = assertInstanceOf(RequestCodec.Valid.class, RequestCodec.decodeStored(stored(REQUESTED.id()))).request();
+        var area = ((AreaValue)q.arguments().get("source")).value();
+        var world = UUID.randomUUID();
+        var source = LogAcquisition.blocks(world,q,area);
+        var oak = LogAcquisition.blocks(world,OakLogDelivery.ID,area);
+        assertTrue(source.logBlocks());
+        assertNotEquals(oak.slot(),source.slot());
+        assertThrows(IllegalArgumentException.class,()->new ResourceLeases.Resource(world,oak.kind(),area,REQUESTED.id(),oak.slot()));
+        assertTrue(ResourceLeaseService.conflicts(oak,source));
+        assertTrue(ResourceLeaseService.conflicts(source,oak));
+        assertTrue(ResourceLeaseService.conflicts(source,source));
+    }
 }
