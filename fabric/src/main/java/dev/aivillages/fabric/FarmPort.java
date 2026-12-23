@@ -1,6 +1,7 @@
 package dev.aivillages.fabric;
 
 import dev.aivillages.core.*;
+import dev.aivillages.fabric.runtime.evidence.LiveHarvestDrop;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
@@ -22,6 +23,9 @@ public final class FarmPort implements WorldPort {
     private final Villager villager; private final ServerLevel world; private final BlockPos home;
     private final int radius; private final Reservations reservations; private final java.util.function.Consumer<String> speak;
     private final Set<BlockPos> skipped=new HashSet<>();
+    private record Output(ItemEntity entity, ItemStack original) { }
+    private final Map<UUID,Output> pending = new LinkedHashMap<>();
+    private long pickupAfter;
     private Iterator<BlockPos> scan; private BlockPos target; private Plan.Action scanningFor;
     private long targetSince,lastPathTick=-1000; private int crafted; private boolean hadBlockedTarget;
     public FarmPort(Villager villager,WorldData.Place home,int radius,Reservations reservations,java.util.function.Consumer<String> speak) {
@@ -58,6 +62,7 @@ public final class FarmPort implements WorldPort {
         return state.isAir() && world.getBlockState(p.below()).is(Blocks.FARMLAND) && Blocks.WHEAT.defaultBlockState().canSurvive(world,p);
     }
     private Outcome crop(Plan.Action action) {
+        if(!pending.isEmpty()) return action==Plan.Action.HARVEST_WHEAT ? pickUpHarvest() : Outcome.BLOCKED;
         if(action==Plan.Action.PLANT_WHEAT && count(Items.WHEAT_SEEDS)==0)return Outcome.EXHAUSTED;
         if(scanningFor!=action){clearTarget();skipped.clear();scan=null;scanningFor=action;hadBlockedTarget=false;}
         if(target!=null && !matches(target,action))clearTarget();
@@ -75,19 +80,69 @@ public final class FarmPort implements WorldPort {
         if(movement==Outcome.BLOCKED || world.getGameTime()-targetSince>160){skipped.add(target);hadBlockedTarget=true;clearTarget();return Outcome.WORKING;}
         if(movement!=Outcome.DONE)return movement;
         if(!matches(target,action)){clearTarget();return Outcome.WORKING;}
-        if(action==Plan.Action.HARVEST_WHEAT) {
-            var state=world.getBlockState(target);var drops=Block.getDrops(state,world,target,null,villager,ItemStack.EMPTY);
-            if(!world.setBlock(target,Blocks.AIR.defaultBlockState(),3))return Outcome.BLOCKED;
-            for(var stack:drops){var leftover=villager.getInventory().addItem(stack);if(!leftover.isEmpty())Block.popResource(world,target,leftover);}
-            if(count(Items.WHEAT_SEEDS)>0 && matches(target,Plan.Action.PLANT_WHEAT) && world.setBlock(target,Blocks.WHEAT.defaultBlockState(),3))remove(Items.WHEAT_SEEDS,1);
-        } else {
-            if(!world.setBlock(target,Blocks.WHEAT.defaultBlockState(),3))return Outcome.BLOCKED;
-            remove(Items.WHEAT_SEEDS,1);
-        }
+        if(action==Plan.Action.HARVEST_WHEAT) return breakCrop();
+        if(!world.setBlock(target,Blocks.WHEAT.defaultBlockState(),3))return Outcome.BLOCKED;
+        remove(Items.WHEAT_SEEDS,1);
         villager.getInventory().setChanged();clearTarget();return Outcome.DONE;
     }
+
+    private Outcome breakCrop() {
+        if(!world.getGameRules().get(GameRules.BLOCK_DROPS))return Outcome.BLOCKED;
+        var drops=Block.getDrops(world.getBlockState(target),world,target,null,villager,ItemStack.EMPTY);
+        if(drops.size()>64 || !world.setBlock(target,Blocks.AIR.defaultBlockState(),3))return Outcome.BLOCKED;
+        boolean failed=false;
+        for(var stack:drops) {
+            if(stack.isEmpty())continue;
+            var entity=new ItemEntity(world,target.getX()+.5,target.getY()+.25,target.getZ()+.5,stack.copy());
+            entity.setDefaultPickUpDelay();
+            var id=entity.getUUID();
+            if(stack.is(Items.WHEAT) || stack.is(Items.WHEAT_SEEDS)) {
+                pending.put(id,new Output(entity,stack.copy()));
+                CropDrops.reserve(entity,villager,()->pending.containsKey(id));
+            }
+            if(!world.addFreshEntity(entity))failed=true;
+        }
+        if(failed)return Outcome.BLOCKED;
+        if(pending.isEmpty())return finishHarvest();
+        pickupAfter=world.getGameTime()+10;
+        return Outcome.WORKING;
+    }
+
+    /** PlanRunner returns on later ticks under the original step deadline and safety checks.
+     * Losing this live step leaves the actual items in the world. It never repeats the break. */
+    private Outcome pickUpHarvest() {
+        long now=world.getGameTime();
+        if(now<pickupAfter)return Outcome.WORKING;
+        if(!usable(target) || !world.getGameRules().get(GameRules.BLOCK_DROPS)
+                || !reservations.acquire(world,target,villager.getUUID(),now))return Outcome.BLOCKED;
+        var inventory=villager.getInventory();
+        var slots=FabricRecipeTransactions.copy(inventory);
+        for(var entry:pending.entrySet()) {
+            var output=entry.getValue();
+            var entity=output.entity();
+            if(world.getEntity(entry.getKey())!=entity || !entity.isAlive() || entity.getOwner()!=villager
+                    || !ItemStack.matches(entity.getItem(),output.original()) || !usable(entity.blockPosition())
+                    || !canReach(entity.blockPosition()) || villager.distanceToSqr(entity)>6.25)return Outcome.BLOCKED;
+            if(entity.hasPickUpDelay())return Outcome.WORKING;
+            slots=FabricRecipeTransactions.insert(slots,inventory,entity.getItem());
+            if(slots==null)return Outcome.BLOCKED;
+        }
+        for(var output:pending.values())output.entity().discard();
+        pending.clear();
+        FabricRecipeTransactions.apply(inventory,slots);
+        return finishHarvest();
+    }
+
+    private Outcome finishHarvest() {
+        if(count(Items.WHEAT_SEEDS)>0 && matches(target,Plan.Action.PLANT_WHEAT) && canReach(target)
+                && world.setBlock(target,Blocks.WHEAT.defaultBlockState(),3))remove(Items.WHEAT_SEEDS,1);
+        clearTarget();
+        return Outcome.DONE;
+    }
+
     private Outcome collect() {
         var items=world.getEntitiesOfClass(ItemEntity.class,villager.getBoundingBox().inflate(4),e->e.isAlive() && !e.hasPickUpDelay() && usable(e.blockPosition())
+            && ((LiveHarvestDrop)e).cognitivecraft$unclaimed()
             && (e.getItem().getItem()==Items.WHEAT || e.getItem().getItem()==Items.WHEAT_SEEDS) && villager.getInventory().canAddItem(e.getItem()));
         items.sort(Comparator.comparingDouble(villager::distanceToSqr));if(items.isEmpty())return Outcome.EXHAUSTED;
         var item=items.getFirst();var movement=approach(item.blockPosition());if(movement!=Outcome.DONE)return movement;
@@ -171,6 +226,8 @@ public final class FarmPort implements WorldPort {
     /** Mirrors vanilla GroundPathNavigation.canUpdatePath: no path can be created mid-air. */
     static boolean pathDeferred(boolean onGround,boolean inLiquid,boolean passenger){return !onGround && !inLiquid && !passenger;}
     private void clearTarget() {
+        for(var output:pending.values())output.entity().setTarget(null);
+        pending.clear();
         reservations.release(villager.getUUID());
         target = null;
         lastPathTick = -1000;

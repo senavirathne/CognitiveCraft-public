@@ -7,6 +7,8 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.*;
@@ -19,6 +21,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class HarvestDropParticipantMixin implements DepositParticipant,LiveHarvestDrop {
     @Unique private static final String COGNITIVECRAFT_WHEAT_ORIGIN="cognitivecraft_wheat_origin";
     @Shadow private UUID target;
+    @Shadow private EntityReference<Entity> thrower;
+    @Override public boolean cognitivecraft$unclaimed() {
+        return target == null && thrower == null && cognitivecraft$liveDrop.origin() == null;
+    }
     @Unique private final LiveDropCustody cognitivecraft$liveDrop=new LiveDropCustody();
     @Unique private DepositParticipantState cognitivecraft$harvestDrop;
     @Override public void cognitivecraft$liveCustody(UUID origin,BooleanSupplier owner){cognitivecraft$liveDrop.bind(origin,owner);}
@@ -26,7 +32,8 @@ public abstract class HarvestDropParticipantMixin implements DepositParticipant,
     @Inject(method="tick",at=@At("HEAD"))
     private void cognitivecraft$releaseStoppedWheat(CallbackInfo ci) {
         var item=(ItemEntity)(Object)this;
-        if(item.getItem().is(Items.WHEAT) && item.getUUID().equals(target) && !cognitivecraft$liveDrop.active())target=null;
+        if(item.getUUID().equals(target) && (item.getItem().is(Items.WHEAT) || item.getItem().is(Items.WHEAT_SEEDS))
+                && !cognitivecraft$liveDrop.active())target=null;
     }
     @Override public DepositParticipantState cognitivecraft$depositParticipant(){
         if(cognitivecraft$harvestDrop==null)cognitivecraft$harvestDrop=new DepositParticipantState();return cognitivecraft$harvestDrop;
