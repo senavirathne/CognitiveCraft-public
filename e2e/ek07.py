@@ -61,7 +61,7 @@ def predecessor(h):
                 and not frame["drops"] and not frame["containers"][key(DEST)]
                 and all(not p["inventory"] for p in frame["actors"]), "Unexpected harvest on the predecessor")
     require("run=" not in reply and start["players"][A]["runs"] == end["players"][A]["runs"]
-            and not h.model_calls(), "Old route started work")
+            and h.model_calls() == {"needleCalls":0, "generationCalls":0}, "Old route started work")
     ticket = dict(outcome="observed failure", text=text, reply=reply, start=start["time"], end=end["time"],
                   trees=trees, worker=h.entities[A], players=h.players)
     atomic(h.root/"public-request.json", ticket)
