@@ -26,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.ItemStack;
@@ -330,8 +331,34 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
         Villager v = villager(actor);
         if (v == null || !GatewayControl.holds(v, runId)) return;
         Route route = routes.get(actor.entityId());
-        if (route != null && route.runId.equals(runId)) route.brakedAt = tick();
         GatewayControl.stopInputs(v, runId);
+        if (route == null || !route.runId.equals(runId) || route.brakedAt >= 0) return;
+        route.brakedAt = tick();
+
+        // The last paid crossing can be on just one axis of a diagonal.
+        // After steering stops, grounded motion decays by the floor and air
+        // drag each tick. Limit only the impulse that would coast out of this
+        // cell during a pending save. Do this once, never on later pushes.
+        if (!v.onGround() || v.isInWater() || v.isInLava() || v.shouldDiscardFriction()) return;
+        var floor = v.getBlockPosBelowThatAffectsMyMovement();
+        if (!loaded(floor)) return;
+        float block = level.getBlockState(floor).getBlock().getFriction();
+        float friction = modifiedFriction(block, v.getAttributeValue(Attributes.FRICTION_MODIFIER));
+        float drag = modifiedFriction(.91F, v.getAttributeValue(Attributes.AIR_DRAG_MODIFIER));
+        double loss = 1.0 - friction * drag;
+        var motion = v.getDeltaMovement();
+        double x = brakeAxis(v.getX(), motion.x, loss);
+        double z = brakeAxis(v.getZ(), motion.z, loss);
+        if (x != motion.x || z != motion.z) v.setDeltaMovement(x, motion.y, z);
+    }
+    // LivingEntity.travelInAir in the pinned server applies both modifiers.
+    private static float modifiedFriction(float base, double modifier) {
+        return Math.clamp(1F - (1F - base) * (float)modifier, 0F, 1F);
+    }
+    private static double brakeAxis(double position, double speed, double loss) {
+        // The remaining distance of an unpowered stride is speed / loss.
+        double edge = Math.floor(position);
+        return Math.clamp(speed, (edge - position) * loss, (edge + 1 - position) * loss);
     }
     @Override public long takeObservedTravel(ActorRef actor, UUID runId) {
         if (!holds(actor, runId)) return 0;

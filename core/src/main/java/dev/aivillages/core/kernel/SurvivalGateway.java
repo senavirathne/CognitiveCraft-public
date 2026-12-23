@@ -1097,16 +1097,18 @@ public final class SurvivalGateway implements GatewayPort {
         action.usage.debit(Kind.INSTRUCTIONS, movement.chargedWork());
         action.usage.debit(Kind.TRAVEL_BLOCKS, movement.travelBlocks());
         action.travel += movement.travelBlocks();
+        // A synchronous crossing consumes the same final allowance as a tick
+        // observed during a save, including when this poll ends the move.
+        boolean exhausted = navigation != 0 && !canTravel(action);
+        if (exhausted) world.brakeMovement(action.run.actor, action.run.id);
         if (movement.impossible() && navigation == 0) {
             action.terminalBound = "travel-exhausted-no-arrival";
             finish(action, Reason.BUDGET_EXHAUSTED, null, null);
         } else if (movement.impossible()) finish(action, Reason.TARGET_UNAVAILABLE, null, null);
         else if (movement.reached()) finish(action, null, new BoolValue(true), null);
-        else if (navigation != 0 && !canTravel(action)) {
-            if (outsideCell(action, target)) {
-                action.terminalBound = "travel-exhausted-outside-reach";
-                finish(action, Reason.BUDGET_EXHAUSTED, null, null);
-            } else world.brakeMovement(action.run.actor, action.run.id);
+        else if (exhausted && outsideCell(action, target)) {
+            action.terminalBound = "travel-exhausted-outside-reach";
+            finish(action, Reason.BUDGET_EXHAUSTED, null, null);
         }
     }
 
