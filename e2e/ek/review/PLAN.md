@@ -319,3 +319,15 @@ lever, a full one-block rise of that same item, continuous air at the
 original source, and normal pickup and delivery. Keep the field separate
 until farming. Route the inspecting player around the foreign stack.
 A loose crop or either player taking the foreign stack invalidates the trial.
+
+### W07 environmental outcomes
+
+The public birch comparison recorded two distinct events. With an empty
+patch at submission, the original job failed before dispatch. When the
+second player won the break after assignment, the physical attempt ended
+blocked and the original job waited for its resource. Vision §§19 and 24
+put current availability and waiting under the runtime. Require those
+exact histories, including zero credit, zero committed effects and a
+charged attempt only in the contest. The two outcomes cannot substitute
+for one another. Inspect the destination from the far side of the patch
+so the inspecting client cannot collect loose items during its walk.

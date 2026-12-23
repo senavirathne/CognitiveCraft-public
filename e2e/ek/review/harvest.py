@@ -344,6 +344,35 @@ def intervention(root, lane, case, item):
     return event["time"]
 
 
+def check_blocked(lane,job,ticket,player,worker):
+    marker=ticket["view"]["marker"]
+    view=ticket["view"]["responsibility"]
+    need(lane in ("missing","contest") and view["submissionId"]==job["submission"]==ticket["run"]
+         and all(job[k]==view[k] for k in ("id","state","reason","generation"))
+         and marker["phase"]=="TERMINAL", "different submitted job or stale feedback")
+    need(marker["outcome"]=="BLOCKED" and marker["id"]==ticket["run"]
+         and marker["effects"]==marker["modelCalls"]==0 and job["reason"]==marker["reason"]
+         and job["request"]["principal"]==player[A]
+         and not job["usage"].get("COMMITTED_EFFECTS") and not job["children"],"unexpected blocked order")
+    if lane=="missing":
+        need(job["state"]=="FAILED" and not job["attempts"] and not job["usage"] and job["generation"]==0
+             and job["reason"]=="RESOURCE_MISSING","attempt started without its material")
+    else:
+        # A refusal before dispatch has no assignment. After dispatch the failed
+        # physical attempt closes and the original demand waits on the environment.
+        need(len(job["attempts"])==1,"expected one closed assignment")
+        attempt=one(job["attempts"])
+        end=attempt["terminal"]
+        need(job["state"]=="WAITING" and attempt["id"]==ticket["run"] and attempt["worker"]["entity"]==worker
+             and job["generation"]==attempt["generation"]==1 and job["usage"]==attempt["usage"]
+             and job["usage"].get("ELAPSED_TICKS",0)>0 and job["usage"].get("CALLS")==1
+             and not attempt["uncertain"] and attempt["credited"]==attempt["effects"]==0
+             and not attempt["resourceReceipts"] and end["status"]=="BLOCKED" and end["committedEffects"]==0
+             and end["reason"]==job["reason"] and job["reason"] in {
+                 "RESOURCE_MISSING","TARGET_UNAVAILABLE","TARGET_INVALID","STALE_OBSERVATION","RESOURCE_CHANGED"},
+             "contested work must retain one blocked attempt and no delivery")
+
+
 def removed(root, lane, case, item, neighbor):
     from oracle import records
     ticket=case["ticket"]
@@ -369,13 +398,10 @@ def removed(root, lane, case, item, neighbor):
              and stock[item]+sum(d["count"] for d in f["drops"])==int(i>=change),"unbalanced contested source")
     world=root/"stopped"/lane
     job=one(j for j in records(world,"jobs") if j["submission"]==ticket["run"])
-    need(job["state"]=="FAILED" and all(not a["credited"] and not a["resourceReceipts"] for a in job["attempts"])
-         and not ticket["view"]["marker"]["modelCalls"], "erroneous credit or inference")
-    need(ticket["view"]["marker"]["reason"] in {"RESOURCE_MISSING","TARGET_UNAVAILABLE","TARGET_INVALID",
-                                                "STALE_OBSERVATION","RESOURCE_RESERVED","RESOURCE_CHANGED"},
-         "unexpected environmental disposition")
-    return dict(job=job["id"],reason=ticket["view"]["marker"]["reason"], frames=len(frames),
-                removed=frames[change]["gameTick"],saved=saved_custody(world,frames[-1],worker,(DEST,)))
+    check_blocked(lane,job,ticket,player,worker)
+    return dict(job=job["id"],state=job["state"],attempts=len(job["attempts"]),usage=job["usage"],
+                reason=job["reason"],frames=len(frames),removed=frames[change]["gameTick"],
+                saved=saved_custody(world,frames[-1],worker,(DEST,)))
 
 
 def disturbed(root, case, item, neighbor, pin):

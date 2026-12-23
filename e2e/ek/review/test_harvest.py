@@ -113,3 +113,44 @@ class PhysicalEvidence(unittest.TestCase):
         self.frames[67]["drops"][0]["uuid"]="other"
         with self.assertRaises(Violation):
             inspect()
+
+
+class ContestedOrders(unittest.TestCase):
+    def setUp(self):
+        usage=dict(CALLS=1,ELAPSED_TICKS=28,TRAVEL_BLOCKS=4)
+        reason="RESOURCE_MISSING"
+        end=dict(status="BLOCKED",committedEffects=0,reason=reason)
+        attempt=dict(id="run",worker=dict(entity="w"),generation=1,usage=usage.copy(),
+                     uncertain=False,credited=0,effects=0,resourceReceipts=[],terminal=end)
+        state=dict(id="order",reason=reason,state="WAITING",generation=1)
+        self.job=dict(state,submission="run",children=[],request=dict(principal="p"),
+                      attempts=[attempt],usage=usage)
+        self.ticket=dict(run="run",view=dict(responsibility=dict(state,submissionId="run"),
+                         marker=dict(phase="TERMINAL",outcome="BLOCKED",reason=reason,
+                                     modelCalls=0,id="run",effects=0)))
+
+    def verify(self,lane):
+        h.check_blocked(lane,self.job,self.ticket,{h.A:"p"},"w")
+
+    def test_pre_dispatch_failure_and_closed_attempt_are_distinct(self):
+        self.verify("contest")
+        with self.assertRaises(Violation):
+            self.verify("missing")
+        self.job.update(state="FAILED",generation=0,attempts=[],usage={})
+        self.ticket["view"]["responsibility"].update(state="FAILED",generation=0)
+        self.verify("missing")
+        with self.assertRaises(Violation):
+            self.verify("contest")
+
+    def test_charges_and_zero_credit_survive_contention(self):
+        original=deepcopy(self.job)
+        for key,value in (("credited",1),("effects",1),("uncertain",True),("worker",dict(entity="other")),
+                          ("resourceReceipts",[{}]),("usage",dict(CALLS=1,ELAPSED_TICKS=28))):
+            self.job=deepcopy(original)
+            self.job["attempts"][0][key]=value
+            with self.subTest(field=key),self.assertRaises(Violation):
+                self.verify("contest")
+        self.job=original
+        self.ticket["view"]["responsibility"]["state"]="FAILED"
+        with self.assertRaises(Violation):
+            self.verify("contest")
