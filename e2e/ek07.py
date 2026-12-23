@@ -112,7 +112,7 @@ def finish(h, ticket, positive=True):
 def ready(h, source, lane, draw):
     # Give the second client a chance to react to the new item before vanilla pickup.
     # The independent custody stream already records every tick in every lane.
-    h.env["COGNITIVECRAFT_E2E_SNAPSHOT_TICKS"]="1" if lane=="moved" else "5"
+    h.env["COGNITIVECRAFT_E2E_SNAPSHOT_TICKS"]="1" if lane in ("moved","changed") else "5"
     restart(h, source, lane, False, owners=(A,))
     h.actions_active = False
     # Re-establish the same released start for each twin. No inventory or method changes.
@@ -130,6 +130,15 @@ def ready(h, source, lane, draw):
     if lane == "foreign":
         commands += [f"give PlayerB {item} 2"]
     if lane == "moved":
+        # The lift tops out below the source. Keep the native launch velocity and
+        # retain the original drop inside a one-block shaft with four solid sides.
+        commands += ["setblock 6 200 5 minecraft:air", "setblock 6 199 5 minecraft:piston[facing=up]",
+                     "setblock 5 201 5 minecraft:glass", "setblock 6 201 6 minecraft:glass",
+                     "setblock 6 201 4 minecraft:glass", "fill 6 199 2 6 200 3 minecraft:air",
+                     "fill 6 198 2 6 198 3 minecraft:stone", "setblock 6 199 4 minecraft:stone",
+                     "setblock 6 199 3 minecraft:lever[face=wall,facing=north]",
+                     "tp PlayerB 6.5 199 2.5 0 0"]
+    if lane == "changed":
         commands += ["setblock 6 200 5 minecraft:piston[facing=up]",
                      "setblock 6 201 4 minecraft:stone_button[face=floor,facing=north]"]
     h.console(commands)
@@ -190,10 +199,15 @@ def trial(h, admitted, lane, draw, farmer):
                    "Worker started gathering")
             remove(h)
         if lane=="moved":
+            h.wait(lambda: "minecraft:air" in h.snapshot()["blocks"][key(TARGET)] and
+                   any(d["item"]==item and d["pos"][1] <= 200.01 for d in h.snapshot()["drops"]),
+                   "The harvested item reached the lowered piston")
+            h.action(B,"use",pos=[6,199,3])
+        if lane=="changed":
             h.wait(lambda:"minecraft:air" in h.snapshot()["blocks"][key(TARGET)] and
                    any(d["item"]==item for d in h.snapshot()["drops"]), "Original drop born")
             h.action(B,"use",pos=[6,201,4])
-        evidence["ticket"]=finish(h,ticket,lane not in ("missing","contest"))
+        evidence["ticket"]=finish(h,ticket,lane not in ("missing","contest","changed"))
     no_research(h)
     atomic(h.root/"cases"/h.family/(lane+".json"), evidence)
     stopped, _=finish_world(h,lane)
@@ -225,7 +239,7 @@ def harvest(h):
                                        entities=h.entities,citizens=h.citizens,farmer=farmer))
     reviewer=Path(__file__).parent/"ek/review/harvest.py"
     draw=json.loads(subprocess.check_output([sys.executable,str(reviewer),"draw",str(h.root)]))
-    for lane in ("mixed","missing","foreign","contest","moved","farm"):
+    for lane in ("mixed","missing","foreign","contest","moved","changed","farm"):
         stopped,evidence=trial(h,admitted,lane,draw,farmer)
         if lane=="mixed":
             restore_delivery(h,stopped,evidence)

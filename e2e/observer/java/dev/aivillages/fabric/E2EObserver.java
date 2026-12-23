@@ -88,7 +88,7 @@ public final class E2EObserver implements ModInitializer {
                         var level = server.overworld();
                         var facts = new JsonObject();
                         for (var pos : List.of(new BlockPos(6,201,5),new BlockPos(7,201,5),
-                                new BlockPos(6,200,5),new BlockPos(6,201,4),new BlockPos(7,201,10),new BlockPos(7,201,12))) {
+                                new BlockPos(6,200,5),new BlockPos(6,201,4),new BlockPos(6,199,3),new BlockPos(6,199,5),new BlockPos(7,201,10),new BlockPos(7,201,12))) {
                             if (!level.hasChunkAt(pos)) continue;
                             var state = level.getBlockState(pos);
                             facts.add(pos.getX()+","+pos.getY()+","+pos.getZ(), JSON.toJsonTree(Map.of(
