@@ -249,7 +249,12 @@ def changed_legacy(h, admitted, installed):
     current = installed_copy(h, admitted, "legacy", installed, {BREAD:variant})
     require(current["grids"][0]["count"] == 2, "Unchanged recipe")
     h.actions_active = False
-    h.console(["op PlayerB", "tp PlayerB 15.5 201 5.5 180 0", "setblock 10 201 7 minecraft:crafting_table",
+    # The lesson left A's gate open. An idle villager can approach Baker
+    # and trigger vanilla food sharing between the last frame and shutdown.
+    # Restore that villager's original pen before enrolling Baker.
+    h.console(["setblock 2 201 4 minecraft:oak_fence_gate[facing=south,open=false]",
+               f"tp {h.entities[A]} 2.5 201 2.5",
+               "op PlayerB", "tp PlayerB 15.5 201 5.5 180 0", "setblock 10 201 7 minecraft:crafting_table",
                "fill 4 200 6 8 200 12 minecraft:farmland[moisture=7]"] +
               [f"setblock {x} 201 {z} minecraft:wheat[age=7]" for x in range(4,9) for z in range(6,13)
                if [x,201,z] not in (SOURCE, TRAIN_SOURCE, SECOND)])
