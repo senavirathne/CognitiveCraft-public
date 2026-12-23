@@ -26,6 +26,20 @@ public final class TravelLimitGameTests {
     @GameTest(maxTicks=120, padding=8)
     public void lastCrossingMayNeedTheRemainderOfTheSameStride(GameTestHelper h) { route(h, 4, true, .35); }
 
+    @GameTest(maxTicks=120, padding=8)
+    public void lastCrossingCannotCoastAcrossTheOtherAxis(GameTestHelper h) { diagonal(h, 1); }
+
+    @GameTest(maxTicks=120, padding=8)
+    public void secondCrossingStillUsesItsOwnAllowance(GameTestHelper h) { diagonal(h, 2); }
+
+    // A diagonal route can enter successive cells on different ticks. The save
+    // outlasts both crossings, so navigation has to brake without a poll.
+    private static void diagonal(GameTestHelper h, int allowance) {
+        for (int x=0; x<8; x++) for (int z=0; z<8; z++) h.setBlock(x,0,z,Blocks.STONE);
+        h.setBlock(6,1,6,Blocks.CHEST);
+        walk(h, allowance, false, new BlockPos(1,1,1), new BlockPos(6,1,6), .50, .72);
+    }
+
     private static void route(GameTestHelper h, int allowance, boolean pollOnEntry) {
         route(h,allowance,pollOnEntry,.5);
     }
@@ -39,11 +53,18 @@ public final class TravelLimitGameTests {
             }
         }
         h.setBlock(7,1,3,Blocks.CHEST);
-        var chest=h.absolutePos(new BlockPos(7,1,3));
-        var start=h.absolutePos(new BlockPos(1,1,3));
+        walk(h, allowance, pollOnEntry, new BlockPos(1,1,3), new BlockPos(7,1,3), offset, .5);
+    }
+
+    private static void walk(GameTestHelper h, int allowance, boolean pollOnEntry, BlockPos origin,
+                             BlockPos destination, double offsetX, double offsetZ) {
+        var chest=h.absolutePos(destination);
+        var start=h.absolutePos(origin);
+        boolean diagonal=start.getZ()!=chest.getZ();
         BootstrapGameTests.forceFixtureChunks(h,start);
-        var v=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,1,1,3);
-        v.setPos(start.getX()+offset,start.getY(),start.getZ()+.5);
+        var v=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,origin.getX(),origin.getY(),origin.getZ());
+        v.setPos(start.getX()+offsetX,start.getY(),start.getZ()+offsetZ);
+        if (diagonal) v.setYRot(-90);
         v.setNoAi(false);
         var dimension=h.getLevel().dimension().identifier().toString();
         var actor=new ActorRef(UUID.randomUUID(),v.getUUID(),dimension);
@@ -67,7 +88,8 @@ public final class TravelLimitGameTests {
         h.onEachTick(new Runnable() {
             private ActionHandle move;
             private long issued;
-            private int lastX=start.getX(), crossed;
+            private BlockPos previous=start;
+            private int crossed;
             @Override public void run() {
                 if (move==null) {
                     if (!v.onGround()) return;
@@ -79,12 +101,20 @@ public final class TravelLimitGameTests {
                     h.assertTrue(!first.terminal() && !v.getNavigation().isDone(),"missing live route "+first.reason());
                     return;
                 }
-                int x=v.blockPosition().getX();
-                crossed+=Math.abs(x-lastX);
-                lastX=x;
+                var cell=v.blockPosition();
+                int dx=Math.abs(cell.getX()-previous.getX()), dz=Math.abs(cell.getZ()-previous.getZ());
+                h.assertTrue(cell.getY()==start.getY() && dx+dz<=1 && (diagonal || dz==0), "unexpected step "+cell);
+                crossed+=dx+dz;
+                previous=cell;
+                var feet=v.position();
+                var motion=v.getDeltaMovement();
                 gateway.tick();
-                h.assertTrue(crossed<=allowance && v.blockPosition().getZ()==start.getZ(),
-                        "unfunded crossing "+crossed+" with allowance "+allowance);
+                h.assertTrue(feet.equals(v.position()) && motion.y==v.getDeltaMovement().y,"changed feet or gravity");
+                h.assertTrue(crossed<=allowance, "unfunded crossing "+crossed+" with allowance "+allowance);
+                if (diagonal && crossed==1 && dz==1) {
+                    h.assertTrue(motion.z>0 && motion.z==v.getDeltaMovement().z,"lost the paid stride");
+                    h.assertTrue(v.getNavigation().isDone()==(allowance==1),"wrong braking event");
+                }
                 h.assertTrue(budget.remaining(TRAVEL_BLOCKS)==allowance-crossed,
                         "native travel and charge differ at tick "+(h.getTick()-issued));
                 if (!pollOnEntry && h.getTick()-issued<35) return;
