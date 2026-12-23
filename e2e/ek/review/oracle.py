@@ -111,26 +111,35 @@ def native_chunk(file, x, z):
     return result
 
 
-def saved_slots(world):
-    region = world / "dimensions/minecraft/overworld/region/r.0.0.mca"
-    chunk = native_chunk(region, 0, 0)
-    need((chunk["xPos"], chunk["zPos"]) == (0, 0), "displaced native chest chunk")
+def saved_slots(world, sites):
+    """Read every chunk containing a measured chest exactly once, including empty destinations."""
+    sites = set(sites)
+    chunks = set()
+    for site in sites:
+        x, _, z = map(int, site.split(","))
+        chunks.add((x//16, z//16))
     boxes = {}
-    for box in chunk["block_entities"]:
-        if box["id"] != "minecraft:chest":
-            continue
-        k = key([box[c] for c in "xyz"])
-        need(k not in boxes and "LootTable" not in box, "unexpected native chest")
-        boxes[k] = []
-        for item in box.get("Items", []):
-            need(not item.get("components"), "saved stack has unexpected components")
-            boxes[k].append({"slot": item["Slot"], "item": item["id"],
-                             "count": item.get("count", 1), "patch": "{}"})
+    folder = world / "dimensions/minecraft/overworld/region"
+    for x, z in sorted(chunks):
+        chunk = native_chunk(folder / f"r.{x//32}.{z//32}.mca", x, z)
+        need((chunk["xPos"], chunk["zPos"]) == (x, z), "displaced native chest chunk")
+        for box in chunk["block_entities"]:
+            if box["id"] != "minecraft:chest":
+                continue
+            need((box["x"]//16, box["z"]//16) == (x, z), "misplaced native chest")
+            k = key([box[c] for c in "xyz"])
+            need(k not in boxes and "LootTable" not in box, "unexpected native chest")
+            boxes[k] = []
+            for item in box.get("Items", []):
+                need(not item.get("components"), "saved stack has unexpected components")
+                boxes[k].append({"slot": item["Slot"], "item": item["id"],
+                                 "count": item.get("count", 1), "patch": "{}"})
+    need(sites <= boxes.keys(), "stopped world stock disagreement: missing chest")
     return boxes
 
 
 def saved(world, expected, people):
-    boxes = saved_slots(world)
+    boxes = saved_slots(world, expected)
     need(all(boxes[k] == slots for k, slots in expected.items()), "stopped world stock disagreement")
     located = {}
     folder = world / "dimensions/minecraft/overworld/entities"

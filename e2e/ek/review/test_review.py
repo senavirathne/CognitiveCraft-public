@@ -117,6 +117,32 @@ class Native(unittest.TestCase):
         self.people = {"players": {o.A: "p", o.B: "q"}, "entities": {o.A: "x", o.B: "y"}}
         self.stores = [[10, 3, -8], [11, 3, -8], [12, 3, -8]]
 
+    def test_saved_chests_across_chunk_and_region_boundaries(self):
+        expected = {"15,201,0": [], "16,201,0": o.stack(o.LOG, 1), "19,201,0": [], "-1,201,512": []}
+        def region(file, x, z):
+            self.assertEqual(file.name, f"r.{x//32}.{z//32}.mca")
+            boxes = [{"id": "minecraft:chest", "x": a, "y": 201, "z": b}
+                     for a,b in ((15,0), (16,0), (19,0), (-1,512)) if (a//16,b//16) == (x,z)]
+            if x == 1:
+                boxes[0]["Items"] = [{"id": o.LOG, "Slot": 0, "count": 1}]
+            return {"xPos": x, "zPos": z, "block_entities": boxes}
+
+        with tempfile.TemporaryDirectory() as name, patch.object(o, "native_chunk", side_effect=region) as chunks:
+            result = o.saved(Path(name), expected, {})
+            self.assertEqual(result["chests"], o.sha(o.canonical(expected)))
+            self.assertEqual(chunks.call_count, 3)
+            with self.assertRaisesRegex(o.Violation, "stock disagreement"):
+                o.saved(Path(name), {**expected, "16,201,0": []}, {})
+            with self.assertRaisesRegex(o.Violation, "stock disagreement"):
+                o.saved(Path(name), {**expected, "17,201,0": []}, {})
+
+    def test_misplaced_and_duplicate_saved_chests_are_rejected(self):
+        box = {"id": "minecraft:chest", "x": 16, "y": 201, "z": 0}
+        for boxes in ([dict(box, x=15), box], [box, box], [dict(box, LootTable="x")]):
+            chunk = {"xPos": 1, "zPos": 0, "block_entities": boxes}
+            with patch.object(o, "native_chunk", return_value=chunk), self.assertRaises(o.Violation):
+                o.saved(Path("."), {"16,201,0": []}, {})
+
     def samples(self, product):
         result = []
         for index, (boxes, actor) in enumerate(o.phases(self.stores, [o.BOARD, product], 1)):

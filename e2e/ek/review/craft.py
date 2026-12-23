@@ -198,7 +198,7 @@ def baseline(root):
              "baseline changed physical stock")
     clicks = [e["data"] for e in events(root,B) if action(e,"menu-click") and e["time"] < record["start"]]
     need(any(r["slot"] == 0 and r.get("quick") for r in clicks) and len(clicks) >= 5, "no player craft and stock")
-    boxes = saved_slots(root/"server/game/world")
+    boxes = saved_slots(root/"server/game/world", (FROM, TO))
     need(boxes[FROM] == stack("minecraft:iron_block",1) and not boxes[TO], "unexpected baseline saves")
     return dict(request=record, frames=len(frames), menus=menus(events(root,A),{TO:[]}))
 
@@ -369,8 +369,8 @@ def credit(root, world, ticket, identity, method, native):
 
 
 def saved_custody(world, frame, worker):
-    boxes = saved_slots(world)
     sites = (FIRST,LAST,FROM,TO,OTHER)
+    boxes = saved_slots(world, sites)
     need(all(boxes[k] == frame["containerSlots"][k] for k in sites), "stopped chest mismatch")
     live = one(a for a in frame["actors"] if a["uuid"] == worker)
     villagers = []
