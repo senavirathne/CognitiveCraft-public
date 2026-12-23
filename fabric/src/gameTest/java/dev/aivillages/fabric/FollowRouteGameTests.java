@@ -107,7 +107,8 @@ public final class FollowRouteGameTests {
             // A three-block approach projects into air at (3.46, 4.03).
             // Its footprint overlaps the neighbouring chest, unlike the native node center.
             player.setPos(origin.getX()+.50,origin.getY(),origin.getZ()+4.49);
-            carrier.setPos(origin.getX()+9.48,origin.getY(),origin.getZ()+3.10);
+            // Keep both actors inside the eight-cell template, on the same approach line.
+            carrier.setPos(origin.getX()+6.88,origin.getY(),origin.getZ()+3.50);
         } else {
             player.setPos(origin.getX()+2.5,origin.getY(),origin.getZ()+4.34);
             carrier.setPos(origin.getX()+6.87,origin.getY(),origin.getZ()+3.22);
