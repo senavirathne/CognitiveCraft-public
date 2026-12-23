@@ -12,6 +12,43 @@ import net.minecraft.world.level.block.Blocks;
 
 /** Native follow sessions over a real villager and its own navigation. */
 public final class FollowRouteGameTests {
+    @GameTest(maxTicks=40, padding=8)
+    public void firstOccupiedTickRetiresOnlyTheIdleMovementCommand(GameTestHelper h) {
+        for (int x=0; x<8; x++) for (int z=0; z<8; z++) h.setBlock(x,0,z,Blocks.DIRT_PATH);
+        var citizen = h.spawnWithNoFreeWill(EntityTypes.VILLAGER,2,1,3);
+        var goal = h.absolutePos(new net.minecraft.core.BlockPos(6,1,3));
+        h.runAfterDelay(5, () -> {
+            var navigation = citizen.getNavigation();
+            var movement = citizen.getMoveControl();
+            // Native navigation ticks before the brain hook. The move control consumes
+            // this request later in the same tick, even after navigation.stop().
+            h.assertTrue(navigation.moveTo(goal.getX()+.5,goal.getY(),goal.getZ()+.5, .5), "idle path");
+            navigation.tick();
+            h.assertTrue(movement.hasWanted() && movement.getSpeedModifier()>0, "pending vanilla steering");
+            var pending = (dev.aivillages.fabric.mixin.PathNavigationAccessor)navigation;
+            pending.cognitivecraft$setHasDelayedRecomputation(true);
+            var feet = citizen.position();
+            citizen.setDeltaMovement(.06, -.08, .01);
+            var inertia = citizen.getDeltaMovement();
+            GatewayControl.stopIdlePath(citizen);
+            movement.tick();
+            h.assertTrue(navigation.isDone() && citizen.getSpeed()==0 && citizen.zza==0,
+                    "the old walk still accelerates the occupied citizen");
+            h.assertFalse(pending.cognitivecraft$getHasDelayedRecomputation(), "old path can resume");
+            h.assertTrue(feet.equals(citizen.position()) && inertia.equals(citizen.getDeltaMovement()),
+                    "handoff must preserve physical motion");
+            var run = UUID.randomUUID();
+            h.assertTrue(GatewayControl.acquire(citizen,run), "new controller");
+            try {
+                h.assertTrue(navigation.moveTo(goal.getX()+.5,goal.getY(),goal.getZ()+.5, .5), "successor path");
+                h.assertTrue(AiVillages.holdBrain(citizen,false) && !navigation.isDone(), "successor path cancelled");
+            } finally {
+                GatewayControl.releaseByEntity(citizen.getUUID(),run);
+            }
+            h.succeed();
+        });
+    }
+
     @GameTest(maxTicks=40,padding=8)
     public void aFollowStartsFromAPartialFloorTowardAFullBlockFloor(GameTestHelper h) {
         // J06 J05-ADV-15: a carrier standing on a 15/16 block (feet y+0.9375) proposed a step
