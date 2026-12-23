@@ -1,6 +1,8 @@
 package dev.aivillages.fabric;
 
 import java.util.*;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import dev.aivillages.core.kernel.*;
 import static dev.aivillages.core.kernel.Contracts.*;
 import static dev.aivillages.core.kernel.Outcomes.Reason;
@@ -30,14 +32,16 @@ final class FabricTablePlacement {
         return new FabricHostObservations(level,world).call(actor,captured.source(),null,captured.target(),"PLACE",captured.siteFingerprint(),observer,
                 ()->place(actor,captured,custody,sourceFingerprint),FabricHostObservations::placement);
     }
-    private record Site(String fingerprint,Reason reason,String guard,boolean pending) { }
-    private Site blockedSite(String guard,Reason reason){return new Site("",reason,guard,false);}
-    private record Guard(Reason reason,boolean pending) { }
-    private Guard blocked(ActorRef actor,PlacementTransaction.Preflight captured,String stage,String guard,Reason reason){
-        return new Guard(denied(actor,captured,stage,guard,reason),false);
+    private record Site(String fingerprint,Reason reason,String guard,UUID collider) {
+        boolean pending(){return collider!=null;}
     }
-    private Guard waiting(ActorRef actor,PlacementTransaction.Preflight captured,String stage,String guard){
-        denied(actor,captured,stage,guard,Reason.TARGET_UNAVAILABLE);return new Guard(null,true);
+    private Site blockedSite(String guard,Reason reason){return new Site("",reason,guard,null);}
+    private record Guard(Reason reason,boolean pending,UUID collider) { }
+    private Guard blocked(ActorRef actor,PlacementTransaction.Preflight captured,String stage,String guard,Reason reason){
+        return new Guard(denied(actor,captured,stage,guard,reason),false,null);
+    }
+    private Guard waiting(ActorRef actor,PlacementTransaction.Preflight captured,String stage,String guard,UUID collider){
+        denied(actor,captured,stage,guard,Reason.TARGET_UNAVAILABLE);return new Guard(null,true,collider);
     }
     private Reason denied(ActorRef actor,PlacementTransaction.Preflight captured,String stage,String guard,Reason reason){
         if(Boolean.getBoolean("cognitivecraft.gametest.trace")){
@@ -88,8 +92,8 @@ final class FabricTablePlacement {
         if(!working)return blockedSite("site-standing-space",Reason.TARGET_UNAVAILABLE);
         var fingerprint=RecipeTransaction.fingerprint(tokens.toString());
         var collisions=level.getEntities((Entity)null,new AABB(p),e->e.isAlive() && !e.isSpectator() && (actorObstructs || e!=v));
-        if(!collisions.isEmpty())return new Site(fingerprint,Reason.TARGET_UNAVAILABLE,"site-collision:"+collisions.stream().limit(8).map(e->e.getUUID()+"@"+e.position()).toList(),true);
-        return new Site(fingerprint,null,"ready",false);
+        if(!collisions.isEmpty())return new Site(fingerprint,Reason.TARGET_UNAVAILABLE,"site-collision:"+collisions.stream().limit(8).map(e->e.getUUID()+"@"+e.position()).toList(),collisions.getFirst().getUUID());
+        return new Site(fingerprint,null,"ready",null);
     }
     dev.aivillages.core.kernel.WorldReferenceDiscovery.ProvisioningSiteSample observeSite(ActorRef actor,FacilityRef target) {
         var checked=site(actor,target);
@@ -158,11 +162,11 @@ final class FabricTablePlacement {
         if(checked.reason()!=null && !checked.pending())return blocked(actor,captured,stage,checked.guard(),checked.reason());
         if(!checked.fingerprint().equals(captured.siteFingerprint()))return blocked(actor,captured,stage,"site-identity",Reason.STALE_OBSERVATION);
         // Physics and another live entity may change between MOVE and this call.
-        // Wait without movement, mutation or a new witness; every poll rechecks all fences.
-        if(!v.onGround())return waiting(actor,captured,stage,"actor-not-standing");
+        // Wait without movement, mutation or a new witness; every physical attempt rechecks all fences.
+        if(!v.onGround())return waiting(actor,captured,stage,"actor-not-standing",null);
         if(sourceReach && !world.recipeReach(v,p))return blocked(actor,captured,stage,"source-reach",Reason.TARGET_UNAVAILABLE);
-        if(checked.pending())return waiting(actor,captured,stage,checked.guard());
-        return new Guard(null,false);
+        if(checked.pending())return waiting(actor,captured,stage,checked.guard(),checked.collider());
+        return new Guard(null,false,null);
     }
     PlacementTransaction.Mutation withdraw(ActorRef actor,PlacementTransaction.Preflight captured,String custody,String sourceFingerprint){
         var checked=guard(actor,captured,custody,sourceFingerprint,true,"withdraw");
@@ -190,8 +194,25 @@ final class FabricTablePlacement {
         return new PlacementTransaction.Mutation(1,0,false,custody,FabricRecipeTransactions.fingerprint(v.getInventory()),FabricRecipeTransactions.fingerprint(from),"",null);
     }
     PlacementTransaction.Mutation place(ActorRef actor,PlacementTransaction.Preflight captured,String custody,String sourceFingerprint){
+        return tryPlace(actor,captured,custody,sourceFingerprint,null);
+    }
+    PlacementTransaction.Mutation tryPlace(ActorRef actor,PlacementTransaction.Preflight captured,String custody,
+            String sourceFingerprint,Consumer<BooleanSupplier> waitWhile){
         var checked=guard(actor,captured,custody,sourceFingerprint,false,"place");
-        if(checked.pending())return PlacementTransaction.Mutation.waiting();
+        if(checked.pending()){
+            UUID blocker=checked.collider();
+            if(blocker!=null && waitWhile!=null){
+                var target=captured.target();
+                var box=new AABB(new BlockPos(target.x(),target.y(),target.z()));
+                // Keep only identity and geometry. Departure, unloading or replacement all
+                // return to the full site, custody, source and reach checks before use.
+                waitWhile.accept(()->{
+                    var entity=level.getEntity(blocker);
+                    return entity!=null && entity.isAlive() && !entity.isSpectator() && entity.getBoundingBox().intersects(box);
+                });
+            }
+            return PlacementTransaction.Mutation.waiting();
+        }
         if(checked.reason()!=null)return PlacementTransaction.Mutation.blocked(checked.reason());
         var v=world.recipeActor(actor);var target=captured.target();var p=new BlockPos(target.x(),target.y(),target.z());
         if(!world.recipeReach(v,p))return PlacementTransaction.Mutation.blocked(denied(actor,captured,"place","target-reach",Reason.TARGET_UNAVAILABLE));

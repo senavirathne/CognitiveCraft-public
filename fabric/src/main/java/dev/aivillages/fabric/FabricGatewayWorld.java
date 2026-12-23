@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import dev.aivillages.core.kernel.PlacementTransaction;
 import dev.aivillages.fabric.mixin.PathNavigationAccessor;
 import dev.aivillages.core.kernel.Contracts.*;
 import dev.aivillages.core.kernel.Outcomes.Reason;
@@ -116,6 +119,10 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
     }
     @Override public dev.aivillages.core.kernel.PlacementTransaction.Preflight placementPreflight(ValidatedRequest request){return tablePlacement.preflight(request);}
     @Override public dev.aivillages.core.kernel.PlacementTransaction.Mutation withdrawTableItem(ActorRef actor,dev.aivillages.core.kernel.PlacementTransaction.Preflight captured,String custody,String source){return tablePlacement.withdraw(actor,captured,custody,source);}
+    @Override public PlacementTransaction.Mutation placeTable(ActorRef actor,PlacementTransaction.Preflight captured,
+            String custody,String source,Consumer<BooleanSupplier> waitWhile) {
+        return tablePlacement.tryPlace(actor,captured,custody,source,waitWhile);
+    }
     @Override public dev.aivillages.core.kernel.PlacementTransaction.Mutation placeTable(ActorRef actor,dev.aivillages.core.kernel.PlacementTransaction.Preflight captured,String custody,String source){return tablePlacement.place(actor,captured,custody,source);}
     boolean installedRecipe(String key) { return recipeTransactions.installed(key); }
 

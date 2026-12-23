@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static dev.aivillages.core.kernel.Budgets.Kind;
 import static dev.aivillages.core.kernel.Contracts.*;
@@ -186,6 +187,11 @@ public final class SurvivalGateway implements GatewayPort {
         default PlacementTransaction.Preflight placementPreflight(ValidatedRequest request) {return PlacementTransaction.Preflight.blocked(Reason.UNSUPPORTED_PRIMITIVE);}
         default PlacementTransaction.Mutation withdrawTableItem(ActorRef actor,PlacementTransaction.Preflight captured,String custody,String source) {return PlacementTransaction.Mutation.blocked(Reason.UNSUPPORTED_PRIMITIVE);}
         default PlacementTransaction.Mutation placeTable(ActorRef actor,PlacementTransaction.Preflight captured,String custody,String source) {return PlacementTransaction.Mutation.blocked(Reason.UNSUPPORTED_PRIMITIVE);}
+        /** Only a known physical blocker may defer another attempt. Clearance is never authorization. */
+        default PlacementTransaction.Mutation placeTable(ActorRef actor,PlacementTransaction.Preflight captured,String custody,
+                String source,Consumer<BooleanSupplier> waitWhile) {
+            return placeTable(actor,captured,custody,source);
+        }
         default Movement moveRecipe(ActorRef actor,Cell target,int maximum) {return move(actor,target,maximum);}
         default Movement moveRecipeInputs(ActorRef actor,Cell target,Cell additional,int maximum) {return new Movement(false,true,0,0);}
         /** Explicit placement MOVE keeps the approved block out of the worker's standing footprint. */
@@ -345,6 +351,7 @@ public final class SurvivalGateway implements GatewayPort {
         final long deadlineMillis;
         final List<CropDelivery.CropReceipt> receipts = new ArrayList<>();
         final List<ResourceDelivery.Receipt> resourceReceipts = new ArrayList<>();
+        BooleanSupplier placementBlocked;
         long breakStarted = -1;
         long breakObstructed = -1;
         String breakIdentity;
@@ -759,6 +766,13 @@ public final class SurvivalGateway implements GatewayPort {
             return;
         }
         if(!effectAllowance(action))return;
+        if(action.placementBlocked!=null){
+            // One server-thread entity observation. Time, authority and instruction charges
+            // still belong to this handle. A change must pass the full native transaction.
+            action.usage.debit(Kind.OBSERVATIONS,1);
+            if(action.placementBlocked.getAsBoolean())return;
+            action.placementBlocked=null;
+        }
         action.usage.debit(Kind.OBSERVATIONS,2*run.placement.sourceSlots()+30);
         PlacementTransaction.Mutation result;ResourceDelivery.Stage stage;
         if(op==Operation.WITHDRAW_TABLE_ITEM){
@@ -768,7 +782,9 @@ public final class SurvivalGateway implements GatewayPort {
         }else if(op==Operation.PLACE_CRAFTING_TABLE){
             if(!run.tableWithdrawn || run.tablePlaced){finish(action,Reason.RESOURCE_MISSING,null,null);return;}
             action.usage.debit(Kind.ATTEMPTED_EFFECTS,1);
-            result=world.placeTable(run.actor,run.placement,run.placementCustody,run.placementSource);stage=ResourceDelivery.Stage.PLACE;
+            result=world.placeTable(run.actor,run.placement,run.placementCustody,run.placementSource,
+                    blocked->action.placementBlocked=blocked);
+            stage=ResourceDelivery.Stage.PLACE;
         }else{finish(action,Reason.UNSUPPORTED_PRIMITIVE,null,null);return;}
         if(result.pending())return;
         if(!result.committed()){finish(action,result.reason()==null?Reason.ACTION_FAILED:result.reason(),null,null);return;}
@@ -1572,6 +1588,7 @@ public final class SurvivalGateway implements GatewayPort {
     }
     private void finish(Active action, Reason reason, Value result, ObservationSnapshot snapshot) {
         if (action.current.terminal()) return;
+        action.placementBlocked=null;
         if(exactRecipes!=null)action.effects=Math.max(action.effects,exactRecipes.possibleEffects(action.handle));
         if(nativeResultPending(action))reason=Reason.INTERRUPTED;
         if(action.pickupTicket!=null && pickupProtocol!=null){pickupProtocol.forget(action.pickupTicket);action.pickupTicket=null;}
