@@ -1,11 +1,12 @@
 """W05. Ordinary players register two stores, request existing stock and challenge attribution."""
+import math
 import re
 import shutil
 import time
 import uuid
 
 from ek00 import A, B, check_identity, key, ordinary, select
-from suite import DENIED_PATTERN, UUID_PATTERN, atomic, player_inventory, require
+from suite import DENIED_PATTERN, UUID_PATTERN, atomic, require
 
 SOURCE, DEST = [2, 201, 8], [15, 201, 8]
 PUBLIC = "minecraft:clay_ball"
@@ -166,6 +167,27 @@ def move_stack(h, item, count, into):
     h.action(B, "close-menu")
 
 
+def collect_barrel(h):
+    # The block can land outside pickup range of its former cell. Each observation
+    # may steer one short walk. Only the player's inventory confirms pickup.
+    state = h.client_snapshot(B)
+    carried = sum(s["count"] for s in state["slots"] if s["playerInventory"] and s["item"] == "minecraft:barrel")
+    if carried:
+        return carried == 1
+    loose = [d for d in h.snapshot()["drops"] if d["item"] == "minecraft:barrel" and d["count"] == 1]
+    if len(loose) == 1:
+        drop = loose[0]
+        visible = next((e for e in state["entities"] if e["type"] == "minecraft:item"
+                        and e["uuid"] == drop["uuid"] and e["networkId"] == drop["networkId"]), None)
+        if visible:
+            x, _, z = visible["pos"]
+            dx, dz = x - state["pos"][0], z - state["pos"][2]
+            distance = math.hypot(dx, dz)
+            if distance > .6:
+                h.action(B, "move", yaw=math.degrees(math.atan2(-dx, dz)), ticks=min(4, int(distance / .22)))
+    return False
+
+
 def obstruct(h, name, item):
     move_stack(h, item, 2, False)
     if name == "full":
@@ -184,7 +206,8 @@ def obstruct(h, name, item):
     h.action(B, "break", pos=DEST)
     h.wait(lambda: "minecraft:air" in h.snapshot()["blocks"][key(DEST)], "Removed original barrel")
     h.walk(B, DEST, reach=.6)
-    h.wait(lambda: player_inventory(h, B, "minecraft:barrel") == 1, "Player collected the barrel")
+    h.wait(lambda: collect_barrel(h), "Player collected the barrel")
+    h.action(B, "stop-move")
     h.walk(B, [15,201,11], reach=.8)
     select(h, B, "minecraft:barrel")
     h.action(B, "look", pos=[15,200,8])
