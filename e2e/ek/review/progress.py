@@ -350,6 +350,22 @@ def inventories(root, actor, case, start, end):
         yield row, worker
 
 
+def axe_companion(frames, subjects):
+    # The same unassigned villager stays in the existing north aisle. A
+    # physical push must never be mistaken for a gateway path or arrival.
+    (_, actor), (_, companion) = subjects
+    need(actor != companion and frames, "missing axe participants")
+    for row, worker in frames:
+        others = [a for a in row["actors"] if a["uuid"] == companion]
+        need(worker["uuid"] == actor and len(others) == 1, "changed axe participants")
+        other = others[0]
+        x, y, z = other["pos"]
+        need(75 <= x < 85 and 208 <= y < 210 and 63 <= z < 65 and other["alive"]
+             and not other["noAI"] and not other["controlled"] and not other["slots"],
+             "axe companion outside its aisle or unavailable")
+    return companion
+
+
 def axe_stock(phase):
     source = (stack(PLANKS, 3) + stack(STICK, 2, 1) if phase == 0 else []) + stack(TABLE, 1, 2)
     held = ({}, {PLANKS:3, STICK:2}, {AXE:1}, {})[phase]
@@ -497,6 +513,7 @@ def case_proof(root, name, world, predecessor, choice):
     frames = list(inventories(root, worker, case, sent, case["stopped" if name == "blocked" else "end"]))
     evidence = journey(root, job, attempt, axe, predecessor, frames)
     if axe:
+        evidence["companion"] = axe_companion(frames, read(root/"seed.json")["subjects"])
         if name == "blocked":
             evidence["restart"] = check_restart(root, case, job, before)
     else:

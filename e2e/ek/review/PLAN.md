@@ -180,6 +180,13 @@ falls and landed rises, with at most one block per transition. A jump above
 the last ground level adds no vertical travel until landing. Only the
 predecessor at exhaustion may show one extra uncharged crossing.
 
+In run 51378857503 a second villager made contact with the assigned villager
+on the sealed side. Before saving the paired world, put only the idle second
+villager in the existing aisle behind the north glass divider. Verify both
+original identities, the companion's position, inventory and active AI throughout
+each attempt. Leave the assigned villager free to wander. Preserve both wall
+layouts, path acceptance, the zero-travel refusal and all crossing checks.
+
 After the predecessor, W00–W03 and both fixed candidate comparisons, draw
 one crop and aisle using the W01 entropy procedure. Keep a sealed distinct
 reserve and never replace a failed case. Vary the crop along the level
