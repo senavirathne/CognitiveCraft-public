@@ -198,6 +198,64 @@ def delivery(frames, people, worker, item, neighbor, lane):
                 frames=len(frames),destination=frames[-1]["containerSlots"][DEST])
 
 
+def journal(world, operation):
+    path=world/("data/cognitivecraft/"+operation+"-evidence/v1/state.jsonl")
+    header,_,body=path.read_bytes().partition(b"\n")
+    head=decode(header)
+    entries=[decode(line) for line in body.splitlines()]
+    need(head["schema"]==1 and head["sha256"]==sha(body) and body.endswith(b"\n")
+         and head["records"]==len(entries), "inconsistent native journal")
+    return entries
+
+
+def native_prefix(world, job, lane, stages):
+    """Compare the saved native events to an independently observed physical prefix."""
+    run=job["submission"]
+    expected=one(job["attempts"])["resourceReceipts"] if stages else []
+    execution=catalog(world)[FAMILY][0]["evidence"]["id"] if lane=="lesson" else run
+    events,ids=[],[]
+    for index,op in enumerate(("harvest","pickup","deposit")):
+        entries=journal(world,op)
+        active=[e for e in entries if e["intent"]["key"]["attempt"]==run]
+        need(len(active)==int(index<stages) and len(entries)==len(active)+int(lane!="lesson"),
+             "extra native action or lost prefix")
+        if not active:
+            continue
+        entry=one(active)
+        intent,result=entry["intent"],entry["result"]
+        key=intent["key"]
+        receipt=result["receipt"]
+        r=expected[index]
+        need(key["root"]==key["step"]==job["id"] and key["ordinal"]==index+1
+             and key["generation"]==job["generation"] and key["world"]==receipt["world"]
+             and result["intent"]==sha(canonical(intent)) and result["live"]=="COMPLETE"
+             and not result["failure"] and receipt["operation"]==intent["operation"]
+             and receipt["drops"]==r["dropIds"] and receipt["entity"]==r["actor"]["entity"]
+             and receipt["run"]==r["run"]==execution and receipt["sourceBlock"]==[6,201,5] and receipt["destination"]==[9,201,7]
+             and all(receipt[k]==r[k] for k in ("principal","domain","id","batch","operation","item","quantity")),
+             "saved operation detached from job or native item")
+        events.append(entry)
+        ids.append(receipt["id"])
+    need(len(ids)==len(set(ids))==len(expected)==stages, "lost or repeated native receipt")
+    if stages==3:
+        cut,take,give=events
+        need(take["intent"]["harvest"]==cut and give["intent"]["pickupPrefix"]["pickup"]==take
+             and give["intent"]["receiptPrefix"]==[cut["result"]["receipt"],take["result"]["receipt"]],
+             "events do not extend the original harvest")
+        if lane=="restored":
+            proof=give["verification"]
+            need(proof["outcome"]=="SAVED_COMPLETE" and all(
+                 proof[p]==give["result"][p] for p in ("chest","actor")), "unsettled saved participants")
+    if stages and lane!="lesson":
+        previous=one(e for e in entries if e["intent"]["key"]["attempt"]!=run)
+        need(previous["intent"]["key"]["root"]!=job["id"] and previous["verification"]["outcome"]=="SAVED_COMPLETE"
+             and previous["result"]["actor"]==events[0]["intent"]["actorBefore"]
+             and previous["result"]["receipt"]["principal"]==job["request"]["principal"]
+             and previous["result"]["receipt"]["drops"]!=expected[0]["dropIds"],"unproved participant handoff")
+    return dict(receipts=ids,intents=[e["result"]["intent"] for e in events],
+                actorRevisions=[e["result"]["actor"]["revision"] for e in events])
+
+
 def order(root, ticket, identity, pin, lane, item, neighbor):
     from oracle import records
     worker=identity["entities"][A]
@@ -228,7 +286,7 @@ def order(root, ticket, identity, pin, lane, item, neighbor):
         and [r["sourceBlock"][k] for k in "xyz"]==[6,201,5] for r in receipts)
         and len({r["batch"] for r in receipts})==1 and len({r["operation"] for r in receipts})==3,
         "drop or delivery did not match original journal")
-    return dict(fact,job=job["id"],attempt=attempt["id"],pin=pin,packet=packet,
+    return dict(fact,job=job["id"],attempt=attempt["id"],pin=pin,packet=packet,native=native_prefix(world,job,lane,3),
                 saved=saved_custody(world,frames[-1],worker,(DEST,)))
 
 
@@ -400,6 +458,7 @@ def removed(root, lane, case, item, neighbor):
     job=one(j for j in records(world,"jobs") if j["submission"]==ticket["run"])
     check_blocked(lane,job,ticket,player,worker)
     return dict(job=job["id"],state=job["state"],attempts=len(job["attempts"]),usage=job["usage"],
+                native=native_prefix(world,job,lane,0),
                 reason=job["reason"],frames=len(frames),removed=frames[change]["gameTick"],
                 saved=saved_custody(world,frames[-1],worker,(DEST,)))
 
@@ -442,6 +501,7 @@ def disturbed(root, case, item, neighbor, pin):
          and receipt["actor"]["entity"]==who and receipt["principal"]==case["players"][A], "unfenced pickup")
     return dict(drop=d["uuid"],ticks=ticks,harvest=first["gameTick"],replacement=head["gameTick"],
                 job=job["id"],state=job["state"],credit=attempt["credited"],frames=len(frames),
+                native=native_prefix(world,job,"changed",1),
                 saved=saved_custody(world,frames[-1],who,(DEST,)))
 
 
@@ -476,7 +536,9 @@ def restored(root, mixed):
         need(not actor(f,t["worker"],mixed["players"])["inventory"] and not f["drops"]
              and counts(f["containerSlots"][DEST])=={PUBLIC:1,t["item"]:1}
              and f["nativeBlocks"][TARGET]["block"]=="minecraft:air","lost or duplicated harvest")
-    return dict(job=before["id"],saved=saved_custody(root/"stopped/restored",frames[-1],t["worker"],(DEST,)),
+    prefix=native_prefix(root/"stopped/restored",after,"restored",3)
+    need(prefix==native_prefix(root/"stopped/mixed",before,"mixed",3),"restart changed a native operation")
+    return dict(job=before["id"],native=prefix,saved=saved_custody(root/"stopped/restored",frames[-1],t["worker"],(DEST,)),
                 packet=menus([e for e in events(root,A) if info["start"]<=e["time"]<=info["end"]],
                              {DEST:frames[-1]["containerSlots"][DEST]}),frames=len(frames))
 

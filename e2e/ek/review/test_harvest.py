@@ -154,3 +154,41 @@ class ContestedOrders(unittest.TestCase):
         self.ticket["view"]["responsibility"]["state"]="FAILED"
         with self.assertRaises(Violation):
             self.verify("contest")
+
+
+class NativeEvidence(unittest.TestCase):
+    def test_replaced_or_repeated_event_is_not_a_saved_harvest(self):
+        from unittest.mock import patch
+        prior=dict(intent=dict(key=dict(attempt="lesson",root="prior")),
+                   result=dict(actor={"revision":5},receipt=dict(principal="a",drops=["old"])),
+                   verification=dict(outcome="SAVED_COMPLETE"))
+        intent=dict(key=dict(root="j",step="j",attempt="run",ordinal=1,generation=1,world="w"),
+                    operation="break",actorBefore={"revision":5})
+        receipt=dict(id="r",batch="b",operation="break",run="run",actor=dict(entity="worker"),
+                     principal="a",domain="a",item="test:log",quantity=1,dropIds=["new"])
+        observed=dict(receipt,drops=["new"],entity="worker",world="w",sourceBlock=[6,201,5],
+                      destination=[9,201,7])
+        cut=dict(intent=intent,result=dict(intent=h.sha(h.canonical(intent)),receipt=observed,
+                 live="COMPLETE",failure="",actor={"revision":5}))
+        job=dict(id="j",submission="run",generation=1,request=dict(principal="a"),
+                 attempts=[dict(resourceReceipts=[receipt])])
+        data={"harvest":[prior,cut],"pickup":[prior],"deposit":[prior]}
+        def verify():
+            with patch.object(h,"journal",lambda w,k:data[k]):
+                return h.native_prefix(None,job,"changed",1)
+        self.assertEqual(verify()["receipts"],["r"])
+        data["harvest"].append(cut)
+        with self.assertRaises(Violation):
+            verify()
+        data["harvest"].pop()
+        observed["drops"]=["old"]
+        with self.assertRaises(Violation):
+            verify()
+        observed["drops"]=["new"]
+        prior["result"]["actor"]["revision"]=6
+        with self.assertRaises(Violation):
+            verify()
+        prior["result"]["actor"]["revision"]=5
+        intent["actorBefore"]["incarnation"]="replaced"
+        with self.assertRaises(Violation):
+            verify()
