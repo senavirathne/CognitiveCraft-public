@@ -89,4 +89,43 @@ class LogFamilyTest {
         assertEquals(ResourceDelivery.sourceIdentity(q),ResourceDelivery.sourceIdentity(
                 assertInstanceOf(RequestCodec.Valid.class,RequestCodec.decodeStored(RequestCodec.encode(q))).request()));
     }
+
+    @Test void materialBindingSurvivesCompilationAndEachPhysicalStep() {
+        var compiler=new SkillCompiler(PlanningGoals.catalog(), GatewayPrimitives.instance(), ref->Optional.empty());
+        var ir=OakLogTestSupport.program().replace(OakLogDelivery.ID.name(), LOGS.name());
+        for(var op:LogAcquisition.operations(LOGS)) {
+            ir=ir.replace(op.shared().signature().id(),op.signature().id())
+                    .replace(op.shared().signature().fingerprint(),op.signature().fingerprint());
+        }
+        var compiled=assertInstanceOf(SkillCompiler.Success.class,compiler.compile(ir));
+        assertEquals(LOGS,compiled.skill().artifact().descriptor().ref().capability());
+        var original=OakLogTestSupport.bound(1);
+        var q=assertInstanceOf(RequestCodec.Valid.class,RequestCodec.decodeStored(stored(REQUESTED.id()))).request();
+        var bound=new ValidatedRequest(q,original.context(),original.observation());
+        var world=new OakLogTestSupport.World(1,5,9);
+        var clock=OakLogTestSupport.CLOCK;
+        var gateway=new SurvivalGateway(world,(a,e,c)->c.equals(bound.context()),
+                new SurvivalGateway.Limits(1,64,64,16,256,1,200,32),clock);
+        var budget=new Budgets.Ledger(OakLogDelivery.executionLimits(clock.millis()).total(),clock);
+        var run=new RunCorrelation(UUID.randomUUID(),compiled.skill().artifact().descriptor().ref(),null);
+        var receipts=new ArrayList<ResourceDelivery.Receipt>();
+        for(var op:LogAcquisition.operations(LOGS)) {
+            var args=new HashMap<String,Value>();
+            for(var p:op.signature().parameters()) args.put(p.name(),q.arguments().get(p.name()));
+            world.tick++;
+            var handle=gateway.start(bound,run,op.requirement(),args,budget);
+            var result=gateway.poll(handle);
+            for(int n=0;!result.terminal() && n<210;n++) {
+                world.tick++;
+                result=gateway.poll(handle);
+            }
+            assertTrue(result.terminal(),op.name());
+            assertNull(result.reason(),op.name());
+            receipts.addAll(result.resourceReceipts());
+        }
+        assertTrue(ResourceDelivery.completed(bound,run.runId(),List.of(),receipts));
+        assertTrue(receipts.stream().allMatch(r->r.item().equals(REQUESTED)));
+        assertEquals(5,world.actorLogs);
+        assertEquals(10,world.chestLogs);
+    }
 }
