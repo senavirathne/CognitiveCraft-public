@@ -59,6 +59,7 @@ public final class E2EObserver implements ModInitializer {
     // Opt-in lossless native samples for the EK runner. The ordinary dashboard
     // coalesces snapshots and can miss a one-tick change in carrier custody.
     private final boolean progress = Files.isRegularFile(root.resolve("ek-progress"));
+    private final boolean harvest = Files.isRegularFile(root.resolve("ek-harvest"));
     private final boolean custody = Files.isRegularFile(root.resolve("ek-custody"));
     private final Queue<String> samples = new ArrayBlockingQueue<>(128);
     private long ticks;
@@ -83,6 +84,23 @@ public final class E2EObserver implements ModInitializer {
                             entry.getValue().getAsString().contains("minecraft:wheat") || entry.getKey().startsWith("6,201,") || entry.getKey().startsWith("7,201,"))
                             crops.add(entry.getKey(), entry.getValue());
                     sample.add("crops", crops);
+                    if (harvest) {
+                        var level = server.overworld();
+                        var facts = new JsonObject();
+                        for (var pos : List.of(new BlockPos(6,201,5),new BlockPos(7,201,5),
+                                new BlockPos(6,200,5),new BlockPos(6,201,4),new BlockPos(7,201,10),new BlockPos(7,201,12))) {
+                            if (!level.hasChunkAt(pos)) continue;
+                            var state = level.getBlockState(pos);
+                            facts.add(pos.getX()+","+pos.getY()+","+pos.getZ(), JSON.toJsonTree(Map.of(
+                                    "block", BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                                    "state", state.toString(), "speed", state.getDestroySpeed(level,pos),
+                                    "requiresTool", state.requiresCorrectToolForDrops(), "blockEntity", state.hasBlockEntity(),
+                                    "natural", state.is(net.minecraft.tags.BlockTags.OVERWORLD_NATURAL_LOGS))));
+                        }
+                        sample.add("nativeBlocks",facts);
+                        sample.addProperty("mobGriefing",level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING));
+                        sample.addProperty("blockDrops",level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.BLOCK_DROPS));
+                    }
                     var players = new JsonObject();
                     for (var player : server.getPlayerList().getPlayers())
                         players.add(player.getUUID().toString(), JSON.toJsonTree(Map.of(
@@ -251,7 +269,12 @@ public final class E2EObserver implements ModInitializer {
             actor.addProperty("noAI", villager.isNoAi());
             actor.add("pos", JSON.toJsonTree(List.of(villager.getX(), villager.getY(), villager.getZ())));
             actor.add("inventory", inventory); actor.addProperty("controlled", AiVillages.gatewayControls(villager));
-            if (progress) actor.addProperty("grounded", villager.onGround());
+            if (progress || harvest) actor.addProperty("grounded", villager.onGround());
+            if (harvest) {
+                actor.addProperty("emptyHands", villager.getMainHandItem().isEmpty() && villager.getOffhandItem().isEmpty());
+                actor.addProperty("effects", villager.getActiveEffects().size());
+                actor.addProperty("wet", villager.isInWater() || villager.isInLava());
+            }
             if (custody) actor.add("slots", slots(villager.getInventory()));
             actors.add(actor);
         }
@@ -263,6 +286,7 @@ public final class E2EObserver implements ModInitializer {
                     "item", BuiltInRegistries.ITEM.getKey(item.getItem().getItem()).toString(),
                     "count", item.getItem().getCount(), "pos", List.of(item.getX(),item.getY(),item.getZ()))).getAsJsonObject();
             if (custody) {
+                if (harvest) drop.addProperty("delayed", item.hasPickUpDelay());
                 var owner = item.getOwner();
                 if (owner != null) drop.addProperty("owner", owner.getUUID().toString());
                 drop.addProperty("patch", item.getItem().getComponentsPatch().toString());

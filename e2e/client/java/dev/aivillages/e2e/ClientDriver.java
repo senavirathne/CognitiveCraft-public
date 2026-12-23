@@ -202,6 +202,13 @@ public final class ClientDriver implements ClientModInitializer {
                 reply(id, Map.of("breaking", breaking.toShortString()));
             }
             case "close-menu" -> { mc.player.closeContainer(); reply(id, Map.of("closed", true)); }
+            case "throw-stack" -> {
+                int slot = request.get("slot").getAsInt();
+                if (mc.player.containerMenu.containerId != 0 || slot < 36 || slot > 44)
+                    throw new IllegalArgumentException("Expected player's own hotbar");
+                mc.gameMode.handleContainerInput(0, slot, 1, ContainerInput.THROW, mc.player);
+                reply(id, Map.of("thrownSlot", slot));
+            }
             case "menu-click" -> {
                 int slot = request.get("slot").getAsInt();
                 if (slot < 0 || slot >= mc.player.containerMenu.slots.size()) throw new IllegalArgumentException("Slot");
