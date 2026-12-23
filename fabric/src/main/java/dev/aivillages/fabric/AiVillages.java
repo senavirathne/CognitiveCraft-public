@@ -39,7 +39,7 @@ public final class AiVillages implements ModInitializer {
     public static boolean holdBrain(Villager v, boolean alreadyHeld) {
         if (controls(v)) return true;
         if (!occupied(v)) return false;
-        if (!alreadyHeld) GatewayControl.stopIdlePath(v);
+        if (!alreadyHeld) GatewayControl.clearPathInputs(v);
         return true;
     }
     /** An enrolled citizen, whose movement must not change the world it works in. */

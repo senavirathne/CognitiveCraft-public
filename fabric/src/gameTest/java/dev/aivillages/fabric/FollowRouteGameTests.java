@@ -30,7 +30,7 @@ public final class FollowRouteGameTests {
             var feet = citizen.position();
             citizen.setDeltaMovement(.06, -.08, .01);
             var inertia = citizen.getDeltaMovement();
-            GatewayControl.stopIdlePath(citizen);
+            GatewayControl.clearPathInputs(citizen);
             movement.tick();
             h.assertTrue(navigation.isDone() && citizen.getSpeed()==0 && citizen.zza==0,
                     "the old walk still accelerates the occupied citizen");

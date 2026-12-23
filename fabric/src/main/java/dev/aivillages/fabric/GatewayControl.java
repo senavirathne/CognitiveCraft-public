@@ -51,11 +51,12 @@ final class GatewayControl {
     static UUID owner(Villager villager) {
         return RUNS.owner(villager.getUUID(), villager.getId());
     }
-    static void stopIdlePath(Villager v) {
-        v.getNavigation().stop();
-    }
     static void stopInputs(Villager v, UUID runId) {
-        if (!holds(v, runId)) return;
+        if (holds(v, runId)) clearPathInputs(v);
+    }
+
+    /** Retire steering on a custody transition. Do not alter position, gravity or momentum. */
+    static void clearPathInputs(Villager v) {
         v.getNavigation().stop();
         // Vanilla stop() alone leaves a queued recompute and the previous movement impulse.
         ((PathNavigationAccessor)v.getNavigation()).cognitivecraft$setHasDelayedRecomputation(false);
