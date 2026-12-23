@@ -25,6 +25,19 @@ def project(request, response, status):
     try:
         wire = json.loads(request, object_pairs_hook=unique)
         properties = wire["format"]["properties"]
+        if properties.get("capability", {}).get("enum") == ["cognitivecraft:deliver_logs"]:
+            shape = properties["body"]["properties"]["loop"]["properties"]["body"]["properties"]
+            choices = shape["prepare"]["items"]["enum"]
+            content = json.loads(response, object_pairs_hook=unique)["message"]["content"]
+            body = json.loads(content, object_pairs_hook=unique)["body"]
+            order = body["loop"]["body"]
+            before, wait, after = order["prepare"], order["wait"], order["finish"]
+            check(len(before)==2 and len(after)==4 and 20 <= wait["count"] <= 30
+                  and all(i in choices for i in before+[wait["primitive"]]+after)
+                  and body["loop"]["count"] == body["result"] == {"param":"amount"}, "Invalid collection proposal")
+            row.update(choices=choices, proposalSha256=sha(content.encode()), prepare=before,
+                       observe=wait["primitive"], repeats=wait["count"], finish=after)
+            return row
         if properties.get("capability", {}).get("enum") == ["cognitivecraft:craft_installed"]:
             shape = properties["body"]["properties"]
             options = shape["cycle"]["items"]["enum"]
