@@ -7,6 +7,20 @@ from oracle import Violation
 
 
 class Review(unittest.TestCase):
+    def test_legacy_neighbor_must_remain_in_the_lesson_pen(self):
+        other = dict(uuid="neighbor", pos=[2.5,201.,2.5], alive=True, baby=False, noAI=False,
+                     controlled=False, inventory={}, slots=[])
+        frame = dict(actors=[dict(uuid="baker"), other])
+        craft.legacy_neighbor(frame, "neighbor", "baker")
+        for change in (dict(pos=[7.,201.,9.]), dict(pos=[2.5,201.,4.5]), dict(alive=False),
+                       dict(uuid="replacement"), dict(controlled=True), dict(noAI=True),
+                       dict(inventory={"sample:grain":3}), dict(slots=[{}])):
+            with self.subTest(change=change), self.assertRaises(Violation):
+                craft.legacy_neighbor(dict(actors=[frame["actors"][0], {**other, **change}]),
+                                      "neighbor", "baker")
+        with self.assertRaises(Violation):
+            craft.legacy_neighbor(frame, "neighbor", "neighbor")
+
     def test_replay_and_reserve(self):
         pool = dict(table=[dict(output="sample:"+x) for x in "ab"],
                     inventory=[dict(output="sample:"+x,left="sample:p",right="sample:q",count=4) for x in "cd"])
