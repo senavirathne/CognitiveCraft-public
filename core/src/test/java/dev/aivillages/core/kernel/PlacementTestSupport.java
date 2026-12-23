@@ -63,16 +63,13 @@ final class PlacementTestSupport {
         int placementChecks,colliderChecks;
         public PlacementTransaction.Mutation placeTable(ActorRef a,PlacementTransaction.Preflight p,String custody,String stock,
                 java.util.function.Consumer<java.util.function.BooleanSupplier> waitWhile){
-            if(colliderPresent){
-                placementChecks++;
-                waitWhile.accept(()->{colliderChecks++;return colliderPresent;});
-                return PlacementTransaction.Mutation.waiting();
-            }
+            if(colliderPresent)waitWhile.accept(()->{colliderChecks++;return colliderPresent;});
             return placeTable(a,p,custody,stock);
         }
         public PlacementTransaction.Mutation placeTable(ActorRef a,PlacementTransaction.Preflight p,String custody,String stock){
             placementChecks++;
             if(changed || occupied || unsupported || !custody().equals(custody) || !stock().equals(stock))return PlacementTransaction.Mutation.blocked(Reason.STALE_OBSERVATION);
+            if(colliderPresent)return PlacementTransaction.Mutation.waiting();
             if(placementWaits>0){placementWaits--;return PlacementTransaction.Mutation.waiting();}
             var before=custody();held--;occupied=true;return new PlacementTransaction.Mutation(0,1,true,before,custody(),"","real-facility",inconsistent?Reason.ACTION_FAILED:null);
         }
