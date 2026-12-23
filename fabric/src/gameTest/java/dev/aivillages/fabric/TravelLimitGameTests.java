@@ -27,17 +27,23 @@ public final class TravelLimitGameTests {
     public void lastCrossingMayNeedTheRemainderOfTheSameStride(GameTestHelper h) { route(h, 4, true, .35); }
 
     @GameTest(maxTicks=120, padding=8)
-    public void lastCrossingCannotCoastAcrossTheOtherAxis(GameTestHelper h) { diagonal(h, 1); }
+    public void lastCrossingCannotCoastAcrossTheOtherAxis(GameTestHelper h) { diagonal(h, 1, false); }
 
     @GameTest(maxTicks=120, padding=8)
-    public void secondCrossingStillUsesItsOwnAllowance(GameTestHelper h) { diagonal(h, 2); }
+    public void secondCrossingStillUsesItsOwnAllowance(GameTestHelper h) { diagonal(h, 2, false); }
 
-    // A diagonal route can enter successive cells on different ticks. The save
-    // outlasts both crossings, so navigation has to brake without a poll.
-    private static void diagonal(GameTestHelper h, int allowance) {
+    @GameTest(maxTicks=120, padding=8)
+    public void finalPollBrakesBeforeReturningTheRefusal(GameTestHelper h) { diagonal(h, 1, true); }
+
+    // A diagonal route can enter successive cells on different ticks. Either a
+    // delayed save or a poll before the tick sweep can own the final debit.
+    private static void diagonal(GameTestHelper h, int allowance, boolean pollFirst) {
         for (int x=0; x<8; x++) for (int z=0; z<8; z++) h.setBlock(x,0,z,Blocks.STONE);
-        h.setBlock(6,1,6,Blocks.CHEST);
-        walk(h, allowance, false, new BlockPos(1,1,1), new BlockPos(6,1,6), .50, .72);
+        var near=new BlockPos(1,1,1);
+        var far=new BlockPos(6,1,6);
+        var destination=pollFirst ? near : far;
+        h.setBlock(destination,Blocks.CHEST);
+        walk(h, allowance, pollFirst, pollFirst ? far : near, destination, .5, pollFirst ? .28 : .72);
     }
 
     private static void route(GameTestHelper h, int allowance, boolean pollOnEntry) {
@@ -64,7 +70,7 @@ public final class TravelLimitGameTests {
         BootstrapGameTests.forceFixtureChunks(h,start);
         var v=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,origin.getX(),origin.getY(),origin.getZ());
         v.setPos(start.getX()+offsetX,start.getY(),start.getZ()+offsetZ);
-        if (diagonal) v.setYRot(-90);
+        if (diagonal) v.setYRot(pollOnEntry ? 90 : -90);
         v.setNoAi(false);
         var dimension=h.getLevel().dimension().identifier().toString();
         var actor=new ActorRef(UUID.randomUUID(),v.getUUID(),dimension);
@@ -90,7 +96,9 @@ public final class TravelLimitGameTests {
             private long issued;
             private BlockPos previous=start;
             private int crossed;
+            private boolean stopped;
             @Override public void run() {
+                if (stopped) return;
                 if (move==null) {
                     if (!v.onGround()) return;
                     h.assertTrue(v.blockPosition().equals(start),"unexpected initial position");
@@ -108,23 +116,35 @@ public final class TravelLimitGameTests {
                 previous=cell;
                 var feet=v.position();
                 var motion=v.getDeltaMovement();
+                boolean pollFirst=diagonal && pollOnEntry;
+                var early=pollFirst && crossed==allowance ? gateway.poll(move) : null;
                 gateway.tick();
                 h.assertTrue(feet.equals(v.position()) && motion.y==v.getDeltaMovement().y,"changed feet or gravity");
                 h.assertTrue(crossed<=allowance, "unfunded crossing "+crossed+" with allowance "+allowance);
                 if (diagonal && crossed==1 && dz==1) {
-                    h.assertTrue(motion.z>0 && motion.z==v.getDeltaMovement().z,"lost the paid stride");
+                    h.assertTrue((pollFirst ? motion.z<0 : motion.z>0) && motion.z==v.getDeltaMovement().z,"lost the paid stride");
                     h.assertTrue(v.getNavigation().isDone()==(allowance==1),"wrong braking event");
                 }
                 h.assertTrue(budget.remaining(TRAVEL_BLOCKS)==allowance-crossed,
                         "native travel and charge differ at tick "+(h.getTick()-issued));
-                if (!pollOnEntry && h.getTick()-issued<35) return;
-                var answer=gateway.poll(move);
+                if (pollFirst ? early==null : !pollOnEntry && h.getTick()-issued<35) return;
+                var answer=pollFirst ? early : gateway.poll(move);
                 if (!answer.terminal()) return;
                 h.assertTrue(crossed==allowance && v.getNavigation().isDone(),"wrong stop position");
                 h.assertTrue(answer.reason()==(allowance==4?null:Outcomes.Reason.BUDGET_EXHAUSTED),
                         "arrival or refusal disagrees with actual reach "+answer.reason()+" at "+v.position());
                 h.assertTrue(world.recipeReach(v,chest)==(allowance==4),"native reach disagrees");
                 h.assertTrue(budget.snapshot().get(ELAPSED_TICKS)==h.getTick()-issued,"lost elapsed time");
+                stopped=true;
+                if (pollFirst) {
+                    h.runAfterDelay(12,()->{
+                        h.assertTrue(v.blockPosition().equals(cell),"coasted out after terminal poll");
+                        release();
+                    });
+                } else release();
+            }
+
+            private void release() {
                 gateway.releaseRun(run);
                 h.assertTrue(!world.holds(actor,run),"retained worker");
                 h.succeed();
