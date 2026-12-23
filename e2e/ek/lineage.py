@@ -327,7 +327,14 @@ def carry_ancestry(head):
 PICKUP_REPAIR = "5a63a9bbfe64f236185ca1e623f4aa1874a174dd"
 
 
+# The original A09 actor could walk outside before the perimeter was built
+# in run 51317552486. Only the tested setup change can edit these drivers.
+ARENA_REPAIR = "da88f109f7406c52355ecc6f6a125bfe3f1ae986"
+
+
 def craft_paths(commit):
+    if commit == ARENA_REPAIR:
+        return {"e2e/generalization_support.py", "e2e/parallel_a/activity_connected.py"}
     if commit == PICKUP_REPAIR:
         return {"e2e/ek05.py", "e2e/ek/lineage.py"}
     return CRAFT_PATHS

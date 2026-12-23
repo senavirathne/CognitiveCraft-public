@@ -128,6 +128,17 @@ class Ownership(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lineage.inspect_change(":100644 100644 a b M\t"+path, lineage.CARRY_PATHS)
 
+    def test_a09_setup_is_pinned_and_does_not_open_the_reviewer(self):
+        paths = {"e2e/generalization_support.py", "e2e/parallel_a/activity_connected.py"}
+        pin = lineage.ARENA_REPAIR
+        self.assertEqual(lineage.craft_paths(pin), paths)
+        for other in (pin[:-1], pin+"0", lineage.CRAFT_TEST, lineage.PICKUP_REPAIR):
+            self.assertFalse(paths.intersection(lineage.craft_paths(other)))
+        for commit in (pin, lineage.CRAFT_TEST):
+            with self.assertRaises(ValueError):
+                lineage.inspect_change(":100644 100644 a b M\te2e/parallel_a/review_activity_connected.py",
+                                       lineage.craft_paths(commit))
+
     def test_only_the_pinned_pickup_commit_can_touch_the_w05_driver(self):
         driver = ":100644 100644 a b M\te2e/ek05.py"
         pin = lineage.PICKUP_REPAIR

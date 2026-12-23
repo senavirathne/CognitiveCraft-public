@@ -4,7 +4,11 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent/"parallel_a"))
-from activity_connected import ActivityHarness, POINTS
+try:
+    from activity_connected import ActivityHarness, POINTS
+finally:
+    sys.path.pop(0)
+
 from generalization_support import LOG
 
 WALLS = (
