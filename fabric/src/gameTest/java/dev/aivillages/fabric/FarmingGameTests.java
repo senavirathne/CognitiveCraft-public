@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.ConversionParams;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.*;
@@ -36,9 +37,42 @@ public class FarmingGameTests {
         floor(h);var crop=new BlockPos(2,1,3);h.setBlock(crop.below(),Blocks.FARMLAND.defaultBlockState().setValue(FarmlandBlock.MOISTURE,7));
         h.setBlock(crop,Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE,7));
         var v=h.spawnWithNoFreeWill(EntityTypes.VILLAGER,2,1,2);v.getInventory().addItem(new ItemStack(Items.WHEAT_SEEDS,1));var p=port(h,v);
-        WorldPort.Outcome outcome=WorldPort.Outcome.WORKING;for(int i=0;i<30 && outcome==WorldPort.Outcome.WORKING;i++)outcome=p.perform(step(HARVEST_WHEAT));
-        h.assertTrue(outcome==WorldPort.Outcome.DONE,"Mature crop not harvested");h.assertBlockProperty(crop,CropBlock.AGE,0);
-        h.assertTrue(p.count(Items.WHEAT)==1,"Harvest must produce one wheat");h.succeed();
+        // A loop on tick zero never ages a real drop. Keep the original 30 calls and
+        // check both sides of the native delay on every game tick (Vision §§3, 38).
+        h.onEachTick(new Runnable() {
+            int calls;
+            long born;
+            ItemEntity wheat;
+
+            @Override public void run() {
+                var outcome=p.perform(step(HARVEST_WHEAT));
+                calls++;
+                long tick=h.getLevel().getGameTime();
+                if(outcome==WorldPort.Outcome.WORKING) {
+                    h.assertTrue(calls<30,"Mature crop not harvested");
+                    h.assertTrue(p.count(Items.WHEAT)==0 && p.count(Items.WHEAT_SEEDS)==1,"Uncollected loot entered inventory");
+                    if(wheat==null && h.getLevel().getBlockState(h.absolutePos(crop)).isAir()) {
+                        var drops=h.getLevel().getEntitiesOfClass(ItemEntity.class,v.getBoundingBox().inflate(3),
+                                item->item.getItem().is(Items.WHEAT));
+                        h.assertTrue(drops.size()==1,"Missing or duplicate wheat drop");
+                        wheat=drops.getFirst();
+                        born=tick;
+                        h.assertTrue(wheat.hasPickUpDelay(),"Harvest bypassed native pickup delay");
+                    }
+                    if(wheat!=null) {
+                        h.assertTrue(wheat.isAlive() && wheat.getOwner()==v && wheat.getItem().getCount()==1
+                                && h.getLevel().getEntity(wheat.getUUID())==wheat,"Harvested wheat lost or replaced");
+                        h.assertTrue(h.getLevel().getBlockState(h.absolutePos(crop)).isAir(),"Replanted before pickup");
+                    }
+                    return;
+                }
+                h.assertTrue(outcome==WorldPort.Outcome.DONE,"Mature crop not harvested");
+                h.assertTrue(wheat!=null && tick-born>=10 && wheat.isRemoved(),"Missing pickup of original wheat");
+                h.assertBlockProperty(crop,CropBlock.AGE,0);
+                h.assertTrue(p.count(Items.WHEAT)==1,"Harvest must produce one wheat");
+                h.succeed();
+            }
+        });
     }
     @GameTest(padding=16)
     public void fullStorageCannotDeleteOrDuplicateBread(GameTestHelper h) {
