@@ -187,6 +187,8 @@ CRAFT_PATHS = {
     *classes("fabric", "main", """FabricActivityRecipeEffects FabricConcreteRecipeChoices FabricProductionActivities
             FabricGatewayWorld FabricTablePlacement FabricRecipeTransactions FarmPort InstalledRecipes KernelCommands KernelSession
             CraftWakeups runtime/evidence/DepositParticipantState"""),
+    *classes("fabric", "main", "logistics/FollowObservationAdapter"),
+    *classes("fabric", "gameTest", "FollowRouteGameTests"),
     *classes("fabric", "test", "CraftWakeupsTest"),
     *classes("providers", "main", "LocalGenerationAdapter"),
     *CRAFT_PUBLIC, "e2e/ek00.py", "e2e/ek01.py", "e2e/ek03.py", "e2e/test_ek03.py", "e2e/ek/owners.py", "e2e/ek/transport.py",

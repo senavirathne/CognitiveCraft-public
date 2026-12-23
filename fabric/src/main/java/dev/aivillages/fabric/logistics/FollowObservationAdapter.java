@@ -69,10 +69,18 @@ public final class FollowObservationAdapter {
             Point desired = move.proposal();
             Point floor = standing(desired);
             BlockPos cell = BlockPos.containing(desired.x(), desired.y(), desired.z());
-            if (move.target().distance(desired) > 4 || level.getBlockState(cell).getCollisionShape(level,cell).isEmpty())
-                return floor;
+            if (move.target().distance(desired) > 4) return floor;
             double limit = Math.min(FollowPolicy.LOOKAHEAD, session.remainingTravel());
             BlockPos current = BlockPos.containing(move.feet().x(),move.feet().y(),move.feet().z());
+            if (level.getBlockState(cell).getCollisionShape(level,cell).isEmpty()) {
+                // Native navigation aims at the center of the cell. An interpolated edge
+                // can clip a neighbor even when the actor fits at that same path node.
+                Point center = new Point(floor.dimension(),cell.getX()+.5,floor.y(),cell.getZ()+.5);
+                double distance = center.distance(move.target());
+                if (!cell.equals(current) && distance >= 2 && distance <= 4
+                        && move.feet().distance(center) <= limit) return center;
+                return floor;
+            }
             Point best = floor;
             double nearest = Double.POSITIVE_INFINITY;
             for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
