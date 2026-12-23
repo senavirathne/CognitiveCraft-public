@@ -220,7 +220,7 @@ HARVEST_PATHS = {
     *classes("fabric", "main", """CropDrops FabricGatewayWorld FabricProductionActivities FabricResourceItems
             FabricResourceLeaseWorld FarmPort KernelCommands KernelSession mixin/HarvestCustodyPickupMixin
             mixin/HarvestDropParticipantMixin mixin/ItemPickupOwnershipMixin runtime/evidence/FabricHarvestProtocol
-            runtime/evidence/LiveHarvestDrop"""),
+            runtime/evidence/FabricPickupProtocol runtime/evidence/LiveHarvestDrop"""),
     *classes("providers", "main", "LocalGenerationAdapter"),
     *HARVEST_PUBLIC, "e2e/ek/owners.py", "e2e/ek/transport.py", "e2e/test_ek07.py", "e2e/test_ek_lineage.py", "e2e/ek/lineage.py", "e2e/ek/qualify.py",
     "e2e/client/java/dev/aivillages/e2e/ClientDriver.java", "e2e/observer/java/dev/aivillages/fabric/E2EObserver.java",
