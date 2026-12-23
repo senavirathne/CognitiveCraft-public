@@ -51,11 +51,18 @@ class ActivityHarness(ClaimsHarness):
         return text
     def setup_runtime(self,seed,name):
         self.case_stage='HARVEST';self.env.update(A06_HARVEST_ENABLED='true',A06_PICKUP_ENABLED='true',A05_DEPOSIT_ENABLED='true',A06_RECEIPT_PREFIX_ENABLED='true')
-        self.restore(seed,'a09-'+name);self.ready();self.reset({},destination=DST,table=False)
-        self.console(['fill 64 208 64 64 210 79 minecraft:stone','fill 79 208 64 79 210 79 minecraft:stone',
-                      'fill 64 208 64 79 210 64 minecraft:stone','fill 64 208 79 79 210 79 minecraft:stone'])
+        self.restore(seed,'a09-'+name);self.ready()
+        # The worker can wander during chest and companion setup. Build the
+        # original perimeter before placing the worker in the reset batch.
+        self.reset({},destination=DST,table=False,walls=(
+            'fill 64 208 64 64 210 79 minecraft:stone','fill 79 208 64 79 210 79 minecraft:stone',
+            'fill 64 208 64 79 210 64 minecraft:stone','fill 64 208 79 79 210 79 minecraft:stone'))
         self.logs(POINTS)
         self.watch(POINTS+[DST],[self.entities['PlayerA']]);self.quiet(5)
+        worker=next(a for a in self.snapshot()['actors'] if a['uuid']==self.entities['PlayerA'])
+        x,_,z=worker['pos']
+        require(65<=x<79 and 65<=z<79,'A09 worker outside the starting perimeter')
+        require(worker['alive'] and not worker['noAI'] and not worker['controlled'],'A09 starting worker unavailable')
         require(self.container(DST,LOG)==0 and not self.inventory() and all('minecraft:oak_log' in self.block(p) for p in POINTS),'Starting physical fixture differs')
     def physical_runtime(self):
         return {'native':self.physical(),'destination':self.container(DST,LOG),'inventory':self.inventory(),

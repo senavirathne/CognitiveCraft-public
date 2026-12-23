@@ -145,10 +145,11 @@ class AssessmentHarness(Harness):
                   "Acknowledged relocated actual stock", 20)
 
     def reset(self, values=None, *, source=SRC, destination=DST, table=True,
-              source_kind="chest", destination_kind="chest", slots=None, actor=at(3, 4)):
+              source_kind="chest", destination_kind="chest", slots=None, actor=at(3, 4), walls=()):
         self.actions_active = False
         self.console(["fill 63 208 63 84 212 78 minecraft:air",
                       "fill 63 207 63 84 207 78 minecraft:stone",
+                      *walls,
                       "tp "+self.entities["PlayerA"]+" "+coord([actor[0]+.5, actor[1], actor[2]+.5]),
                       "tp "+self.entities["PlayerB"]+" 80.5 208 68.5",
                       "tp PlayerA 66.5 208 69.5 180 0", "tp PlayerB 80.5 208 69.5 180 0",
