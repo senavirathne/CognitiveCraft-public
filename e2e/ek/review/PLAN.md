@@ -263,3 +263,9 @@ station, absent ingredients, honey bottles with glass remainders, competing orde
 supply, and a changed bread yield at the legacy crafting step. Preserve the original positive
 legacy player suite. The driver may supply player starting materials outside measurement.
 Only actual players stock the chests and place the station.
+
+Run 51348454034 exposed both products. Retire them from future draws. The
+legacy baker threw wheat and seeds to a nearby idle villager during shutdown.
+Restore the lesson villager's original pen before enrolling the baker. Check
+that the same live villager stays there without stock throughout the measured
+legacy order. Preserve the original bread, wheat, actor and saved slot checks.

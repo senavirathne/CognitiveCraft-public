@@ -20,7 +20,11 @@ ARCHIVE = "1413ffd1a3b2ea30816010be5c3f80f104e39548bed36b05e79556c12dbc4d3a"
 FAMILY = "cognitivecraft:craft_installed"
 DIR = "cases/W06-CRAFT"
 TOOL_DIGEST = "66dfe12c029224962052c37168d600b2df38426c5dc9ec5bd477b2a7c75d806c"
-EXPOSED = frozenset()
+EXPOSED = frozenset({
+    # Run 51348454034
+    "minecraft:golden_pickaxe",
+    "minecraft:cyan_glazed_terracotta",
+})
 FROM, TO, OTHER, TABLE = "4,201,7", "9,201,7", "6,201,7", "7,201,10"
 FIRST, LAST = "4,201,10", "9,201,10"
 IRON, GOLD, STICK, HONEY = ("minecraft:"+s for s in ("iron_ingot","gold_ingot","stick","honey_bottle"))
@@ -512,6 +516,17 @@ def lane_proof(root, lane, draw, pin):
     return checks
 
 
+def legacy_neighbor(frame, neighbor, baker):
+    # The original lesson citizen must remain visible but outside the field.
+    matches = [a for a in frame["actors"] if a["uuid"] == neighbor]
+    need(len(matches) == 1, "missing or duplicated lesson citizen")
+    bystander = matches[0]
+    x, y, z = bystander["pos"]
+    need(neighbor != baker and bystander["alive"] and not bystander["baby"] and not bystander["noAI"]
+         and not bystander["controlled"] and not bystander["inventory"] and not bystander["slots"]
+         and 1.5 < x < 3.5 and 201 <= y < 202.5 and 1.5 < z < 4.5, "lesson citizen left the pen or acquired stock")
+
+
 def legacy(root):
     info = read(root/DIR/"legacy.json")
     frames = window(root,info)
@@ -519,9 +534,11 @@ def legacy(root):
     changed = loaded_grid(info["installed"], recipe, 2)
     lesson = read(root/DIR/"lesson.json")
     original = loaded_grid(lesson["installed"], recipe, 1)
+    neighbor = lesson["entities"][A]
     stock = []
     for row in frames:
         worker = actor(row,info["actor"],lesson["players"])
+        legacy_neighbor(row,neighbor,info["actor"])
         need(not worker["inventory"].get("minecraft:bread") and not counts(row["containerSlots"][TO])["minecraft:bread"],
              "legacy fabricated bread")
         stock.append(worker["inventory"].get("minecraft:wheat",0))
@@ -530,7 +547,7 @@ def legacy(root):
              for f,q in zip(frames,stock) if q >= 3), "legacy did not reach stocked craft step")
     need(any(e["kind"] == "feedback" and "blocked:CRAFT_BREAD" in e["data"]["text"]
              and info["start"] <= e["time"] <= info["end"] for e in events(root,B)), "wrong legacy outcome")
-    return dict(original=original, changed=changed, retained=stock[-1], frames=len(frames),
+    return dict(original=original, changed=changed, retained=stock[-1], frames=len(frames), neighbor=neighbor,
                 traffic=traffic(root/DIR,"legacy",0), saved=saved_custody(root/"stopped/legacy",frames[-1],info["actor"]))
 
 
