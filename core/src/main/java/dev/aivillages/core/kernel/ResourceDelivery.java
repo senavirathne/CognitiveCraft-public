@@ -111,6 +111,12 @@ public final class ResourceDelivery {
         if(CraftingTablePlacement.is(bound.request().capability()))return crops.isEmpty() && CraftingTablePlacement.completed(bound,run,resources);
         if (bound.request().capability().equals(CropDelivery.ID))
             return resources.isEmpty() && CropDelivery.completed(bound, run, crops);
+        if (LogAcquisition.ID.equals(bound.request().capability())) {
+            if (!crops.isEmpty() || !(bound.request().arguments().get("amount") instanceof IntValue amount)
+                    || amount.value() < 1 || amount.value() > OakLogDelivery.MAX_AMOUNT) return false;
+            try { return quantity(bound,run,resources) == amount.value(); }
+            catch (RuntimeException invalid) { return false; }
+        }
         if (InstalledCraft.ID.equals(bound.request().capability())) {
             try { return crops.isEmpty() && InstalledCraft.quantity(bound,run,resources)
                     == ((IntValue)bound.request().arguments().get("amount")).value(); }

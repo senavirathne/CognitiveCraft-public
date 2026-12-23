@@ -38,6 +38,10 @@ class LogFamilyTest {
         var chain = neighbor.stream().map(r -> OakLogTestSupport.changed(r,r.receiptId(),r.origin(),REQUESTED,1)).toList();
         assertEquals(0, ResourceDelivery.quantity(bound,id,chain.subList(0,2)));
         assertEquals(1, ResourceDelivery.quantity(bound,id,chain));
+        assertTrue(ResourceDelivery.completed(bound,id,List.of(),chain));
+        assertFalse(ResourceDelivery.completed(bound,id,List.of(),chain.subList(0,2)));
+        assertFalse(ResourceDelivery.completed(bound,id,List.of(),neighbor));
+        assertFalse(OakLogDelivery.completed(bound,id,chain));
         assertEquals(1, ResourceDelivery.quantity(bound,id,java.util.stream.Stream.concat(chain.stream(),chain.stream()).toList()));
         assertThrows(IllegalArgumentException.class, () -> ResourceDelivery.quantity(bound,id,neighbor));
         assertThrows(IllegalArgumentException.class, () -> ResourceDelivery.quantity(original,id,chain));
