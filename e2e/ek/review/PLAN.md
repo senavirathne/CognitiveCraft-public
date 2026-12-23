@@ -144,6 +144,12 @@ first job must occur during live replacement movement. Reject cross-owner
 navigation, missing transition samples, extra inference or any late cargo.
 Reconcile per-tick stock, saved participants, both menus and observer frames.
 
+During the westward walk, check for the outbound courier between client
+commands. The other player must challenge a live courier. The owner must
+cancel on the selected crossing before withdrawal, even if their own walk
+is still in progress. Require both the completed walk and the cancelled job
+before requesting follow. A crossing on the return trip fails the case.
+
 For W03 and W04 retain the original syscall trace. When the tracer splits a
 child execution, require the same process to resume it before the first
 native sample. Keep all intervening events. Record the two line numbers
