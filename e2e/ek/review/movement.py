@@ -17,6 +17,8 @@ from ek_evidence import connections
 SRC, DST = [16, 201, 11], [3, 201, 11]
 TRIALS = ("reverse", "reconnect", "foreign")
 EXPOSED = frozenset({
+    # Run 51254330638
+    (2, 9, 46, 10),
     # Run 51230021310
     (0, 12, 48, 9),
     # Run 51128157012
