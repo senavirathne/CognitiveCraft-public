@@ -409,8 +409,7 @@ public final class CapabilityResolver {
                     || now - snapshot.observedTick() > limits.maxObservationAgeTicks()) return false;
             if (!ResourceDelivery.isDelivery(request.request().capability())) return true;
             Cuboid source = ResourceDelivery.sourceArea(request.request());
-            String expected = "source:" + java.util.UUID.nameUUIDFromBytes(
-                    source.toString().getBytes(StandardCharsets.UTF_8));
+            String expected = ResourceDelivery.sourceIdentity(request.request());
             return snapshot.targetIdentity().equals(expected)
                     && snapshot.scannedCells() == (long)(source.maxX() - source.minX() + 1)
                     * (source.maxY() - source.minY() + 1) * (source.maxZ() - source.minZ() + 1)

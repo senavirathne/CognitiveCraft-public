@@ -188,6 +188,13 @@ public final class ResourceDelivery {
         }
         return total;
     }
+    /** Witnesses for two different exact requests over the same area are not interchangeable. */
+    public static String sourceIdentity(CapabilityRequest request) {
+        String key = sourceArea(request).toString();
+        if (LogAcquisition.ID.equals(request.capability())) key += "/" + LogAcquisition.item(request).id();
+        return "source:" + UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     public static Cuboid sourceArea(CapabilityRequest request) {
         Value source=request.arguments().get("source");
         return source instanceof ContainerValue box ? ResourceLeases.point(box.value()) : ((AreaValue)source).value();

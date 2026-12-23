@@ -76,4 +76,13 @@ class LogFamilyTest {
         assertTrue(ResourceLeaseService.conflicts(source,oak));
         assertTrue(ResourceLeaseService.conflicts(source,source));
     }
+
+    @Test void theSameObservedAreaCannotProveADifferentMaterial() {
+        var q = assertInstanceOf(RequestCodec.Valid.class,RequestCodec.decodeStored(stored(REQUESTED.id()))).request();
+        var other = assertInstanceOf(RequestCodec.Valid.class,RequestCodec.decodeStored(stored(ResourceDelivery.OAK_LOG.id()))).request();
+        assertEquals(ResourceDelivery.sourceArea(q),ResourceDelivery.sourceArea(other));
+        assertNotEquals(ResourceDelivery.sourceIdentity(q),ResourceDelivery.sourceIdentity(other));
+        assertEquals(ResourceDelivery.sourceIdentity(q),ResourceDelivery.sourceIdentity(
+                assertInstanceOf(RequestCodec.Valid.class,RequestCodec.decodeStored(RequestCodec.encode(q))).request()));
+    }
 }

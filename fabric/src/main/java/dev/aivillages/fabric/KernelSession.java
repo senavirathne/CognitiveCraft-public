@@ -1194,9 +1194,7 @@ public final class KernelSession implements AutoCloseable {
                     else if (block.eligible()) mature++;
                 }
         long tick = server.overworld().getGameTime();
-        String identity = "source:" + UUID.nameUUIDFromBytes(
-                (LogAcquisition.ID.equals(request.capability()) ? area + "/" + LogAcquisition.item(request).id()
-                        : area.toString()).getBytes(StandardCharsets.UTF_8));
+        String identity = ResourceDelivery.sourceIdentity(request);
         return new ObservationSnapshot(new ObservationRef(UUID.randomUUID(), tick,
                 actor.dimension()), unknown > 0 ? ObservationStatus.UNKNOWN
                         : mature > 0 ? ObservationStatus.PRESENT : ObservationStatus.ABSENT,
