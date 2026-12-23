@@ -292,17 +292,38 @@ public final class FabricPickupProtocol implements PickupProtocol {
                 || prior.result().actor().revision() > before.revision()) return false;
         try {
             var current = jobs.query(next.key().root(), prior.intent().origin());
-            if (current.activity() == null || current.activity().production() == null) return false;
+            boolean direct = current.activity() == null;
+            if (direct ? !directContinuation(current, next, prior, before) : current.activity().production() == null)
+                return false;
             var job = jobs.query(prior.intent().key().root(), prior.intent().origin());
             var attempt = job.attempts().stream().filter(a -> a.id().equals(prior.intent().key().attempt())
                     && a.generation() == prior.intent().key().generation()).findFirst().orElse(null);
             return job.state() == Jobs.State.SUCCEEDED && attempt != null && !attempt.open() && !attempt.uncertain()
+                    && (!direct || job.activity() == null && attempt.credited() == prior.result().receipt().quantity()
+                        && attempt.worker().equals(next.harvest().intent().actor()))
                     && attempt.resourceReceipts().equals(List.of(prior.intent().pickupPrefix().pickup().intent().harvest().result().receipt(),
                             prior.intent().pickupPrefix().pickup().result().receipt(), prior.result().receipt()));
         } catch (RuntimeException unavailable) {
             return false;
         }
     }
+    /** A new direct order can replace an old saved marker only on the identical, unchanged participant.
+     * No receipt, item or credit is inherited by the next order. */
+    private static boolean directContinuation(Jobs.Job current, NativePickup.Intent next,
+                                              NativeDeposit.Entry prior, Participant before) {
+        var key = next.key();
+        var previous = prior.intent().key();
+        var attempt = current.current();
+        return key.root().equals(key.step()) && previous.root().equals(previous.step())
+                && !key.root().equals(previous.root()) && key.world().equals(previous.world())
+                && current.state() == Jobs.State.ACTIVE && current.id().equals(key.root())
+                && attempt != null && attempt.open() && !attempt.uncertain()
+                && attempt.id().equals(key.attempt()) && attempt.generation() == key.generation()
+                && attempt.worker().equals(next.harvest().intent().actor())
+                && LogAcquisition.ID.equals(attempt.bound().request().capability())
+                && prior.result().actor().equals(before);
+    }
+
     private boolean present(UUID id,NativePickup.Chunk chunk) {
         var e=level.getEntity(id);return e!=null && !e.isRemoved() && e.chunkPosition().x()==chunk.x() && e.chunkPosition().z()==chunk.z();
     }
