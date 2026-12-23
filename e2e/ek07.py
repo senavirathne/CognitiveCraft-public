@@ -109,10 +109,10 @@ def finish(h, ticket, positive=True):
     else:
         require(marker["outcome"] not in ("ADMITTED","SUCCEEDED") and not h.container(DEST,ticket["item"]),
                 "Unexpected substitute or success")
-    if ticket["lane"]=="foreign":
-        # Walk along the chest row so the inspecting player also leaves the thrown stack alone.
-        h.walk(A,[3,201,7],reach=.65)
-        h.walk(A,[6,201,7],reach=.65)
+    if ticket["lane"]=="foreign" or not positive:
+        # The survival client can also pick up a drop. Inspect from the far side of the patch.
+        h.walk(A,[3,201,8],reach=.55)
+        h.walk(A,[8,201,8],reach=.55)
     require(h.menu_count(A,DEST,ticket["item"])==int(positive), "Chest feedback changed")
     h.save_checkpoint()
     ticket["end"] = h.snapshot()["time"]
