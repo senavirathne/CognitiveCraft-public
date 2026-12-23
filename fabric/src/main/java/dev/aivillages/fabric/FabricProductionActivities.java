@@ -339,7 +339,7 @@ final class FabricProductionActivities {
                         ?ActivityRuntime.Validation.VALID:ActivityRuntime.Validation.INVALID;
             }
             if(LogAcquisition.is(op)) {
-                var available=acquisition(root);
+                var available=acquisition(root,op);
                 if(!available.isEmpty() && available.getFirst().method()!=null
                         && available.getFirst().method().capability().equals(op)
                         && available.getFirst().availableUnits()>=quantities.demand())return ActivityRuntime.Validation.VALID;
@@ -446,7 +446,7 @@ final class FabricProductionActivities {
         var stock=new ArrayList<>(stock(job,source,nativeActor,"source:",false));
         if(authorizedSources.size()>1)stock.addAll(stock(job,authorizedSources.getLast(),nativeActor,"additional-source:",separateSticks));
         if(policy.useHeldSticks() && allowed(bound,Effect.OBSERVE,position(nativeActor)))stock.addAll(heldSticks(job,nativeActor));
-        var acquisition=acquisition(job);
+        var acquisition=acquisition(job,null);
         long revision=job.generation(); // Native values below carry their own current observation data.
         return new Snapshot(SCHEMA,job.origin().scope().worldId(),job.id(),job.revision(),job.origin(),
                 new Owner(job.origin().principal().id(),actor,job.generation(),writable,false,false,false),
@@ -547,31 +547,43 @@ final class FabricProductionActivities {
                 FabricProductionTravel.placementQuote(travel));
     }
 
-    private List<Acquisition> acquisition(Jobs.Job job) {
+    private List<Acquisition> acquisition(Jobs.Job job,CapabilityId selected) {
         var area=job.activity().production().acquisition();
-        var actor=world.recipeActor(job.responsible());
-        if(area==null || actor==null)return List.of();
+        if(area==null || world.recipeActor(job.responsible())==null)return List.of();
+        var root=job.request().request().capability();
         var exact=job.activity().production().exactLegacyMaterials()
-                ? ResourceComposition.explicitLogMethod(job.request().request().capability()):null;
-        long oak=0,birch=0;
-        var targets=new ArrayList<ContainerRef>();
-        boolean complete=true;
-        for(int x=area.minX();x<=area.maxX();x++)for(int y=area.minY();y<=area.maxY();y++)for(int z=area.minZ();z<=area.maxZ();z++) {
-            var position=new ContainerRef(area.dimension(),x,y,z);
-            if(!world.loadedForDiscovery(pos(position)) || !allowed(job.request(),Effect.HARVEST,position)) {complete=false;continue;}
-            var target=new SurvivalGateway.Cell(area.dimension(),x,y,z);
-            if((exact==null || exact.equals(OakLogDelivery.ID)) && world.resourceBlock(target,ResourceDelivery.OAK_LOG).eligible()){oak++;targets.add(position);}
-            if((exact==null || exact.equals(BirchLogDelivery.ID)) && world.resourceBlock(target,ResourceDelivery.BIRCH_LOG).eligible()){birch++;targets.add(position);}
+                ? ResourceComposition.explicitLogMethod(root):null;
+        var input=RecipeProduction.of(root).input();
+        if(LogAcquisition.log(input))exact=input.equals(ResourceDelivery.OAK_LOG)?OakLogDelivery.ID:BirchLogDelivery.ID;
+        if(exact!=null && selected!=null && !exact.equals(selected))return List.of();
+        var required=exact==null?selected:exact;
+        var targets=new LinkedHashMap<CapabilityId,List<ContainerRef>>();
+        for(var method:List.of(OakLogDelivery.ID,BirchLogDelivery.ID))
+            if(required==null || method.equals(required))targets.put(method,new ArrayList<>());
+        for(long x=area.minX();x<=area.maxX();x++)for(long y=area.minY();y<=area.maxY();y++)for(long z=area.minZ();z<=area.maxZ();z++) {
+            var position=new ContainerRef(area.dimension(),(int)x,(int)y,(int)z);
+            if(!world.loadedForDiscovery(pos(position)) || !allowed(job.request(),Effect.HARVEST,position))return List.of();
+            var target=new SurvivalGateway.Cell(area.dimension(),(int)x,(int)y,(int)z);
+            for(var entry:targets.entrySet())
+                if(world.resourceBlock(target,LogAcquisition.item(entry.getKey())).eligible())entry.getValue().add(position);
         }
-        // Overlapping acquisition options are forbidden by the original B contract.
-        if(oak>0 && birch>0 || !complete || oak==0 && birch==0)return List.of();
-        var capability=oak>0?OakLogDelivery.ID:BirchLogDelivery.ID;
-        var item=oak>0?ResourceDelivery.OAK_LOG:ResourceDelivery.BIRCH_LOG;
+        // Keep the original single quota per area. For a flexible order prefer an
+        // admitted method with more available input. A selected child stays exact.
         var staging=((ContainerValue)job.request().request().arguments().get("source")).value();
-        long travel=FabricProductionTravel.acquisition(staging,staging,targets);
-        return List.of(new Acquisition("original-authorized-logs",area,defaultKey(item),Math.min(64,oak+birch),
-                Availability.PRESENT,true,true,pin(job,capability,ActivityPayload.digest(capability.toString()),1),
-                FabricProductionTravel.acquisitionQuote(travel)));
+        Acquisition best=null;
+        for(var entry:targets.entrySet()) {
+            var cells=entry.getValue();
+            if(cells.isEmpty())continue;
+            var capability=entry.getKey();
+            var method=pin(job,capability,ActivityPayload.digest(capability.toString()),1);
+            long units=Math.min(64,cells.size());
+            if(best!=null && (best.method()!=null && method==null ||
+                    (best.method()==null)==(method==null) && best.availableUnits()>=units))continue;
+            long travel=FabricProductionTravel.acquisition(staging,staging,cells);
+            best=new Acquisition("original-authorized-logs",area,defaultKey(LogAcquisition.item(capability)),units,
+                    Availability.PRESENT,true,true,method,FabricProductionTravel.acquisitionQuote(travel));
+        }
+        return best==null?List.of():List.of(best);
     }
 
     private RecipeChoice.ItemKey defaultKey(ResourceDelivery.ItemIdentity item) {
