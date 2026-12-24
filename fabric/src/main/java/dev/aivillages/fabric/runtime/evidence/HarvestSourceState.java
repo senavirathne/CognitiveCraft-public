@@ -73,8 +73,20 @@ public final class HarvestSourceState {
     }
     public Marker marker(BlockPos pos){Tracked row=sources.get(position(pos));return row==null?null:row.marker;}
     public boolean restored(BlockPos pos){Tracked row=sources.get(position(pos));return valid && row!=null && row.restored;}
+    // The subscriber retains just the one-shot signal, never the chunk. An
+    // untracked position must not acquire evidence metadata by being watched.
+    private java.util.concurrent.atomic.AtomicBoolean nextMutation;
+    public java.util.function.BooleanSupplier onNextMutation() {
+        var signal=nextMutation;
+        if (signal==null || signal.get()) nextMutation=signal=new java.util.concurrent.atomic.AtomicBoolean();
+        return signal::get;
+    }
     /** Called only for an actual LevelChunk block-state change, including replacement and restoration. */
     public void mutation(BlockPos pos) {
+        if (nextMutation!=null) {
+            nextMutation.set(true);
+            nextMutation=null;
+        }
         if(sources.isEmpty())return;
         Position key=new Position(pos.getX(),pos.getY(),pos.getZ());Tracked row=sources.get(key);if(row==null)return;
         row.restored=false;

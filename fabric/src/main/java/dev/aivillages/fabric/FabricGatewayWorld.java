@@ -847,6 +847,18 @@ public final class FabricGatewayWorld implements SurvivalGateway.WorldAccess {
                 .digest(rows.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
         catch(java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
     }
+    /** A single shared notice per loaded chunk. A change is only a reason to observe again. */
+    List<BooleanSupplier> onSourceMutation(Cuboid area) {
+        var notices = new ArrayList<BooleanSupplier>();
+        if (!area.dimension().equals(dimension())) return notices;
+        for (int x=area.minX()>>4; x<=area.maxX()>>4; x++)
+            for (int z=area.minZ()>>4; z<=area.maxZ()>>4; z++) {
+                var chunk=level.getChunkSource().getChunkNow(x,z);
+                if (chunk instanceof dev.aivillages.fabric.runtime.evidence.HarvestSourceParticipant participant)
+                    notices.add(participant.cognitivecraft$harvestSources().onNextMutation());
+            }
+        return notices;
+    }
     @Override public ItemBlock resourceBlock(Cell target,ResourceDelivery.ItemIdentity item) {
         if(!FabricResourceItems.isLog(item)) return SurvivalGateway.WorldAccess.super.resourceBlock(target,item);
         BlockPos p=position(target);

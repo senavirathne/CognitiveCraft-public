@@ -30,7 +30,12 @@ final class CraftWakeups {
     void stale(UUID job, Jobs.Guard before, long tick, List<BooleanSupplier> notices) {
         if (before.revision() == Long.MAX_VALUE) return;
         var after = new Jobs.Guard(before.revision() + 1, before.generation());
-        remember(stock, job, new Interest(after, tick, List.copyOf(notices)));
+        awaitMutation(job, after, tick, notices);
+    }
+
+    /** A previously charged, closed attempt is already waiting on this guard. */
+    void awaitMutation(UUID job, Jobs.Guard guard, long tick, List<BooleanSupplier> notices) {
+        remember(stock, job, new Interest(guard, tick, List.copyOf(notices)));
     }
 
     boolean eligible(UUID job, Jobs.Guard guard, boolean stale, long tick, long revision, BooleanSupplier available) {
