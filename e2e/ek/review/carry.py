@@ -17,6 +17,8 @@ PUBLIC = "minecraft:clay_ball"
 SERVER = "a362163eec5d1612d520772bc16e5b39c09e3b234fdc045f56bf544284ee8ae6"
 TAG = "9a39f4299a0b98fd5a0f18aceeb7d66b58011c759ab6fd5c1f270fb14c1f0c51"
 EXPOSED = frozenset({
+    # Run 51457251094
+    "minecraft:cyan_dye",
     # Run 51411636158
     "minecraft:light_blue_dye",
     # Run 51348454034

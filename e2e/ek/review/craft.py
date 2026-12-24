@@ -21,6 +21,9 @@ FAMILY = "cognitivecraft:craft_installed"
 DIR = "cases/W06-CRAFT"
 TOOL_DIGEST = "66dfe12c029224962052c37168d600b2df38426c5dc9ec5bd477b2a7c75d806c"
 EXPOSED = frozenset({
+    # Run 51457251094
+    "minecraft:diamond_shovel",
+    "minecraft:black_glazed_terracotta",
     # Run 51411636158
     "minecraft:golden_sword",
     "minecraft:green_glazed_terracotta",
