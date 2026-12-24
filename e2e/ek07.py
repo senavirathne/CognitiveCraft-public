@@ -261,6 +261,8 @@ def harvest(h):
         stopped,evidence=trial(h,admitted,lane,draw,farmer)
         if lane=="mixed":
             restore_delivery(h,stopped,evidence)
+        if lane=="contest":
+            return_material(h,stopped,evidence)
     return dict(methods=methods,draw=draw)
 
 
@@ -276,3 +278,38 @@ def restore_delivery(h, stopped, evidence):
     atomic(h.root/"cases"/h.family/"restored.json",
            dict(catalog=before,start=start,end=h.snapshot()["time"],run=evidence["ticket"]["run"]))
     finish_world(h,"restored")
+
+
+def return_material(h, source, contest):
+    """Only the other player puts the contested material back. No new request."""
+    from suite import player_inventory
+    restart(h,source,"returned",False,owners=(A,))
+    ticket=contest["ticket"]
+    item=ticket["item"]
+    root=ticket["view"]["responsibility"]["id"]
+    def status():
+        return h.command(A,"/aivillage kernel job-status "+root,"job="+root)
+    start=after_tick(h,h.snapshot()["tick"])
+    before=status()
+    require(" state=WAITING delivered=0 reason=RESOURCE_MISSING" in before
+            and "minecraft:air" in h.snapshot()["blocks"][key(TARGET)],"Original waiting job or empty source lost")
+    if not player_inventory(h,B,item):
+        h.walk(B,TARGET,reach=.36)
+    h.wait(lambda:player_inventory(h,B,item)==1,"Recovery of original player's log",10)
+    h.walk(B,[6,201,2],reach=.44)
+    select(h,B,item)
+    h.action(B,"look",pos=[6,200,5])
+    h.action(B,"place",pos=[6,200,5])
+    returned=h.wait(lambda:s["time"] if item in (s:=h.snapshot())["blocks"][key(TARGET)] else None,
+                    "Survival placement of the contested log")
+    h.wait(lambda:h.container(DEST,item)==1,"Same job after material returns",90)
+    after=h.wait(lambda:r if " state=SUCCEEDED delivered=1 " in (r:=status()) else None,
+                 "Original job acknowledged the delivery")
+    visible=h.menu_count(A,DEST,item)
+    require(visible==1,"Missing delivery after recovery")
+    no_research(h)
+    end=after_tick(h,h.save_checkpoint()["tick"])
+    atomic(h.root/"cases"/h.family/"returned.json",
+           dict(start=start,end=end,run=ticket["run"],job=root,item=item,before=before,
+                returned=returned,after=after,visible=visible))
+    finish_world(h,"returned")
