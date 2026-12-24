@@ -37,3 +37,27 @@ class HarvestControls(unittest.TestCase):
             return read()
         h.wait.side_effect=wait
         self.assertEqual(after_tick(h,20),1100)
+
+    def test_rejected_delivery_order_and_retry_remain_distinct_witnesses(self):
+        # Both attempts at the first hosted spruce lesson proposed transfer
+        # before pickup. A repair can change the response but repeat that error.
+        options = ["approach", "break", "observe", "pickup", "move", "transfer"]
+        items = {"prepare": {"items": {"enum": options}}}
+        loop = {"body": {"properties": items}}
+        body = {"properties": {"loop": {"properties": loop}}}
+        props = {"capability": {"enum": ["cognitivecraft:deliver_logs"]}, "body": body}
+        wire = json.dumps({"format": {"properties": props}}).encode()
+        rejected = ["transfer", "move", "pickup", "observe"]
+        steps = {"prepare": options[:2], "wait": {"primitive": "observe", "count": 20},
+                 "finish": rejected}
+        proposal = {"loop": {"count": {"param": "amount"}, "body": steps}, "result": {"param": "amount"}}
+
+        def capture(indent):
+            content = json.dumps({"body": proposal}, indent=indent)
+            return project(wire, json.dumps({"message": {"content": content}}).encode(), 200)
+
+        first, retry = capture(None), capture(2)
+        self.assertEqual(first["finish"], rejected)
+        self.assertEqual(retry["finish"], rejected)
+        self.assertNotEqual(first["proposalSha256"], retry["proposalSha256"])
+        self.assertNotEqual(first["outputSha256"], retry["outputSha256"])
