@@ -2,7 +2,7 @@
 import json
 import unittest
 from ek.transport import project
-from ek07 import PUBLIC, gather
+from ek07 import PUBLIC, after_tick, gather
 
 
 class HarvestControls(unittest.TestCase):
@@ -27,3 +27,13 @@ class HarvestControls(unittest.TestCase):
         self.assertEqual(observation["repeats"],24)
         steps["finish"].reverse()
         self.assertNotEqual(capture()["proposalSha256"],observation["proposalSha256"])
+
+    def test_menu_boundary_excludes_stale_snapshot_after_acknowledgement(self):
+        from unittest.mock import Mock
+        h=Mock()
+        h.snapshot.side_effect=[{"tick":20,"time":900},{"tick":25,"time":1100}]
+        def wait(read, reason):
+            self.assertIsNone(read())
+            return read()
+        h.wait.side_effect=wait
+        self.assertEqual(after_tick(h,20),1100)

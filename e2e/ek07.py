@@ -97,6 +97,12 @@ def submit(h, item, lane):
     return dict(text=text, reply=reply, start=start, run=run, item=item, lane=lane)
 
 
+def after_tick(h, tick):
+    """Use the first fresh server observation after an acknowledged event."""
+    return h.wait(lambda: frame if (frame:=h.snapshot())["tick"]>tick else None,
+                  "Server snapshot after the acknowledged event")["time"]
+
+
 def finish(h, ticket, positive=True):
     lesson = ticket["lane"] == "lesson"
     view = h.terminal(A,ticket["run"],650 if lesson else 130)
@@ -114,8 +120,10 @@ def finish(h, ticket, positive=True):
         h.walk(A,[3,201,8],reach=.55)
         h.walk(A,[8,201,8],reach=.55)
     require(h.menu_count(A,DEST,ticket["item"])==int(positive), "Chest feedback changed")
-    h.save_checkpoint()
-    ticket["end"] = h.snapshot()["time"]
+    # A save acknowledgement can arrive between periodic observations. The
+    # previous snapshot may still predate the client closing the chest.
+    checkpoint=h.save_checkpoint()
+    ticket["end"]=after_tick(h,checkpoint["tick"])
     return ticket
 
 
@@ -193,7 +201,7 @@ def trial(h, admitted, lane, draw, farmer):
         evidence["unsupported"]=negative(h)
         h.save_checkpoint()
     else:
-        evidence["start"]=h.snapshot()["time"]
+        evidence["start"]=after_tick(h,h.snapshot()["tick"])
         if lane=="foreign":
             slot=next(s for s in h.client_snapshot(B)["slots"] if s["playerInventory"] and s["item"]==item)
             h.action(B,"look",pos=TARGET)
