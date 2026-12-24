@@ -331,3 +331,16 @@ exact histories, including zero credit, zero committed effects and a
 charged attempt only in the contest. The two outcomes cannot substitute
 for one another. Inspect the destination from the far side of the patch
 so the inspecting client cannot collect loose items during its walk.
+
+### W07 return after a cold contest
+
+Keep the contested copy and its empty destination separate from a
+subsequent cold restart. After the players join, require a status query
+on the original order. The second player must put back the single
+material from the contest using survival inventory. Neither client may
+issue a new order. Record that player's debit, the block transition,
+the original job and the incoming and outgoing participant revisions.
+Require the identical first attempt, deadline, method and worker, one
+new generation, cumulative debits and exactly one delivery. Reconcile
+every native receipt with observed entity and container changes.
+A ready or waiting job earns no credit in this positive control.

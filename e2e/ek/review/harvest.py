@@ -210,8 +210,9 @@ def journal(world, operation):
 
 def native_prefix(world, job, lane, stages):
     """Compare the saved native events to an independently observed physical prefix."""
-    run=job["submission"]
-    expected=one(job["attempts"])["resourceReceipts"] if stages else []
+    attempt=job["attempts"][-1] if stages else None
+    run=attempt["id"] if lane=="returned" else job["submission"]
+    expected=attempt["resourceReceipts"] if stages else []
     execution=catalog(world)[FAMILY][0]["evidence"]["id"] if lane=="lesson" else run
     events,ids=[],[]
     for index,op in enumerate(("harvest","pickup","deposit")):
@@ -543,6 +544,68 @@ def restored(root, mixed):
                              {DEST:frames[-1]["containerSlots"][DEST]}),frames=len(frames))
 
 
+def resumed(root, case, target, neighbor, pin):
+    from oracle import records
+    original=read(root/DIR/"contest.json")
+    who=original["entities"][A]
+    people=original["players"]
+    ticket=original["ticket"]
+    run=ticket["run"]
+    world=root/"stopped/returned"
+    before=one(j for j in records(root/"stopped/contest","jobs") if j["submission"]==run)
+    after=one(j for j in records(world,"jobs") if j["submission"]==run)
+    need(case["job"]==before["id"] and case["run"]==run and case["item"]==target and case["visible"]==1
+         and after["state"]=="SUCCEEDED" and after["generation"]==2 and before["state"]=="WAITING"
+         and all(before[k]==after[k] for k in ("id","allowance","request","submission","dependencies","children"))
+         and len(after["attempts"])==2 and after["attempts"][0]==one(before["attempts"])
+         and case["end"]<=before["allowance"]["deadline"], "order replaced, restarted or expired")
+    first,last=after["attempts"]
+    need(first["worker"]==last["worker"] and last["worker"]["entity"]==who
+         and not first["credited"] and last["credited"]==1 and last["effects"]==3 and not last["uncertain"]
+         and last["generation"]==2 and last["terminal"]["status"]=="SUCCEEDED" and first["id"]!=last["id"]
+         and all(one(a["executions"])["artifact"]["sha256"]==pin for a in (first,last))
+         and all(after["usage"].get(k,0)>=n for k,n in
+                 (Counter(first["usage"])+Counter(last["usage"])).items()), "worker, method, debit or credit drift")
+    frames=window(root,case)
+    history=[e for e in events(root,B) if case["start"]<=e["time"]<=case["end"]]
+    place=one(e for e in history if action(e,"place"))
+    material=next(i for i,f in enumerate(frames) if f["nativeBlocks"][TARGET]["block"]==target)
+    need(material>0 and place["data"]["pos"]==[6,200,5]
+         and place["time"]<=frames[material]["time"]<=case["returned"]
+         and counts(frames[material-1]["players"][people[B]]["slots"],{target})=={target:1},
+         "no held survival placement")
+    for f in frames[:material]:
+        loose=f["drops"]
+        held=counts(f["players"][people[B]]["slots"],{target})
+        need(f["nativeBlocks"][TARGET]["block"]=="minecraft:air"
+             and f["nativeBlocks"][NEIGHBOR]["block"]==neighbor
+             and counts(f["containerSlots"][DEST])=={PUBLIC:1}
+             and not actor(f,who,people)["inventory"]
+             and not counts(f["players"][people[A]]["slots"],{target,neighbor})
+             and all(d["item"]==target and d.get("owner")!=who for d in loose)
+             and held[target]+sum(d["count"] for d in loose)==1,"lost or duplicated player material")
+    delivered=delivery(frames[material:],people,who,target,neighbor,"returned")
+    active=[e for e in events(root,A) if case["start"]<=e["time"]<=case["end"]]
+    packet=menus(active,{DEST:delivered["destination"]})
+    query="/aivillage kernel job-status "+after["id"]
+    need(case["before"]=="job="+after["id"]+" state=WAITING delivered=0 reason=RESOURCE_MISSING"
+         and case["after"]=="job="+after["id"]+" state=SUCCEEDED delivered=1 reason=null"
+         and all(e["data"]["text"]==query for e in rows(root/"supervisor.jsonl")
+             if e["kind"]=="command" and case["start"]<=e["time"]*1000<=case["end"]),
+         "new demand or wrong feedback after recovery")
+    for status in ("before","after"):
+        feedback(root,query,case[status],case["start"],case["end"])
+    receipts=last["resourceReceipts"]
+    need([r["stage"] for r in receipts]==["HARVEST","PICKUP","DEPOSIT"]
+         and all(r["dropIds"]==[delivered["drop"]] and r["item"]==target and r["quantity"]==1
+                 and r["actor"]["entity"]==who and r["principal"]==people[A] for r in receipts),
+         "replacement was not delivered by this worker")
+    return dict(delivered,job=after["id"],deadline=after["allowance"]["deadline"],pin=pin,
+                attempts=[first["id"],last["id"]],before=before["usage"],after=after["usage"],
+                placement=frames[material]["gameTick"],packet=packet,native=native_prefix(world,after,"returned",3),
+                saved=saved_custody(world,frames[-1],who,(DEST,)))
+
+
 def verify(folder,profile,report,audit=False):
     root=folder/profile
     lock=read(folder.parent/"freeze.json")
@@ -558,14 +621,16 @@ def verify(folder,profile,report,audit=False):
     report["lesson"]=read(root/"review/freeze.json")["inputs"]["lesson"]
     pin=report["lesson"]["pin"]
     source=read(root/DIR/"lesson.json")
-    for lane in ("mixed","missing","foreign","contest","moved","changed","farm","restored"):
+    for lane in ("mixed","missing","foreign","contest","moved","changed","farm","restored","returned"):
         methods=catalog(root/"stopped"/lane)
         need(set(methods)=={FAMILY} and methods[FAMILY][0]["ref"]["sha256"]==pin,"changed repertoire")
         info=read(root/DIR/(lane+".json"))
-        if lane!="restored":
+        if lane not in ("restored","returned"):
             need(all(info[k]==source[k] for k in ("players","entities","citizens")),"changed identities")
         if lane=="restored":
             fact=restored(root,read(root/DIR/"mixed.json"))
+        elif lane=="returned":
+            fact=resumed(root,info,draw["target"],draw["neighbor"],pin)
         elif lane=="changed":
             fact=disturbed(root,info,draw["target"],draw["neighbor"],pin)
         elif lane=="farm":
@@ -583,11 +648,11 @@ def verify(folder,profile,report,audit=False):
     history=list(rows(root/"supervisor.jsonl"))
     starts=[r["data"] for r in history if r["kind"]=="container-runtime"]
     stops=[r["data"] for r in history if r["kind"]=="process-stop-witness"]
-    need(len(starts)==28 and len(stops)==27 and all(r["imageId"] in lock["images"].values() for r in starts)
+    need(len(starts)==31 and len(stops)==30 and all(r["imageId"] in lock["images"].values() for r in starts)
          and len([r for r in starts if r["component"]=="ollama"])==1,"missing process starts")
     for component in ("server",A,B):
         saved=[r for r in stops if r["component"]==component]
-        need(len(saved)==9,"missing restart")
+        need(len(saved)==10,"missing restart")
         for stop in saved:
             key="observer.jar" if component=="server" else "client.jar"
             mods={m["name"]:m["sha256"] for m in stop["process"]["mods"]}
@@ -596,7 +661,7 @@ def verify(folder,profile,report,audit=False):
                  and mods[key]==lock["instruments"][key]
                  and mods["ai-villages-0.1.0.jar"]==lock["runs"]["candidate"]["sha256"],"changed process")
     ordinary=[r for r in history if r["kind"]=="ordinary-players"]
-    need(len([r for r in history if r["kind"]=="installed"])==9 and len(ordinary)>=9,"incomplete handshakes")
+    need(len([r for r in history if r["kind"]=="installed"])==10 and len(ordinary)>=10,"incomplete handshakes")
     need(all({"gather-log","gather-oak","gather-birch"}<=set(t) and not {"enroll","inference"} & set(t)
              for r in ordinary for t in r["data"]["trees"].values()),"unexpected command tree")
 
