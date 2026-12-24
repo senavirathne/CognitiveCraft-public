@@ -50,7 +50,7 @@ class WalkthroughHarness(NativeGameplay):
         return process_model_calls(self.snapshot())
 
     def clock(self, command):
-        require(command in {"tick rate 4", "tick rate 20", "tick freeze", "tick unfreeze"}, "Unsafe native clock operation")
+        require(command in {"tick rate 2", "tick rate 4", "tick rate 20", "tick freeze", "tick unfreeze"}, "Unsafe native clock operation")
         # The gameplay principal remains an ordinary player. Only the harness's
         # established server console sends the bounded vanilla clock command.
         log = self.root / "server/stdout.log"

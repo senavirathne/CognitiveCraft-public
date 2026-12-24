@@ -218,7 +218,11 @@ def exercise(h, case, row):
     if case == storage_pressure.CASE:
         storage_pressure.exercise(h, row, SOURCE, DESTINATION)
         return
-    h.clock("tick rate 4")
+    # The single-log recipe can prepare CRAFT on the first tick after the
+    # WITHDRAW receipt. Give the external console the same two-tick rate as
+    # the other I00 withdrawal cuts. The stopped journal must still contain
+    # exactly the original withdrawal and no later prepare.
+    h.clock("tick rate 2" if case == AMBIGUOUS else "tick rate 4")
     is_axe = case != AMBIGUOUS
     row["request"] = ask(h, h.citizens["PlayerA"], AXE if is_axe else BIRCH, 1 if is_axe else 3, SOURCE, DESTINATION)
     root = row["request"]["root"]
