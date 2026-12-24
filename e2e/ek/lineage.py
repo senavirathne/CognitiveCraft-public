@@ -217,6 +217,8 @@ HARVEST_PATHS = {
             runtime/evidence/ResourceReceiptPrefixCodec"""),
     *classes("core", "test", "LogFamilyTest"),
     *classes("fabric", "gameTest", "FarmingGameTests"),
+    *classes("fabric", "test", "CraftWakeupsTest runtime/evidence/HarvestSourceStateTest"),
+    *classes("fabric", "main", "CraftWakeups runtime/evidence/HarvestSourceState"),
     *classes("fabric", "main", """CropDrops FabricGatewayWorld FabricProductionActivities FabricResourceItems
             FabricResourceLeaseWorld FarmPort KernelCommands KernelSession mixin/HarvestCustodyPickupMixin
             mixin/HarvestDropParticipantMixin mixin/ItemPickupOwnershipMixin runtime/evidence/FabricHarvestProtocol

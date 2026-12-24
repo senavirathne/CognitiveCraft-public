@@ -58,4 +58,15 @@ final class CraftWakeupsTest {
         cache.stale(job, before, 2, List.of());
         assertTrue(cache.eligible(job, new Jobs.Guard(6,0), true, 3, 2, () -> true));
     }
+
+    @Test void blockedSourceRetainsItsOwnGuardUntilChangeOrRecovery() {
+        var source = new dev.aivillages.fabric.runtime.evidence.HarvestSourceState();
+        cache.awaitMutation(job, waiting, 2, List.of(source.onNextMutation()));
+        assertFalse(cache.eligible(job, waiting, true, 3, 7, () -> true));
+        source.mutation(net.minecraft.core.BlockPos.ZERO);
+        assertTrue(cache.eligible(job, waiting, true, 4, 7, () -> true));
+        cache.awaitMutation(job, waiting, 4, List.of(source.onNextMutation()));
+        assertFalse(cache.eligible(job, waiting, true, 103, 7, () -> true));
+        assertTrue(cache.eligible(job, waiting, true, 104, 7, () -> true));
+    }
 }

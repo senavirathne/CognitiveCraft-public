@@ -59,4 +59,17 @@ final class HarvestSourceStateTest {
             try(var outer=HarvestNativeLoad.enter()){try(var inner=HarvestNativeLoad.enter()){assertTrue(HarvestNativeLoad.saved());}assertTrue(HarvestNativeLoad.saved());throw new IllegalStateException("fixture");}
         });assertFalse(HarvestNativeLoad.saved());
     }
+
+    @Test void untrackedChunkCanWakeReadersWithoutCreatingSavedAuthority() {
+        var sources = new HarvestSourceState();
+        var first = sources.onNextMutation();
+        var second = sources.onNextMutation();
+        assertFalse(first.getAsBoolean());
+        sources.mutation(POS);
+        assertTrue(first.getAsBoolean());
+        assertTrue(second.getAsBoolean());
+        assertFalse(sources.onNextMutation().getAsBoolean());
+        assertEquals(0, sources.size());
+        assertTrue(sources.capture().isEmpty());
+    }
 }
