@@ -32,6 +32,34 @@ public final class LogAcquisition {
             throw new IllegalArgumentException("Missing bound material");
         return new ResourceDelivery.ItemIdentity(material.item(), "default");
     }
+    /** A terminal command remains provenance. Only closed, effect-free environmental
+     * attempts can relinquish execution to the existing owner of this same job. */
+    public static boolean canReconsider(Jobs.Job job) {
+        var request=job.request().request();
+        // The owner publishes READY before assigning the next generation. A
+        // restart at that boundary still needs the original material and worker.
+        boolean pending=job.state()==Jobs.State.WAITING && job.reason()==Outcomes.Reason.RESOURCE_MISSING
+                || job.state()==Jobs.State.READY && job.reason()==null;
+        if (!pending || !ID.equals(request.capability()) || job.parent()!=null || job.activity()!=null
+                || job.assistance()!=null || job.preparation()!=null || job.cancellationOutcome()!=null || job.attempts().isEmpty()
+                || !job.dependencies().isEmpty() || !job.children().isEmpty()
+                || !job.attempts().getFirst().id().equals(job.submissionId())) return false;
+        ArtifactRef pin=null;
+        for (var attempt : job.attempts()) {
+            if (attempt.open() || attempt.cancellationDeliveries()!=0 || attempt.credited()!=0 || attempt.effects()!=0
+                    || !attempt.resourceReceipts().isEmpty() || !attempt.receipts().isEmpty()
+                    || !request.equals(attempt.bound().request()) || attempt.executions().size()!=1
+                    || attempt.terminal().status()!=Outcomes.ExecutionStatus.BLOCKED
+                    || attempt.terminal().committedEffects()!=0
+                    || attempt.terminal().reason()!=Outcomes.Reason.RESOURCE_MISSING) return false;
+            var execution=attempt.executions().getFirst();
+            if (!ID.equals(execution.artifact().capability()) || execution.pinned().size()!=1
+                    || !execution.runId().equals(attempt.id()) || pin!=null && !pin.equals(execution.artifact())) return false;
+            pin=execution.artifact();
+        }
+        return true;
+    }
+
     public static boolean is(CapabilityId id) { return ID.equals(id) || OakLogDelivery.ID.equals(id) || BirchLogDelivery.ID.equals(id); }
     public static boolean log(ResourceDelivery.ItemIdentity item) {
         return ResourceDelivery.OAK_LOG.equals(item) || ResourceDelivery.BIRCH_LOG.equals(item);

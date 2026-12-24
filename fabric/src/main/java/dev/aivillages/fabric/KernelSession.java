@@ -525,7 +525,7 @@ public final class KernelSession implements AutoCloseable {
         if(productionActivities!=null)productionActivities.step(this::activitySettled);
         if(dispatchRevision!=jobs.snapshot().revision()) {
             dispatchScopes=jobs.snapshot().jobs().stream()
-                    .filter(j -> dispatchableSubmission(j) || waitingForLog(j))
+                    .filter(j -> dispatchableSubmission(j) || LogAcquisition.canReconsider(j))
                     .map(Jobs.Job::origin).distinct().sorted(java.util.Comparator.comparing(c->c.principal().id().toString()
                             +":"+c.scope().domainId())).toList();
             dispatchRevision=jobs.snapshot().revision();
@@ -895,7 +895,7 @@ public final class KernelSession implements AutoCloseable {
                 WorkerDispatcher.leasedClaims(dispatchGateway),
                 job->ResourceDelivery.isDelivery(job.request().request().capability())
                         && !Procedure.is(job.request().request().capability()) && dispatchableSubmission(job)
-                        && (!waitingForLog(job) || logReturned(job))
+                        && (!LogAcquisition.canReconsider(job) || logReturned(job))
                         // A native change can wake a job without a Jobs publication. Check notifications
                         // on the live dispatcher page, never in the revision-cached list of principals.
                         && (job.activity()==null || !InstalledCraft.ID.equals(job.request().request().capability())
@@ -919,7 +919,7 @@ public final class KernelSession implements AutoCloseable {
                 return decision;
             }
             var decision=scoped.resolve(request,observation);
-            if (waitingForLog(job) && (!job.current().worker().equals(((ActorValue)request.request().arguments().get("actor")).value())
+            if (LogAcquisition.canReconsider(job) && (!job.current().worker().equals(((ActorValue)request.request().arguments().get("actor")).value())
                     || !job.current().executions().getFirst().artifact().equals(decision.routing().artifact())))
                 throw new SecurityException("Original harvest binding is no longer available");
             return decision;
@@ -2437,25 +2437,6 @@ public final class KernelSession implements AutoCloseable {
         if(attempt.open())return resumeJoinedJob(player,id);
         return true;
     }
-    /** A terminal command remains provenance. Only closed, effect-free environmental
-     * attempts can relinquish execution to the existing owner of this same job. */
-    private static boolean waitingForLog(Jobs.Job job) {
-        var request=job.request().request();
-        if (!LogAcquisition.ID.equals(request.capability()) || job.parent()!=null || job.activity()!=null
-                || job.preparation()!=null || job.cancellationOutcome()!=null || job.attempts().isEmpty()
-                || job.state()!=Jobs.State.WAITING || job.reason()!=Reason.RESOURCE_MISSING
-                || !job.dependencies().isEmpty() || !job.children().isEmpty()
-                || !job.attempts().getFirst().id().equals(job.submissionId())) return false;
-        for (var attempt : job.attempts()) {
-            if (attempt.open() || attempt.cancellationDeliveries()!=0 || attempt.credited()!=0 || attempt.effects()!=0
-                    || !attempt.resourceReceipts().isEmpty() || !attempt.receipts().isEmpty()
-                    || !request.equals(attempt.bound().request()) || attempt.executions().size()!=1
-                    || attempt.terminal().status()!=Outcomes.ExecutionStatus.BLOCKED
-                    || attempt.terminal().reason()!=Reason.RESOURCE_MISSING) return false;
-        }
-        return true;
-    }
-
     private boolean logReturned(Jobs.Job job) {
         var actor=job.current().worker();
         var request=job.request().request();
@@ -2480,7 +2461,7 @@ public final class KernelSession implements AutoCloseable {
         if(!controller.ownsSubmission(job.submissionId()))return true;
         if(controller.liveSubmission(job.submissionId()))return false;
         if(dispatcher!=null && dispatcher.ownsAttempt(job))return true;
-        if (waitingForLog(job)) return pickupProtocol!=null && depositProtocol!=null && harvestProtocol!=null;
+        if (LogAcquisition.canReconsider(job)) return pickupProtocol!=null && depositProtocol!=null && harvestProtocol!=null;
         if(pickupProtocol==null || depositProtocol==null || job.cancellationOutcome()!=null || job.attempts().size()!=1 || !LogAcquisition.is(job.request().request().capability())
                 || ((IntValue)job.request().request().arguments().get("amount")).value()!=2)return false;
         var a=job.current();if(a==null || a.open() || a.uncertain() || a.credited()!=1 || a.effects()!=3 || a.terminal()==null

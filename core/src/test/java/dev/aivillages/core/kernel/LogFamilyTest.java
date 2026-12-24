@@ -128,4 +128,32 @@ class LogFamilyTest {
         assertEquals(5,world.actorLogs);
         assertEquals(10,world.chestLogs);
     }
+
+    private static Jobs.Job afterContest(Jobs.State state, boolean uncertain, int effects, Jobs.State cancelled,
+                                         boolean foreignExecution) {
+        var old=OakLogTestSupport.bound(1);
+        var q=assertInstanceOf(RequestCodec.Valid.class,RequestCodec.decodeStored(stored(REQUESTED.id()))).request();
+        var bound=new ValidatedRequest(q,old.context(),old.observation());
+        var cap=OakLogDelivery.executionLimits(1000L).total();
+        var missing=Outcomes.Reason.RESOURCE_MISSING;
+        var end=new Outcomes.Execution(Outcomes.ExecutionStatus.BLOCKED,missing,effects,null);
+        var id=UUID.randomUUID();
+        var ref=new ArtifactRef(LOGS,"b".repeat(64));
+        var execution=new Jobs.ExecutionReference(foreignExecution?UUID.randomUUID():id,ref,List.of(ref));
+        var attempt=new Jobs.Attempt(id,1,OakLogTestSupport.ACTOR,bound,cap,List.of(execution),
+                Map.of(Budgets.Kind.INSTRUCTIONS,27L),List.of(),effects,0,end,uncertain,0);
+        return new Jobs.Job(UUID.randomUUID(),id,3,bound,null,List.of(),List.of(),state,
+                state==Jobs.State.READY?null:missing,cancelled,cap,attempt.usage(),1,List.of(attempt),List.of(),null,null);
+    }
+
+    @Test void waitingAndPublishedReadinessCanRecheckOnlyACleanClosedAttempt() {
+        for (var state : List.of(Jobs.State.WAITING,Jobs.State.READY)) {
+            assertTrue(LogAcquisition.canReconsider(afterContest(state,false,0,null,false)));
+            assertFalse(LogAcquisition.canReconsider(afterContest(state,true,0,null,false)));
+            assertFalse(LogAcquisition.canReconsider(afterContest(state,false,1,null,false)));
+            assertFalse(LogAcquisition.canReconsider(afterContest(state,false,0,Jobs.State.CANCELLED,false)));
+            assertFalse(LogAcquisition.canReconsider(afterContest(state,false,0,null,true)));
+        }
+        assertFalse(LogAcquisition.canReconsider(afterContest(Jobs.State.FAILED,false,0,null,false)));
+    }
 }
